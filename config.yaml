@@ -351,8 +351,8 @@ supabase:
     ttd_dokumen: id               # patch 254: dokumen PDF yang diajukan admin untuk ditandatangani Kaprodi (judul, status, tautan Drive); keputusan pemilik 2026-12-03
     ttd_spesimen: dosen_id        # patch 254: tautan Drive spesimen tanda tangan/paraf per orang (gambarnya di Drive privat, bukan di cadangan)
     sidik_pdf: sidik              # patch 273: sidik SHA-256 berkas PDF bertanda tangan QR (kode, versi, waktu) untuk pemeriksaan berkas di halaman verifikasi; keputusan pemilik 2026-12-08
-    ta_ubah: ta_ubah              # patch 276: formulir ganti pembimbing / ubah judul TA (mahasiswa, alasan, pembimbing lama/baru, judul, status); keputusan pemilik 2026-12-08
-    ta_ubah_ttd: ta_ubah_ttd      # patch 276: tanda tangan QR per penanda formulir TA (pembimbing lama/baru/pembimbing/koordinator, keputusan, kecil/besar, waktu); keputusan pemilik 2026-12-08
+    ta_ubah: id                   # patch 276: formulir ganti pembimbing / ubah judul TA (mahasiswa, alasan, pembimbing lama/baru, judul, status); keputusan pemilik 2026-12-08
+    ta_ubah_ttd: id               # patch 276: tanda tangan QR per penanda formulir TA (pembimbing lama/baru/pembimbing/koordinator, keputusan, kecil/besar, waktu); keputusan pemilik 2026-12-08
     ttd_qr: kode                  # patch 272: tanda tangan QR (kode verifikasi, penanda tangan, peran, waktu, status dicabut) untuk insentif dan dokumen Kaprodi; keputusan pemilik 2026-12-08
     lowongan: id                  # patch 202: lowongan kerja/magang (pengusul nama/email tidak publik); keputusan pemilik 2026-11-28
     asisten_rekrutmen: id         # patch 202: rekrutmen asisten praktikum/MK per semester
