@@ -39,3 +39,12 @@ test('usulan cocok dengan judul, tanpa pembimbing dan tanpa dosen di luar daftar
   assert.deepEqual(usulPenguji('', m, DOSEN), []);
   assert.deepEqual(usulPenguji('Banjir', null, DOSEN), []);
 });
+
+test('Saran penguji di luar DTPS (pemilik 2026-11-29)', async () => {
+  const { saranPengujiLuar } = await import('../../site/usulan-penguji.js');
+  const dosen = [{ nama: 'Dr. Tetap', peran: 'dosen', dtps: true, aktif: true }, { nama: 'Ir. LB, M.T.', peran: 'dosen', dtps: false, aktif: true },
+    { nama: 'Lama', peran: 'dosen', dtps: false, aktif: false }, { nama: 'Admin', peran: 'admin', dtps: false, aktif: true }];
+  const jadwal = [{ penguji_luar: 'Dr. Budi, ITB' }, { penguji_luar: '  dr.  budi, itb ' }, { penguji_luar: 'ir. lb, m.t.' }, { penguji_luar: null }];
+  assert.deepEqual(saranPengujiLuar(dosen, jadwal), ['Dr. Budi, ITB', 'Ir. LB, M.T.']);
+  assert.deepEqual(saranPengujiLuar([], []), []);
+});

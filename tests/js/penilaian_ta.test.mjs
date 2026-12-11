@@ -108,6 +108,7 @@ test('berita acara: identitas, nilai per komponen, hasil, DRAF sebelum ditetapka
   assert.match(h, /<th>Nilai akhir<\/th><th class="n">74,00<\/th>/);         // 80×0,4 + 70×0,6
   assert.doesNotMatch(h, /proses bimbingan/);
   assert.match(h, /Program Studi Teknik Contoh · Universitas Contoh/);
+  assert.doesNotMatch(h, /Ketua sidang/);                                     // 249: seminar tanpa ketua sidang
   const tetap = htmlBA({ ...x, jadwal: { ...x.jadwal, hasil: 'lulus_revisi', batas_revisi: '2026-12-10', ba_ditetapkan: '2026-11-24T03:00:00Z',
     ba_oleh: 'Koor', nilai_akhir: 74, catatan_revisi: 'Bab 3' } });
   assert.doesNotMatch(tetap, /class="draf"/);
@@ -122,6 +123,7 @@ test('berita acara sidang: tabel proses bimbingan dan tiga bobot', () => {
             { nidn: '002', nama: 'Pembimbing Satu', peran: 'pembimbing', nilai: isi(S.komponen, 70), total: 70 },
             { bagian: 'bimbingan', nidn: '002', nama: 'Pembimbing Satu', peran: 'pembimbing', nilai: isi(S.komponen_bimbingan, 90), total: 90 }] });
   assert.match(h, /BERITA ACARA SIDANG AKHIR TUGAS AKHIR/);
+  assert.match(h, /<span>Ketua sidang \(penguji 1\),<\/span><span><b>Penguji Dua<\/b>/);   // 249: penguji 1 = ketua sidang
   assert.match(h, /<h2>Nilai proses bimbingan<\/h2>/);
   assert.match(h, /Rata-rata penguji \(bobot 40 %\)/);
   assert.match(h, /Rata-rata pembimbing saat sidang \(bobot 10 %\)/);
@@ -247,4 +249,64 @@ test('CSV unggah SIUP meniru ekspor SIUP: titik koma, judul berkutip, Nama berku
     + '1;104221001;"Ani ""A""";85.00;70.50;90.00;86.05\n2;104221002;"Budi";;70.00;80.00;78.00\n');
   assert.notEqual(t.charCodeAt(0), 0xfeff);
   assert.ok(!t.includes('\r'));
+});
+
+// ---------- 181: CPL dalam penilaian TA (pemilik 2026-11-25) ----------
+const SQL181 = new URL('../../supabase/instal-lengkap.sql', import.meta.url);
+const BLOK181 = (existsSync(SQL181) ? readFileSync(SQL181, 'utf8') : '').match(/\$cpl_awal\$([\s\S]*?)\$cpl_awal\$/);
+const rubrikCpl = async () => {
+  const { RUBRIK_AWAL: R, CPL_AWAL } = await import('../../site/penilaian-ta.js');
+  const r = JSON.parse(JSON.stringify(R.sidang_akhir));
+  for (const g of ['komponen', 'komponen_bimbingan']) for (const k of r[g]) k.cpl = CPL_AWAL.sidang_akhir[g][k.kode];
+  return r;
+};
+
+test('tanda CPL awal di JS sama persis dengan blok cpl_awal di patch 181; semua komponen sidang bertanda', { skip: !BLOK181 && 'blok cpl_awal tidak ada (paket templat)' }, async () => {
+  const { CPL_AWAL, RUBRIK_AWAL: R } = await import('../../site/penilaian-ta.js');
+  assert.deepEqual(JSON.parse(BLOK181[1]), CPL_AWAL);
+  for (const g of ['komponen', 'komponen_bimbingan'])
+    assert.deepEqual(R.sidang_akhir[g].map(k => k.kode).sort(), Object.keys(CPL_AWAL.sidang_akhir[g]).sort());
+  const semua = new Set(Object.values(CPL_AWAL.sidang_akhir).flatMap(o => Object.values(o).flat()));
+  assert.deepEqual([...semua].sort(), ['C', 'E', 'F', 'H', 'I', 'J']);   // CPL MK Tugas Akhir K26
+});
+
+test('capaian CPL sidang akhir: rata-rata berbobot (bobot bagian x bobot komponen), rata-rata penilai per bagian', async () => {
+  const { capaianCPL } = await import('../../site/penilaian-ta.js');
+  const r = await rubrikCpl();
+  const panel = [{ peran: 'pembimbing', nidn: '1' }, { peran: 'pembimbing', nidn: '3' }, { peran: 'penguji', nidn: '2' }];
+  const isi = (nidn, bagian, v) => ({ nidn, bagian, nilai: Object.fromEntries((bagian === 'bimbingan' ? r.komponen_bimbingan : r.komponen).map((k, i) => [k.kode, v[i]])) });
+  const c = capaianCPL({ rubrik: r, panel, nilai: [isi('1', 'seminar', [80, 80, 80, 80, 80]), isi('3', 'seminar', [80, 80, 80, 80, 80]),
+    isi('2', 'seminar', [70, 60, 90, 50, 100]), isi('1', 'bimbingan', [90, 90, 90, 90]), isi('9', 'seminar', [0, 0, 0, 0, 0])] });
+  const m = Object.fromEntries(c.map(x => [x.cpl, x.nilai]));
+  // E: penguji 40 x (15x50 + 15x100) + pembimbing 10 x 30 x 80 = 114000 / (40x30 + 10x30) = 76; penilai '9' di luar panel tidak dihitung.
+  assert.equal(m.E, 76);
+  // H: (40x25x60 + 10x25x80) / (40x25 + 10x25) = 64
+  assert.equal(m.H, 64);
+  // F: materi (bobot 20) dari penguji 70 dan pembimbing 80 + empat komponen bimbingan 90 (bobot bagian 50)
+  assert.equal(m.F, Math.round(((40 * 20 * 70 + 10 * 20 * 80 + 50 * 100 * 90) / (40 * 20 + 10 * 20 + 50 * 100)) * 100) / 100);
+  assert.deepEqual(c.map(x => x.cpl), ['C', 'E', 'F', 'H', 'I', 'J']);
+  assert.deepEqual(capaianCPL({ rubrik: RUBRIK_AWAL.sidang_akhir, panel, nilai: [isi('2', 'seminar', [70, 60, 90, 50, 100])] }), []);   // tanpa tanda
+  assert.deepEqual(capaianCPL({ rubrik: r, panel, nilai: [] }), []);
+});
+
+test('pemeriksa form: tanda CPL harus daftar kode berbeda', async () => {
+  const r = { ...(await rubrikCpl()), batas_lulus: 55 };
+  assert.deepEqual(cekRubrik(r), []);
+  r.komponen[0].cpl = ['C', 'C']; assert.match(cekRubrik(r)[0], /Tanda CPL/);
+  r.komponen[0].cpl = 'C'; assert.match(cekRubrik(r)[0], /Tanda CPL/);
+  r.komponen[0].cpl = ['C D']; assert.match(cekRubrik(r)[0], /Tanda CPL/);
+  r.komponen[0].cpl = []; assert.deepEqual(cekRubrik(r), []);
+});
+
+test('berita acara sidang akhir memuat tabel capaian CPL (dengan rumusan); seminar tidak', async () => {
+  const r = await rubrikCpl();
+  const panel = [{ peran: 'pembimbing', nidn: '1', nama: 'Pb' }, { peran: 'penguji', nidn: '2', nama: 'Pg' }];
+  const isi = (nidn, bagian, v) => ({ nidn, nama: nidn, peran: nidn === '1' ? 'pembimbing' : 'penguji', bagian, total: v,
+    nilai: Object.fromEntries((bagian === 'bimbingan' ? r.komponen_bimbingan : r.komponen).map(k => [k.kode, v])) });
+  const x = { jadwal: { tahap: 'sidang_akhir', nama_mahasiswa: 'Ani', tanggal: '2026-12-01' }, rubrik: { ...r, batas_lulus: 55 }, panel,
+    nilai: [isi('1', 'seminar', 80), isi('2', 'seminar', 70), isi('1', 'bimbingan', 90)] };
+  const h = htmlBA(x, { cpl: { C: 'Mampu berpikir kritis <dan> kreatif' } });
+  assert.match(h, /Capaian CPL \(sidang akhir\)/);
+  assert.match(h, /Mampu berpikir kritis &lt;dan&gt; kreatif/);
+  assert.doesNotMatch(htmlBA({ ...x, jadwal: { ...x.jadwal, tahap: 'seminar_proposal' } }), /Capaian CPL/);
 });

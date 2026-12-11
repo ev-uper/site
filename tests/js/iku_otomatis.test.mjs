@@ -39,6 +39,9 @@ test('tracer uses graduates of TS-1', () => {
   assert.equal(v('tracer_wt_kurang_3'), 25);       // 8 / 32
   assert.equal(v('tracer_wt_rata'), 3.6);
   assert.equal(v('tracer_sesuai_bidang'), 75);
+  // Pemilik 2026-11-26: tingkat kesesuaian (sedang + tinggi) didahulukan, sama dengan butir 50.
+  const D2 = { ...D, tracer: [{ ...D.tracer[0], sesuai_bidang: 0, kesesuaian_rendah: 7, kesesuaian_sedang: 8, kesesuaian_tinggi: 13 }] };
+  assert.equal(hitungSumber('tracer_sesuai_bidang', D2, 2026).nilai, 65.63);   // 21/32, dibulatkan 2 desimal
   assert.equal(v('tracer_terlacak'), 80);
   assert.equal(hitungSumber('tracer_wt_rata', D, 2025), null);   // no 2024 graduates
 });

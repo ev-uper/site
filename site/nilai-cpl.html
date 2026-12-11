@@ -11,9 +11,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
+  /* Nama folder/berkas panjang boleh patah di layar ponsel (axe/375 px, 2026-11-28). */
+  code{overflow-wrap:anywhere}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
   .wrap{max-width:1040px;margin:0 auto;padding:18px 20px 80px}
@@ -36,6 +38,24 @@
   .periode select, textarea, input[type=text]{font:inherit;font-size:14px;padding:5px 7px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
   textarea{width:100%;min-height:110px;font-family:var(--mono);font-size:12.5px}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="tautan-privat.js?v=33709f7b">
+<link rel="modulepreload" href="nilai-cpl.js?v=d3c56d0a">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -44,7 +64,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -64,10 +85,10 @@ addEventListener('error', function (e) {
 // di Drive prodi lewat Apps Script. Admin mengimpor daftar kelas, memantau yang belum,
 // dan mengirim pengingat. run_cpl.py mengunduh berkas dengan kunci CPL_KUNCI.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { bolehMutu } from './koordinator.js?v=2026-11-25-65047c';
-import { tautanBerkas } from './tautan-privat.js?v=2026-11-25-65047c';
-import { SHEETJS, VERSI_TEMPLAT, bacaLembar, periksaBerkas, bacaCSVKelas, statusKelas, periodeKelas, penerimaBelumUnggah } from './nilai-cpl.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { bolehMutu } from './koordinator.js?v=297d7de1';
+import { tautanBerkas } from './tautan-privat.js?v=33709f7b';
+import { SHEETJS, VERSI_TEMPLAT, bacaLembar, periksaBerkas, bacaCSVKelas, statusKelas, periodeKelas, penerimaBelumUnggah } from './nilai-cpl.js?v=d3c56d0a';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -192,7 +213,7 @@ function htmlAdmin(st){
       <p class="ket">Satu baris per kelas yang wajib mengunggah. Kepala kolom: <code>tahun_akademik;semester;kode_mk;nama_mk;kelas;email_dosen</code>
         (pemisah titik koma atau koma). Contoh: <code>2026/2027;Ganjil;41214;Pemrograman dan Aplikasi Komputer;A;dosen@kampus.ac.id</code>.
         Email dosen = email yang dipakai dosen pengampu/koordinator untuk masuk ke situs. Kelas yang sudah ada (TA, semester, kode MK, kelas sama) diperbarui.</p>
-      <p><input type="file" id="csv_berkas" accept=".csv,text/csv"> atau tempel:</p>
+      <p><input type="file" id="csv_berkas" aria-label="Berkas CSV daftar kelas" accept=".csv,text/csv"> atau tempel:</p>
       <textarea id="csv_teks" placeholder="tahun_akademik;semester;kode_mk;nama_mk;kelas;email_dosen"></textarea>
       <p><button class="b" id="csv_periksa">Periksa</button> <button class="b utama" id="csv_simpan" disabled>Simpan</button> <span class="msg" id="csv_msg"></span></p></div>
     <div class="kartu"><h2>Pengingat ke dosen yang belum mengunggah (${belum.length})</h2>

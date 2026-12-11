@@ -13,11 +13,14 @@ export const labelJabatan = j => (JABATAN.find(x => x[0] === j) || [, j])[1];
 
 // Jenis pengajuan mahasiswa -> jabatan yang menggantikan admin (surat: admin saja).
 const PENGAJUAN = { ta: 'koordinator_ta', kp: 'koordinator_kp', lomba: 'pembina_kemahasiswaan', luaran: 'pembina_kemahasiswaan',
-  kabar: 'pembina_kemahasiswaan' };   // 144: kabar kegiatan dari mahasiswa
+  kabar: 'pembina_kemahasiswaan',   // 144: kabar kegiatan dari mahasiswa
+  cuti: 'kaprodi', undur_diri: 'kaprodi' };   // 231: Kaprodi aktif (boleh_pengajuan); menyetujui dijaga trigger layanan_akademik_jaga
 // Tab Data prodi per jabatan (boleh_tabel di basis data).
 export const TAB_KOORDINATOR = { koordinator_ta: ['jadwal_ta'], pembina_kemahasiswaan: ['prestasi', 'publikasi', 'luaran'],
   // GKM (instal-lengkap.sql): tab mutu Data prodi.
-  gkm: ['dokumen', 'spmi', 'standar', 'revisi', 'temuan', 'target', 'kepuasan'] };
+  gkm: ['dokumen', 'spmi', 'standar', 'revisi', 'temuan', 'target', 'kepuasan', 'agenda'],
+  // Agenda tugas berjadwal (191, pemilik 2026-11-27).
+  kaprodi: ['agenda'] };
 
 const hariIni = (kini = new Date()) => kini.toISOString().slice(0, 10);
 // Penugasan yang berlaku pada tanggal itu (mulai <= hari ini <= selesai, selesai kosong = tanpa batas).
@@ -27,8 +30,10 @@ export const aktifPada = (rows, kini = new Date()) =>
 export const punya = (s, j) => (s?.koordinator || []).includes(j);
 // Modul mutu dan akreditasi (98): admin atau GKM aktif.
 export const bolehMutu = s => s?.peran === 'admin' || punya(s, 'gkm');
-// Sebutan peran (pemilik 2026-11-17): admin dosen = Koordinator prodi; admin bukan dosen = Admin prodi.
-export const labelPeran = s => s?.peran === 'admin' ? (s.dtps || s.kategori ? 'Koordinator prodi' : 'Admin prodi')
+// Sebutan peran (pemilik 2026-11-17, 2026-12-03): admin dosen = Pengelola prodi (tidak disebut bila ia Kaprodi: jabatannya
+// yang tampil); admin bukan dosen = Admin prodi.
+export const labelAdmin = s => s?.peran !== 'admin' ? '' : !(s.dtps || s.kategori) ? 'Admin prodi' : punya(s, 'kaprodi') ? '' : 'Pengelola prodi';
+export const labelPeran = s => s?.peran === 'admin' && labelAdmin(s) ? labelAdmin(s)
   : (s?.koordinator || []).map(labelJabatan).join(', ') || (s?.peran === 'pimpinan' ? 'Pimpinan' : s?.peran === 'asesor' ? 'Asesor' : 'Dosen');
 // Jabatan aktif seorang dosen (untuk halaman yang membaca dosen sendiri, tanpa pengguna() dari menu.js).
 export async function jabatanSaya(sb, dosenId){

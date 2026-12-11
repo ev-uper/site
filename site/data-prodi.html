@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
@@ -31,7 +31,7 @@
   .grup-tab{display:flex;flex-wrap:wrap;gap:4px;margin-top:18px}
   .grup-tab button{font:inherit;font-size:13.5px;font-weight:600;padding:8px 14px;border:1px solid var(--biru);
     background:#fff;color:var(--biru);cursor:pointer;border-radius:2px}
-  .grup-tab button[aria-selected="true"]{background:var(--biru);color:#fff}
+  .grup-tab button[aria-pressed="true"]{background:var(--biru);color:#fff}
   .tabs{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;border-bottom:2px solid var(--biru)}
   .tabs[hidden]{display:none}
   .grup-tab + .tabs[hidden] + .b{margin-top:8px}
@@ -104,7 +104,51 @@
   .masuk{max-width:420px;margin:40px auto;background:#fff;border:1px solid var(--line);padding:20px}
   .masuk input{width:100%;padding:8px 10px;margin:8px 0;font:inherit}
 </style>
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="hapus-berkas.js?v=675a4c30">
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="dokumen-instrumen.js?v=b440b487">
+<link rel="modulepreload" href="keuangan-a5.js?v=ee26f90b">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="dosen-hitung.js?v=e9557bcc">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="pustaka-dokumen.js?v=e123ad65">
+<link rel="modulepreload" href="rapikan-berkas.js?v=8c02ed97">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="iku-otomatis.js?v=8e668ac6">
+<link rel="modulepreload" href="capaian-iku.js?v=ecc1dad4">
+<link rel="modulepreload" href="temuan-ami.js?v=a55c9497">
+<link rel="modulepreload" href="standar-spmi.js?v=b6750859">
+<link rel="modulepreload" href="nilai-cpl.js?v=d3c56d0a">
+<link rel="modulepreload" href="impor-kerjasama.js?v=f9e08165">
+<link rel="modulepreload" href="kurikulum-cpl.js?v=9b748dc9">
+<link rel="modulepreload" href="manfaat-kerjasama.js?v=c35dc393">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="surat.js?v=93f3901e">
+<link rel="modulepreload" href="butir-manual.js?v=9c507c4b">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="tautan-butir.js?v=2d720051">
+<link rel="modulepreload" href="saran-bukti.js?v=a787b249">
+<link rel="modulepreload" href="tautan-privat.js?v=33709f7b">
+<link rel="modulepreload" href="bkd.js?v=aeac0cef">
+<link rel="modulepreload" href="rekap-kp.js?v=d413ce68">
+<link rel="modulepreload" href="sidik-berkas.js?v=d46cd1c6">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/dokumen.js?v=29bfb75b">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<link rel="modulepreload" href="tracer-skor.js?v=deb722cf">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<link rel="modulepreload" href="docx-dasar.js?v=d9254d42">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/butir-manual.js?v=445a619d">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="prestasi.js?v=2f19ff29">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<!-- /muat-awal -->
 </head>
 <body>
 
@@ -118,7 +162,8 @@
 
 <main class="wrap" id="isi"></main>
 
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip (mis. modul lama dari cache bercampur dengan
 // halaman baru) ditampilkan sebagai pesan, bukan halaman kosong.
@@ -135,31 +180,33 @@ addEventListener('error', function (e) {
 </script>
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { buangBerkas, buangSemua, PESAN_SAMPAH, fotoPrestasiPublik, PERINGATAN_FOTO } from './hapus-berkas.js?v=2026-11-25-65047c';
-import { pasangMenu } from './menu.js?v=2026-11-25-65047c';
-import { LKPS } from './dokumen-instrumen.js?v=2026-11-25-65047c';
-import { POS_A5, labelPos } from './keuangan-a5.js?v=2026-11-25-65047c';
-import { dosenLogin } from './dosen-login.js?v=2026-11-25-65047c';
-import { aktifPada, tabBoleh, labelJabatan, labelPeran } from './koordinator.js?v=2026-11-25-65047c';
-import { unggahKePustaka, opsiPustaka, opsiJenis, labelDokumen, cariDokumen } from './pustaka-dokumen.js?v=2026-11-25-65047c';
-import { pasangRapikan } from './rapikan-berkas.js?v=2026-11-25-65047c';
-import { UNSUR, skorUnsur, pihakUnsur } from './unsur-butir.js?v=2026-11-25-65047c';
-import { OPSI_SUMBER } from './iku-otomatis.js?v=2026-11-25-65047c';
-import { denganOtomatis as otomatisDari, tsTersedia, tsAwal, htmlCapaianIKU, KET_CAPAIAN, muatTambahan, denganTambahan } from './capaian-iku.js?v=2026-11-25-65047c';
-import { KATEGORI_TEMUAN, STATUS_TEMUAN, PIHAK_TEMUAN, ringkasTemuan, htmlRingkasTemuan } from './temuan-ami.js?v=2026-11-25-65047c';
-import { bacaRekapSPM, rencanaImporSPM, tsDariTanggal, labelTS, ringkasLembar, picProdi } from './standar-spmi.js?v=2026-11-25-65047c';
-import { SHEETJS } from './nilai-cpl.js?v=2026-11-25-65047c';
-import { bacaKerjasama, rencanaImporKS, LEMBAR_KS } from './impor-kerjasama.js?v=2026-11-25-65047c';
-import { bacaCSV, normKur, normCpl, KOLOM_IMPOR, CONTOH_IMPOR, rencanaImpor, sebaranCPL, htmlSebaran } from './kurikulum-cpl.js?v=2026-11-25-65047c';
-import { htmlContoh, pasangContoh, JENIS_BUKTI_KS } from './manfaat-kerjasama.js?v=2026-11-25-65047c';
-import { infoJenis } from './rencana-bukti.js?v=2026-11-25-65047c';
-import { ASPEK_KEPUASAN } from './butir-manual.js?v=2026-11-25-65047c';
-import { BOBOT } from './bobot.js?v=2026-11-25-65047c';
-import { nomorButir, htmlTautanButir } from './tautan-butir.js?v=2026-11-25-65047c';
-import { htmlSaran } from './saran-bukti.js?v=2026-11-25-65047c';
-import { tautanBerkas, privatkanLama, adalahPrivat } from './tautan-privat.js?v=2026-11-25-65047c';
-import { unggahLKD, buangLKD, bukaLKD, pendidikanTotal, pendidikanPS } from './bkd.js?v=2026-11-25-65047c';
-import { teksPelaksanaan } from './rekap-kp.js?v=2026-11-25-65047c';
+import { buangBerkas, buangSemua, PESAN_SAMPAH, fotoPrestasiPublik, PERINGATAN_FOTO } from './hapus-berkas.js?v=675a4c30';
+import { pasangMenu } from './menu.js?v=58d7d84a';
+import { LKPS } from './dokumen-instrumen.js?v=b440b487';
+import { POS_A5, labelPos } from './keuangan-a5.js?v=ee26f90b';
+import { dosenLogin } from './dosen-login.js?v=bc5c6f3d';
+import { calonTA } from './dosen-hitung.js?v=e9557bcc';
+import { aktifPada, tabBoleh, labelJabatan, labelPeran } from './koordinator.js?v=297d7de1';
+import { unggahKePustaka, opsiPustaka, opsiJenis, labelDokumen, cariDokumen } from './pustaka-dokumen.js?v=e123ad65';
+import { pasangRapikan } from './rapikan-berkas.js?v=8c02ed97';
+import { UNSUR, skorUnsur, pihakUnsur } from './unsur-butir.js?v=caeae63e';
+import { OPSI_SUMBER } from './iku-otomatis.js?v=8e668ac6';
+import { denganOtomatis as otomatisDari, tsTersedia, tsAwal, htmlCapaianIKU, KET_CAPAIAN, muatTambahan, denganTambahan } from './capaian-iku.js?v=ecc1dad4';
+import { KATEGORI_TEMUAN, STATUS_TEMUAN, PIHAK_TEMUAN, ringkasTemuan, htmlRingkasTemuan } from './temuan-ami.js?v=a55c9497';
+import { bacaRekapSPM, rencanaImporSPM, tsDariTanggal, labelTS, ringkasLembar, picProdi } from './standar-spmi.js?v=b6750859';
+import { SHEETJS } from './nilai-cpl.js?v=d3c56d0a';
+import { bacaKerjasama, rencanaImporKS, LEMBAR_KS } from './impor-kerjasama.js?v=f9e08165';
+import { bacaCSV, normKur, normCpl, KOLOM_IMPOR, CONTOH_IMPOR, rencanaImpor, sebaranCPL, htmlSebaran } from './kurikulum-cpl.js?v=9b748dc9';
+import { htmlContoh, pasangContoh, JENIS_BUKTI_KS } from './manfaat-kerjasama.js?v=c35dc393';
+import { infoJenis } from './rencana-bukti.js?v=77125d79';
+import { KATEGORI_SK } from './surat.js?v=93f3901e';
+import { ASPEK_KEPUASAN } from './butir-manual.js?v=9c507c4b';
+import { BOBOT } from './bobot.js?v=5a460c17';
+import { nomorButir, htmlTautanButir } from './tautan-butir.js?v=2d720051';
+import { htmlSaran } from './saran-bukti.js?v=a787b249';
+import { tautanBerkas, privatkanLama, adalahPrivat } from './tautan-privat.js?v=33709f7b';
+import { unggahLKD, buangLKD, bukaLKD, pendidikanTotal, pendidikanPS } from './bkd.js?v=aeac0cef';
+import { teksPelaksanaan } from './rekap-kp.js?v=d413ce68';
 // Rentang nomor butir instrumen aktif (LAM Teknik 1-60, LAMDEPILAR 101-130; 159-patch, 2026-11-24).
 const NO_BUTIR = Object.keys(BOBOT).map(Number);
 const BUTIR_MIN = Math.min(...NO_BUTIR), BUTIR_MAKS = Math.max(...NO_BUTIR);
@@ -298,9 +345,10 @@ const TABEL = [
       const j = ['sangat_baik', 'baik', 'cukup', 'kurang'].reduce((a, k) => a + (r[k] || 0), 0);
       return Math.abs(j - 100) > 1 ? `Keempat persentase berjumlah ${j}, seharusnya 100.` : '';
     } },
-  { id: 'kohort', tabel: 'lkps_kohort_lulusan', judul: 'Kohort lulusan', butir: '44–45',
+  { id: 'kohort', tabel: 'lkps_kohort_lulusan', judul: 'Kohort lulusan', butir: '44–45', urut: ['-tahun_masuk'],
     ket: 'Meniru Tabel 6.d LKPS: satu baris per TAHUN MASUK (angkatan), mundur s.d. TS-7. '
-       + 'Masa studi (butir 44) dan lulus tepat waktu (butir 45) dihitung dari sini.',
+       + 'Masa studi (butir 44) dan lulus tepat waktu (butir 45) dihitung dari sini. Pakai "Hitung otomatis dari data lulusan" '
+       + 'untuk mengisi dari daftar yudisium dan unggahan SIAKAD.',
     label: r => `Kohort masuk ${r.tahun_masuk || ''}`, tahun: r => r.tahun_masuk,
     kolom: [
       { k: 'tahun_masuk', l: 'Tahun masuk', t: 'tahun', wajib: true },
@@ -801,7 +849,7 @@ const TABEL = [
     ket: 'Satu baris per butir standar SPMI. Isi dengan Impor rekap standar SPM (berkas Excel dari SPM) di bawah; impor bisa '
        + 'diulang untuk versi baru: teks dan target diperbarui, capaian yang sudah diisi prodi tidak berubah. Standar turunan '
        + 'prodi sendiri ditambahkan lewat form (asal Prodi, kode mis. P.01.01). Hilangkan centang Dipantau prodi untuk butir '
-       + 'yang bukan urusan prodi. Capaian per TS diisi di halaman Siklus mutu (PPEPP) (menu Mutu dan akreditasi).',
+       + 'yang bukan urusan prodi. Capaian per TS diisi di halaman Siklus mutu (PPEPP) (menu Mutu dan pemantauan).',
     label: r => `${r.kode || ''} ${String(r.pernyataan || '').slice(0, 60)}`.trim(), tahun: () => null,
     kolom: [
       { k: 'kode', l: 'Kode butir', t: 'teks', wajib: true },
@@ -853,6 +901,27 @@ const TABEL = [
       { k: 'keterangan', l: 'Keterangan', t: 'teks', lebar: true },
     ] },
   // instal-lengkap.sql (pemilik 2026-11-11): temuan AMI dan tindak lanjut (PPEPP).
+  // Agenda tugas berjadwal (instal-lengkap.sql, pemilik 2026-11-27): tampil di Tugas saya (admin, Kaprodi, GKM)
+  // mulai 14 hari sebelum tanggal mulai; agenda berulang otomatis dibuatkan periode berikutnya saat selesai/diabaikan.
+  { id: 'agenda', tabel: 'agenda_tugas', judul: 'Agenda tugas', patch: 'instal-lengkap.sql', urut: ['mulai'],
+    tanpaBukti: true,
+    ket: 'Tugas rutin bertanggal supaya tidak lupa (jadwal survei pemangku, kirim pertanyaan ke CDC, rapat tinjauan kurikulum, RTM, '
+       + 'publikasi hasil). Muncul di Tugas saya admin, Kaprodi, dan GKM mulai 14 hari sebelum tanggal mulai. Tandai <b>Selesai</b> atau '
+       + '<b>Diabaikan</b> lewat Ubah; agenda yang berulang otomatis dibuatkan untuk periode berikutnya. Hapus = tidak berulang lagi.',
+    label: r => r.judul || 'Agenda', tahun: r => r.mulai ? +String(r.mulai).slice(0, 4) : null,
+    kolom: [
+      { k: 'judul', l: 'Judul tugas', t: 'teks', wajib: true, lebar: true },
+      { k: 'kelompok', l: 'Kelompok', t: 'pilihan', wajib: true,
+        o: [['survei', 'Survei'], ['akreditasi', 'Akreditasi'], ['kurikulum', 'Kurikulum'], ['lain', 'Lainnya']] },
+      { k: 'mulai', l: 'Tanggal mulai', t: 'tanggal', wajib: true },
+      { k: 'tenggat', l: 'Tenggat (kosong = sama dengan mulai)', t: 'tanggal' },
+      { k: 'status', l: 'Status', t: 'pilihan', wajib: true,
+        o: [['terbuka', 'Terbuka'], ['selesai', 'Selesai'], ['diabaikan', 'Diabaikan']] },
+      { k: 'ulang_tahun', l: 'Berulang', t: 'pilihan',
+        o: [['1', 'Setiap tahun'], ['2', 'Setiap 2 tahun'], ['3', 'Setiap 3 tahun']] },
+      { k: 'tautan', l: 'Halaman terkait (mis. kelola-survei.html, atau https://…)', t: 'teks' },
+      { k: 'keterangan', l: 'Keterangan', t: 'paragraf' },
+    ] },
   { id: 'temuan', tabel: 'ami_temuan', judul: 'Temuan AMI', butir: '53, 55', patch: 'instal-lengkap.sql',
     urut: ['tahun_ts', 'kode'],
     ket: 'Satu baris per temuan dari laporan AMI. Isi rencana tindak lanjut, penanggung jawab, dan tenggat; lalu perbarui status: '
@@ -1044,8 +1113,11 @@ const TABEL = [
       { k: 'judul', l: 'Judul TA', t: 'teks', wajib: true, lebar: true },
       // Bidang keahlian TA (instal-lengkap.sql, pemilik 2026-11-22): arsip judul TA publik per bidang.
       { k: 'bidang', l: 'Bidang keahlian (arsip judul TA; kosong = ikut pembimbing pertama)', t: 'pilihan', o: () => PEMINATAN, patch149: true },
-      { k: 'pembimbing', l: 'Dosen pembimbing', t: 'jamak', kosong: 'Daftar dosen kosong.', o: () => DOSEN.map(d => [d.nidn, d.nama]) },
-      { k: 'penguji', l: 'Dosen penguji (prodi)', t: 'jamak', kosong: 'Daftar dosen kosong.', o: () => DOSEN.map(d => [d.nidn, d.nama]) },
+      // Pilihan = calonTA (pemilik 2026-11-26: tanpa dosen yang sedang tugas belajar); yang sudah tercatat tetap tampil.
+      { k: 'pembimbing', l: 'Dosen pembimbing', t: 'jamak', kosong: 'Daftar dosen kosong.', o: () => DOSEN.filter(d => calonTA(d)).map(d => [d.nidn, d.nama]) },
+      { k: 'penguji', l: 'Dosen penguji (prodi)', t: 'jamak', kosong: 'Daftar dosen kosong.', o: () => DOSEN.filter(d => calonTA(d)).map(d => [d.nidn, d.nama]) },
+      // instal-lengkap.sql (pemilik 2026-11-26): pembimbing luar prodi/kampus; riwayat = dari daftar yudisium.
+      { k: 'pembimbing_luar', l: 'Pembimbing dari luar prodi (nama, instansi)', t: 'teks', patch187: true },
       { k: 'penguji_luar', l: 'Penguji dari luar prodi (nama, instansi)', t: 'teks' },
       { k: 'status', l: 'Status', t: 'pilihan', wajib: true,
         o: [['terjadwal', 'Terjadwal'], ['selesai', 'Selesai'], ['ditunda', 'Ditunda'], ['batal', 'Batal']] },
@@ -1057,6 +1129,7 @@ const TABEL = [
       { k: 'revisi_selesai', l: 'Revisi selesai pada (diisi pembimbing di Rekap TA, atau di sini)', t: 'tanggal' },
       { k: 'tampil_nama', l: 'Mahasiswa setuju namanya tampil di jadwal publik', t: 'cek' },
       { k: 'sembunyikan_publik', l: 'Sembunyikan dari jadwal publik', t: 'cek' },
+      { k: 'riwayat', l: 'Riwayat dari daftar yudisium (tidak dinilai di situs)', t: 'cek', patch187: true },
     ],
     cek: r => !String(r.nama_mahasiswa || '').trim() ? 'Isi nama mahasiswa.' : '' },
   { id: 'publikasi', tabel: 'lkps_publikasi_mahasiswa', judul: 'Publikasi mahasiswa', butir: '46',
@@ -1115,7 +1188,7 @@ TABEL.forEach(T => { T.dok = SARAN_DOK[T.id] || ['lainnya']; });
 // Kunci saran-bukti.js: publikasi dan luaran di sana milik form karya dosen.
 const saranTab = T => htmlSaran(({ publikasi: 'publikasi_mhs', luaran: 'luaran_mhs' })[T.id] || T.id);
 
-let SAYA = null, DOSEN = [], AKTIF = TABEL[0], BARIS = [], SUNTING = null;
+let SAYA = null, DOSEN = [], DOSEN_SEMUA = [], AKTIF = TABEL[0], BARIS = [], SUNTING = null;
 // Pustaka dokumen; ADA29 = lkps_bukti bisa menunjuk dokumen (patch 29).
 let DOK = [], DOK_GAGAL = '', ADA29 = true, ADA30 = true;
 // ADA43 = lkps_bukti.unsur ada (instal-lengkap.sql): bukti per unsur butir 20, 22, 24.
@@ -1128,6 +1201,8 @@ let ADA46 = true;
 let ADA145 = true, PEMINATAN = [];
 // ADA149 = jadwal_ta.bidang ada (instal-lengkap.sql); pilihan memakai PEMINATAN yang sama.
 let ADA149 = true;
+// ADA187 = jadwal_ta.riwayat dan pembimbing_luar ada (instal-lengkap.sql).
+let ADA187 = true;
 // ADA164 = lkps_tendik.status_kerja ada (instal-lengkap.sql); LAB_OPSI = [id teks, nama] laboratorium untuk tendik.
 let ADA164 = true, LAB_OPSI = [];
 // ADA70 = ref_mata_kuliah.kurikulum ada (instal-lengkap.sql): MK K21 dan K26 berdampingan.
@@ -1144,7 +1219,8 @@ let LB = new Map(), LB_GAGAL = '', ANTREAN = [];
 // ADA67 = spmi_standar ada (instal-lengkap.sql); kolom patch67 disembunyikan bila belum.
 let ADA67 = true;
 const kolomForm = T => T.kolom.filter(c => c.t !== 'url' && !(c.patch45 && !ADA45) && !(c.patch46 && !ADA46) && !(c.patch48 && !ADA48)
-  && !(c.patch67 && !ADA67) && !(c.patch70 && !ADA70) && !(c.patch145 && !ADA145) && !(c.patch149 && !ADA149) && !(c.patch164 && !ADA164));
+  && !(c.patch67 && !ADA67) && !(c.patch70 && !ADA70) && !(c.patch145 && !ADA145) && !(c.patch149 && !ADA149) && !(c.patch164 && !ADA164)
+  && !(c.patch187 && !ADA187));
 const kolomLama = T => (T.kolom.find(c => c.t === 'url') || {}).k;
 
 // Pilihan standar, rapat, dan temuan untuk tab SPMI (instal-lengkap.sql).
@@ -1167,9 +1243,29 @@ async function mulai(){
   if (!saya) { $('hSub').textContent = 'Tidak terdaftar'; $('isi').innerHTML = '<p class="kosong">Email belum terdaftar.</p>'; return; }
   SAYA = saya;
   pasangMenu(sb);
+  // Kecepatan (2026-12-03, tahap 2): pemeriksaan patch, pilihan dosen/lab/bidang, dan jabatan koordinator dimuat bersamaan
+  // (dulu 15 permintaan berurutan). Hasil dan urutan pengisian variabel sama.
+  const ada = q => q.then(r => !r.error, () => false);
+  const [rKoor, { data: ds }, a29, a30, a43, a45, a46, a70, a145, a164, rLab, a149, a187, a48, rBidang] = await Promise.all([
+    saya.peran !== 'admin' ? sb.from('koordinator').select('jabatan,mulai,selesai').eq('dosen_id', saya.id) : null,
+    sb.from('dosen').select('nidn,nama,peran,dtps,tugas_belajar,tugas_belajar_mulai,tugas_belajar_selesai').order('nama'),
+    ada(sb.from('lkps_bukti').select('dokumen_id').limit(1)),
+    ada(sb.from('dokumen').select('nomor,tanggal').limit(1)),   // instal-lengkap.sql
+    ada(sb.from('lkps_bukti').select('unsur').limit(1)),
+    ada(sb.from('ref_mata_kuliah').select('rps_9_komponen').limit(1)),
+    ada(sb.from('ref_mata_kuliah').select('sifat').limit(1)),
+    ada(sb.from('ref_mata_kuliah').select('kurikulum').limit(1)),
+    ada(sb.from('ref_mata_kuliah').select('peminatan').limit(1)),
+    ada(sb.from('lkps_tendik').select('status_kerja').limit(1)),
+    sb.from('laboratorium').select('id,nama').order('nama'),
+    ada(sb.from('jadwal_ta').select('bidang').limit(1)),
+    ada(sb.from('jadwal_ta').select('riwayat,pembimbing_luar').limit(1)),
+    ada(sb.from('lkps_target_kinerja').select('sumber').limit(1)),
+    // Pilihan bidang untuk tab Topik keahlian (instal-lengkap.sql); kosong bila patch belum ada.
+    sb.from('ref_bidang_keahlian').select('kode,nama').order('urutan')]);
   // Koordinator (instal-lengkap.sql): tab bidangnya saja (koordinator TA: Jadwal TA; pembina: prestasi, publikasi, luaran).
   if (saya.peran !== 'admin') {
-    const r = await sb.from('koordinator').select('jabatan,mulai,selesai').eq('dosen_id', saya.id);
+    const r = rKoor;
     saya.koordinator = r.error ? [] : aktifPada(r.data).map(k => k.jabatan);
     const izin = tabBoleh(saya);
     if (!izin.size) {
@@ -1183,32 +1279,24 @@ async function mulai(){
   } else $('hSub').textContent = `Masuk sebagai ${saya.nama} (${labelPeran(saya)})`;
   // Pilihan dosen (BKD, pembimbing): tanpa admin/asesor yang bukan DTPS
   // (admin staf/tendik bukan dosen).
-  const { data: ds } = await sb.from('dosen').select('nidn,nama,peran,dtps').order('nama');
-  DOSEN = (ds || []).filter(d => d.nidn && (d.dtps || ['dosen', 'pimpinan'].includes(d.peran)));
-  ADA29 = !(await sb.from('lkps_bukti').select('dokumen_id').limit(1)).error;
-  ADA30 = !(await sb.from('dokumen').select('nomor,tanggal').limit(1)).error;   // instal-lengkap.sql
-  ADA43 = !(await sb.from('lkps_bukti').select('unsur').limit(1)).error;
-  ADA45 = !(await sb.from('ref_mata_kuliah').select('rps_9_komponen').limit(1)).error;
-  ADA46 = !(await sb.from('ref_mata_kuliah').select('sifat').limit(1)).error;
-  ADA70 = !(await sb.from('ref_mata_kuliah').select('kurikulum').limit(1)).error;
-  ADA145 = !(await sb.from('ref_mata_kuliah').select('peminatan').limit(1)).error;
-  ADA164 = !(await sb.from('lkps_tendik').select('status_kerja').limit(1)).error;
-  LAB_OPSI = ((await sb.from('laboratorium').select('id,nama').order('nama')).data || []).map(l => [String(l.id), l.nama]);
-  ADA149 = !(await sb.from('jadwal_ta').select('bidang').limit(1)).error;
-  if (ADA145 || ADA149) PEMINATAN = await fetch('data.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : {}).catch(() => ({}))
-    .then(d => [...(d.situs?.kelompok_keahlian || []), ...(d.situs?.peminatan_lain || [])].map(x => [x.kode, x.nama]));
-  ADA48 = !(await sb.from('lkps_target_kinerja').select('sumber').limit(1)).error;
-  await muatDaftarSPMI();
-  // Pilihan bidang untuk tab Topik keahlian (instal-lengkap.sql); kosong bila patch belum ada.
-  BIDANG_KH = (await sb.from('ref_bidang_keahlian').select('kode,nama').order('urutan')).data || [];
-  await muatPustaka();
+  DOSEN_SEMUA = (ds || []).filter(d => d.nidn);   // nama untuk nilai lama yang tidak lagi ada di pilihan
+  DOSEN = DOSEN_SEMUA.filter(d => d.dtps || d.peran === 'dosen');   // pimpinan non-DTPS tidak (pemilik 2026-11-26)
+  [ADA29, ADA30, ADA43, ADA45, ADA46, ADA70, ADA145, ADA164] = [a29, a30, a43, a45, a46, a70, a145, a164];
+  LAB_OPSI = (rLab.data || []).map(l => [String(l.id), l.nama]);
+  [ADA149, ADA187, ADA48] = [a149, a187, a48];
+  BIDANG_KH = rBidang.data || [];
+  await Promise.all([
+    (ADA145 || ADA149) && fetch('data.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : {}).catch(() => ({}))
+      .then(d => { PEMINATAN = [...(d.situs?.kelompok_keahlian || []), ...(d.situs?.peminatan_lain || [])].map(x => [x.kode, x.nama]); }),
+    muatDaftarSPMI(),
+    muatPustaka()]);
   const awal = new URLSearchParams(location.search).get('tab');
   AKTIF = TABEL.find(t => t.id === awal) || TABEL[0];
   $('isi').innerHTML = `
     <div class="info">Data di halaman ini dipakai untuk skor, rincian, dan LKPS. Perubahan
       tampil di halaman skor setelah data dibangun ulang.</div>
     <nav class="grup-tab" id="grup"></nav>
-    <nav class="tabs" id="tabs"></nav>
+    <nav class="tabs" id="tabs" role="tablist"></nav>
     <div class="b" id="panel"></div>`;
   // Sekali saja: panel tetap ada antar tab, isinya yang diganti.
   $('panel').addEventListener('click', klikPanel);
@@ -1359,6 +1447,40 @@ async function aturPantau(lembar, nilai){
 //  disimpan. Bukti boleh kosong: dilengkapi lewat Ubah; daftar kerja sama tanpa bukti tampil di bawah kotak impor.
 // ---------------------------------------------------------------------
 let RENCANA_KS = null;
+// Kohort otomatis (instal-lengkap.sql, pemilik 2026-11-26): pita masa studi dari angkatan + periode yudisium
+// (Data lulusan), jumlah masuk dari unggahan SIAKAD semester Ganjil pertama (Perwalian). Angkatan sebelum "dari" tidak disentuh.
+function gambarHitungKohort(){
+  const box = $('hitung-kohort');
+  if (!box || box.innerHTML) return;
+  box.innerHTML = `<details class="massal" open><summary><b>Hitung otomatis dari data lulusan</b></summary>
+    <p class="ket">Pita masa studi dihitung dari angkatan dan periode yudisium (semester lulus: yudisium Juli–Desember = akhir
+      semester Genap, Januari–Juni = akhir semester Ganjil). Jumlah masuk = jumlah NIM angkatan itu di semester Ganjil
+      pertamanya dari unggahan SIAKAD (Perwalian › Data mahasiswa); bila belum diunggah, isian manual dipertahankan.
+      Isian pita angkatan yang dihitung akan <b>ditimpa</b>.</p>
+    <div class="unggah-baris"><label>Mulai angkatan <input type="number" id="kh_dari" value="2019" min="2000" max="2100" step="1"
+      style="width:90px"></label> <button type="button" class="btn" id="kh_hitung">Hitung dan simpan</button></div>
+    <div id="kh_hasil"></div></details>`;
+  $('kh_hitung').onclick = async () => {
+    const dari = +$('kh_dari').value, out = $('kh_hasil');
+    if (!confirm(`Isian pita masa studi angkatan ${dari} ke atas akan ditimpa hasil hitungan. Lanjutkan?`)) return;
+    out.innerHTML = '<p class="ket">Menghitung…</p>';
+    const { data, error } = await sb.rpc('kohort_dari_data', { p_dari: dari });
+    if (error) {
+      out.innerHTML = `<p class="msg buruk">${esc(/kohort_dari_data/.test(error.message)
+        ? 'Fungsi belum dipasang: jalankan supabase/instal-lengkap.sql.' : error.message)}</p>`;
+      return;
+    }
+    const xs = data?.angkatan || [];
+    const tanpaMasuk = xs.filter(x => !x.masuk_dari_siakad && x.jumlah_masuk == null).map(x => x.tahun_masuk);
+    out.innerHTML = `<p class="msg ok">${xs.length} angkatan dihitung (${esc(xs.map(x => `${x.tahun_masuk}: ${x.lulus} lulus`
+      + (x.jumlah_masuk != null ? ` dari ${x.jumlah_masuk}` : '')).join('; '))}).</p>`
+      + (tanpaMasuk.length ? `<p class="msg buruk">Jumlah masuk belum ada untuk angkatan ${esc(tanpaMasuk.join(', '))}: unggah daftar
+        SIAKAD semester Ganjil pertamanya di Perwalian, atau isi manual lewat Ubah.</p>` : '')
+      + (data?.di_luar_pita ? `<p class="ket">${data.di_luar_pita} lulusan di luar pita 3,5–8 tahun tidak dihitung.</p>` : '');
+    await muatBaris();
+  };
+}
+
 function gambarImporKS(){
   const box = $('impor-ks');
   if (!box) return;
@@ -2014,7 +2136,7 @@ const GRUP_TAB = [
   ['Mahasiswa & lulusan', ['mahasiswa', 'angkatan', 'jadwal_ta', 'kohort', 'prestasi', 'publikasi', 'luaran', 'tracer', 'kepuasan', 'testimoni']],
   ['Institusi & keuangan', ['vmts', 'prodi_upps', 'dana', 'keuangan_a5']],
   ['Sarana & K3L', ['sarana_std', 'prasarana', 'dok_k3l', 'fas_k3l']],
-  ['SPMI', ['standar', 'revisi', 'spmi', 'target', 'temuan']],
+  ['SPMI', ['standar', 'revisi', 'spmi', 'target', 'temuan', 'agenda']],
 ];
 const grupTab = T => (GRUP_TAB.find(([, ids]) => ids.includes(T.id)) || ['Lainnya'])[0];
 
@@ -2023,12 +2145,12 @@ function pilihTab(T){
   history.replaceState(null, '', '?tab=' + AKTIF.id);
   const g = grupTab(AKTIF);
   const grup = [...GRUP_TAB.map(([n]) => n), 'Lainnya'].filter(n => TABEL.some(t => grupTab(t) === n));   // koordinator: grup bidangnya saja
-  $('grup').innerHTML = grup.map(n => `<button data-grup="${esc(n)}" aria-selected="${n === g}">${esc(n)}</button>`).join('');
+  $('grup').innerHTML = grup.map(n => `<button data-grup="${esc(n)}" aria-pressed="${n === g}">${esc(n)}</button>`).join('');
   const urut = (GRUP_TAB.find(([n]) => n === g) || [, []])[1];
   const isi = TABEL.filter(t => grupTab(t) === g)
     .sort((a, b) => (urut.indexOf(a.id) + 1 || 99) - (urut.indexOf(b.id) + 1 || 99));
   $('tabs').innerHTML = isi.length > 1 ? isi.map(t =>
-    `<button data-tab="${t.id}" aria-selected="${t === AKTIF}">${esc(t.judul)}</button>`).join('') : '';
+    `<button role="tab" data-tab="${t.id}" aria-selected="${t === AKTIF}">${esc(t.judul)}</button>`).join('') : '';
   $('tabs').hidden = isi.length < 2;
   bukaTab();
 }
@@ -2039,7 +2161,7 @@ async function bukaTab(){
   if (T.khusus) return bukaPustaka();
   $('panel').innerHTML = `<p class="ket">${nomorButir(T.butir).length
     ? `<b>${htmlTautanButir(nomorButir(T.butir), null, 'Dipakai di')}.</b>` : `<b>${esc(T.butir)}.</b>`} ${esc(T.ket)}</p>${saranTab(T)}
-    ${T.id === 'kepuasan' ? '<div id="massal"></div>' : ''}${T.id === 'mk' ? '<div id="impor-mk"></div>' : ''}${T.id === 'kerjasama' ? '<div id="impor-ks"></div><div id="ks-tanpa-bukti"></div>' : ''}${JENIS_CPL[T.id] ? `${T.id === 'mk_cpl' ? '<div id="sebaran-cpl"></div>' : ''}<div id="impor-cpl"></div>` : ''}${T.id === 'target' ? '<div id="capaian-iku"></div><div id="impor-iku"></div>' : ''}${T.id === 'temuan' ? '<div id="ringkas-temuan"></div>' : ''}${T.id === 'standar' ? '<div id="pantau-lembar"></div><div id="impor-standar"></div>' : ''}
+    ${T.id === 'kepuasan' ? '<div id="massal"></div>' : ''}${T.id === 'mk' ? '<div id="impor-mk"></div>' : ''}${T.id === 'kerjasama' ? '<div id="impor-ks"></div><div id="ks-tanpa-bukti"></div>' : ''}${JENIS_CPL[T.id] ? `${T.id === 'mk_cpl' ? '<div id="sebaran-cpl"></div>' : ''}<div id="impor-cpl"></div>` : ''}${T.id === 'target' ? '<div id="capaian-iku"></div><div id="impor-iku"></div>' : ''}${T.id === 'temuan' ? '<div id="ringkas-temuan"></div>' : ''}${T.id === 'kohort' ? '<div id="hitung-kohort"></div>' : ''}${T.id === 'standar' ? '<div id="pantau-lembar"></div><div id="impor-standar"></div>' : ''}
     <details class="formulir" id="formLipat"><summary id="formJudul">＋ Tambah baris</summary>
     <form id="form" novalidate><div class="grid">${kolomForm(T).map(isian).join('')}
       ${T.tanpaBukti ? '' : T.privat ? blokLKD() : blokBukti(T)}</div>
@@ -2063,7 +2185,10 @@ function isiJamak(c, terpilih){
   const box = $('f_' + c.k);
   if (!box) return;
   const pilih = new Set(terpilih || []);
-  const o = c.o();
+  // Nilai tercatat yang tidak ada di pilihan (dosen tugas belajar, pimpinan, mantan dosen) tetap tampil tercentang,
+  // supaya menyimpan ulang baris lama tidak menghapusnya diam-diam.
+  const dasar = c.o(), ada = new Set(dasar.map(x => x[0]));
+  const o = [...dasar, ...[...pilih].filter(v => v && !ada.has(v)).map(v => [v, DOSEN_SEMUA.find(d => d.nidn === v)?.nama || v])];
   box.innerHTML = o.length ? o.map(([v, l]) => `<label class="cek"><input type="checkbox" value="${esc(v)}"${
     pilih.has(v) ? ' checked' : ''}>${esc(l)}</label>`).join('') : `<span class="kosong">${esc(c.kosong || 'Belum ada pilihan.')}</span>`;
 }
@@ -2174,6 +2299,11 @@ function isiForm(r){
     if (c.t === 'mhs') { isiMhs(c, r); return; }
     if (c.t === 'jamak') { isiJamak(c, r ? r[c.k] : []); return; }
     el.value = r && r[c.k] != null ? String(r[c.k]) : '';
+    // Pilihan dosen tunggal (BKD): nilai lama di luar daftar (mis. dosen yang kini tidak dipilih) tetap dipertahankan.
+    if (c.t === 'nidn' && r && r[c.k] != null && String(r[c.k]) !== '' && el.value !== String(r[c.k])) {
+      const v = String(r[c.k]);
+      el.add(new Option(DOSEN_SEMUA.find(d => d.nidn === v)?.nama || v, v)); el.value = v;
+    }
     el.classList.remove('salah');
   });
   $('simpan').textContent = r ? 'Simpan perubahan' : 'Tambah baris';
@@ -2192,7 +2322,8 @@ const tulis = (cls, t) => { const m = $('msg'); m.className = 'msg' + (cls ? ' '
 async function muatBaris(){
   const T = AKTIF;
   let q = sb.from(T.tabel).select('*');
-  for (const k of (T.urut || [])) q = q.order(k, { ascending: true, nullsFirst: false });
+  // Awalan '-' = menurun (mis. '-tahun_masuk': tahun terbaru dulu, pemilik 2026-11-26).
+  for (const k of (T.urut || [])) q = q.order(k.replace(/^-/, ''), { ascending: !k.startsWith('-'), nullsFirst: false });
   const { data, error } = await q.order('id', { ascending: !!T.urut });
   const box = $('daftar');
   if (T !== AKTIF) return;
@@ -2215,6 +2346,7 @@ async function muatBaris(){
   if (JENIS_CPL[T.id]) { await muatRefCPL(); if (T !== AKTIF) return; gambarKurikulumCPL(T); }
   if (T.id === 'target') gambarCapaianIKU($('ci_ts')?.value);
   if (T.id === 'target' && $('impor-iku') && !$('impor-iku').innerHTML) gambarImporIKU();
+  if (T.id === 'kohort') gambarHitungKohort();
   if (T.id === 'temuan' && $('ringkas-temuan')) $('ringkas-temuan').innerHTML = htmlRingkasTemuan(ringkasTemuan(BARIS));
   if (T.id === 'standar' || T.id === 'temuan') await muatDaftarSPMI();
   if (T.id === 'standar' && $('impor-standar') && !$('impor-standar').innerHTML) gambarImporStandar();
@@ -2658,25 +2790,28 @@ async function bukaPustaka(){
     ${DOK_GAGAL ? `<p class="kosong">Tabel <code>dokumen</code> belum bisa dibaca (${esc(DOK_GAGAL)}).
       Jalankan supabase/instal-lengkap.sql.</p>` : ''}
     ${UNGGAH && !DOK_GAGAL ? `<div class="grid">
-      <div class="fld"><label for="pk_jenis">Jenis dokumen (bertanda privat: tanpa tautan publik)</label><select id="pk_jenis">${opsiJenis([], '')}</select></div>
-      <div class="fld"><label for="pk_tahun">Tahun dokumen</label><input type="number" id="pk_tahun" min="1990" max="2100"
+      <div class="fld lebar"><label for="pk_jenis">Jenis dokumen</label><select id="pk_jenis">${opsiJenis([], '',
+        BOLEH_SK() ? `<option value="${SK_DOSEN}">SK untuk dosen: pengajaran, pembimbing TA/KP, penguji, panitia (dibuka dosen)</option>` : '')}</select>
+        <p class="ket">(privat) = tanpa tautan publik; (banyak) = lebih dari satu per tahun, isi judulnya.</p></div>
+      <div class="fld" id="pk_tahun_w"><label for="pk_tahun">Tahun dokumen</label><input type="number" id="pk_tahun" min="1990" max="2100"
         value="${new Date().getFullYear()}"></div>
-      <div class="fld" id="pk_judul_w"><label for="pk_judul">Judul (jenis banyak)</label><input type="text" id="pk_judul" maxlength="120"></div>
-      ${ADA30 ? `<div class="fld"><label for="pk_nomor">Nomor dokumen (opsional)</label><input type="text" id="pk_nomor" maxlength="120"></div>
-      <div class="fld"><label for="pk_tanggal">Tanggal dokumen (opsional)</label><input type="date" id="pk_tanggal"></div>` : ''}
-      <div class="fld lebar"><label>Berkas</label><div class="unggah-baris"><input type="file" id="pk_berkas" accept="${esc(UNGGAH.accept)}" multiple>
+      <div class="fld" id="pk_judul_w"><label for="pk_judul">Judul</label><input type="text" id="pk_judul" maxlength="120"></div>
+      ${ADA30 ? `<div class="fld" id="pk_nomor_w"><label for="pk_nomor">Nomor dokumen (opsional)</label><input type="text" id="pk_nomor" maxlength="120"></div>
+      <div class="fld" id="pk_tanggal_w"><label for="pk_tanggal">Tanggal dokumen (opsional)</label><input type="date" id="pk_tanggal"></div>` : ''}
+      ${BOLEH_SK() ? htmlSkDosen() : ''}
+      <div class="fld lebar"><label>Berkas</label><div class="unggah-baris"><input type="file" id="pk_berkas" aria-label="Berkas yang diprivatkan" accept="${esc(UNGGAH.accept)}" multiple>
         <button type="button" class="btn" data-unggah-pustaka="1">Unggah ke pustaka</button></div>
         <p class="ket" id="pk_ket"></p></div></div>` : ''}
     <div class="aksi"><span class="msg" id="msg"></span></div>
     <div class="gulir" id="daftar"><p class="kosong">Memuat…</p></div>
     <p class="ket">Pengumuman teks, tanya-jawab, dan kotak masuk pertanyaan/masukan mahasiswa ada di
       <a href="kelola-layanan-mahasiswa.html">Layanan mahasiswa (kelola)</a>.</p>
-    <h3 class="sub-h">Privatkan berkas lama</h3>
+    <h2 class="sub-h">Privatkan berkas lama</h2>
     <p class="ket">Berkas jenis privat yang terlanjur punya tautan publik dipindah ke folder privat, tautan publiknya dicabut,
       dan catatannya menuju halaman kata sandi.</p>
     <div class="aksi"><button type="button" class="btn ghost" id="privatkan">Privatkan berkas lama</button>
       <span class="msg" id="privatkan_msg"></span></div>
-    <h3 class="sub-h">Rapikan berkas lama</h3><div id="rapikan"></div>`;
+    <h2 class="sub-h">Rapikan berkas lama</h2><div id="rapikan"></div>`;
   $('privatkan').onclick = async e => {
     const m = $('privatkan_msg');
     e.target.disabled = true;
@@ -2691,6 +2826,11 @@ async function bukaPustaka(){
     selesai: async () => { await muatPustaka(); await gambarPustaka(); } });
   if ($('pk_jenis')) {
     const ket = () => {
+      // SK untuk dosen: isian sendiri (sub jenis, semester, dosen); isian pustaka biasa disembunyikan.
+      const sk = $('pk_jenis').value === SK_DOSEN;
+      ['pk_tahun_w', 'pk_nomor_w', 'pk_tanggal_w'].forEach(i => { if ($(i)) $(i).hidden = sk; });
+      if ($('pk_sk')) $('pk_sk').hidden = !sk;
+      if (sk) { $('pk_judul_w').hidden = true; $('pk_ket').className = 'ket'; $('pk_ket').textContent = ''; muatDosenSk(); return; }
       const j = infoJenis($('pk_jenis').value);
       $('pk_judul_w').hidden = j.tunggal;
       const ada = cariDokumen(DOK, j.id, $('pk_tahun').value, $('pk_judul').value);
@@ -2719,7 +2859,26 @@ async function gambarPustaka(){
   (pp.error ? [] : pp.data || []).forEach(x => ['dokumen_id', 'audit_dokumen_id', 'rtm_dokumen_id', 'peningkatan_dokumen_id']
     .forEach(k => { if (!x[k]) return; if (!pakai.has(x[k])) pakai.set(x[k], []); pakai.get(x[k]).push('SPMI (PPEPP)'); }));
   (bb.data || []).filter(x => x.dokumen_id).forEach(x => { if (!pakai.has(x.dokumen_id)) pakai.set(x.dokumen_id, []); pakai.get(x.dokumen_id).push('butir ' + x.butir); });
+  // Rujukan lain ke pustaka (pemilik 2026-11-27: dokumen yang tidak dipakai di mana pun bisa diperiksa untuk dihapus):
+  // notulen rapat (62), standar/capaian/revisi SPMI (67), SK koordinator (97), tanda butir di dokumen, berkas mahasiswa (76).
+  // Satu sumber gagal dibaca = hitungan tidak lengkap: saringan "tidak dipakai" dimatikan supaya tidak menyesatkan.
+  const LAIN = [['rapat', 'Notulen rapat'], ['spmi_standar', 'Standar SPMI'], ['spmi_capaian', 'Capaian standar SPMI'],
+    ['spmi_standar_revisi', 'Revisi standar SPMI'], ['koordinator', 'SK koordinator']];
+  const hasilLain = await Promise.all(LAIN.map(([t]) => sb.from(t).select('dokumen_id').not('dokumen_id', 'is', null)));
+  const gagalBaca = [lb, bb, pp].some(r => r.error) ? ['bukti'] : [];
+  hasilLain.forEach((r, i) => {
+    if (r.error) { if (!/does not exist|schema cache/i.test(r.error.message)) gagalBaca.push(LAIN[i][1]); return; }
+    (r.data || []).forEach(x => { if (!pakai.has(x.dokumen_id)) pakai.set(x.dokumen_id, []); pakai.get(x.dokumen_id).push(LAIN[i][1]); });
+  });
+  for (const d of DOK) {
+    const bt = Array.isArray(d.butir) ? d.butir : String(d.butir || '').split(/[,;\s]+/).filter(Boolean);
+    if (bt.length) { if (!pakai.has(d.id)) pakai.set(d.id, []); pakai.get(d.id).push(...bt.map(b => 'tanda butir ' + b)); }
+    if (d.untuk_mahasiswa) { if (!pakai.has(d.id)) pakai.set(d.id, []); pakai.get(d.id).push('Berkas mahasiswa'); }
+  }
   if (!DOK.length) { box.innerHTML = '<p class="kosong">Belum ada dokumen di pustaka.</p>'; return; }
+  const tanpaPakai = DOK.filter(d => !(pakai.get(d.id) || []).length);
+  const hanyaTanpa = !gagalBaca.length && $('dk_tanpa')?.checked;
+  const tampilDok = hanyaTanpa ? tanpaPakai : DOK;
   const ringkas = xs => Object.entries(xs.reduce((a, s) => (a[s] = (a[s] || 0) + 1, a), {}))
     .map(([s, n]) => n > 1 ? `${s} (${n})` : s).join(', ');
   // Kolom "Mahasiswa" (instal-lengkap.sql): tampil di halaman publik layanan-mahasiswa.html.
@@ -2731,8 +2890,15 @@ async function gambarPustaka(){
   box.innerHTML = (ADA76 ? `<p class="ket">Centang <b>Mahasiswa</b> untuk menampilkan dokumen di halaman publik
       <a href="layanan-mahasiswa.html" target="_blank" rel="noopener">Berkas mahasiswa</a> (tanpa masuk akun). Berkas privat tidak bisa ditampilkan;
       dokumen yang lewat masa berlakunya hilang sendiri dari halaman itu.</p>` : '')
+    + (gagalBaca.length
+      ? `<p class="msg buruk">Pemakaian dokumen tidak bisa dihitung lengkap (gagal membaca: ${esc(gagalBaca.join(', '))}); jangan menghapus
+          berdasarkan kolom "Dipakai di" sampai halaman dimuat ulang tanpa pesan ini.</p>`
+      : `<p class="ket"><label><input type="checkbox" id="dk_tanpa" ${hanyaTanpa ? 'checked' : ''}> Hanya dokumen yang tidak dipakai
+          di mana pun (${tanpaPakai.length} dari ${DOK.length})</label> — tidak menjadi bukti butir/baris, notulen rapat, standar atau capaian SPMI,
+          SK koordinator, tanda butir, maupun berkas mahasiswa. Periksa isinya sebelum <b>Hapus</b> (berkas masuk Sampah Drive, bisa dipulihkan 30 hari).
+          Berkas kembar (isi sama) dicari lewat <b>Rapikan berkas</b> di bawah.</p>`)
     + `<table class="t"><thead><tr><th>Jenis</th><th>Tahun</th><th>Judul</th>${ADA30 ? '<th>Nomor</th><th>Tanggal</th>' : ''}<th>Dipakai di</th>
-      <th>Berkas</th><th>Diperbarui</th>${ADA76 ? '<th>Mahasiswa</th>' : ''}<th></th></tr></thead><tbody>${DOK.map(d => `<tr>
+      <th>Berkas</th><th>Diperbarui</th>${ADA76 ? '<th>Mahasiswa</th>' : ''}<th></th></tr></thead><tbody>${tampilDok.map(d => `<tr>
       <td>${esc(infoJenis(d.jenis).nama)}</td><td>${esc(d.tahun)}</td><td>${esc(d.judul || '—')}</td>
       ${ADA30 ? `<td>${esc(d.nomor || '—')}</td><td>${esc(d.tanggal ? String(d.tanggal).split('-').reverse().join('/') : '—')}${d.berlaku_sampai
         ? `<br><small class="ket">berlaku s.d. ${esc(String(d.berlaku_sampai).split('-').reverse().join('/'))}</small>` : ''}</td>` : ''}
@@ -2741,10 +2907,83 @@ async function gambarPustaka(){
       <td>${esc(String(d.diperbarui || '').slice(0, 10))}</td>
       ${ADA76 ? selMhs(d) : ''}
       <td>${ADA30 ? `<button type="button" class="btn ghost kecil" data-ubah-dok="${esc(d.id)}">Nomor/tanggal</button> ` : ''}<button type="button" class="btn bahaya kecil" data-hapus-dok="${esc(d.id)}" data-pakai="${(pakai.get(d.id) || []).length}">Hapus</button></td>
-    </tr>`).join('')}</tbody></table>`;
+    </tr>`).join('')}</tbody></table>`
+    + (hanyaTanpa && !tanpaPakai.length ? '<p class="kosong">Semua dokumen di pustaka dipakai.</p>' : '');
+  $('dk_tanpa')?.addEventListener('change', gambarPustaka);
+}
+
+// SK untuk dosen (pemilik 2026-12-01): sub jenis = kategori SK (203). Disimpan sebagai arsip di Surat dan SK (surat, status
+// 'arsip', jenis 'sk'), sama dengan centang "Surat lama" di surat.html; berkas tetap masuk pustaka jenis 'sk'. Semua dosen bisa
+// mencarinya (219, Cari SK); dosen yang dicentang juga melihatnya di Surat dan SK saya, Mata kuliah saya, dan Bimbingan TA.
+// Menyimpan surat = surat_kelola() (admin atau Kaprodi), jadi pilihan ini hanya untuk mereka.
+const SK_DOSEN = '__sk_dosen';
+const BOLEH_SK = () => SAYA?.peran === 'admin' || (SAYA?.koordinator || []).includes('kaprodi');
+let DOSEN_SK = null;
+const htmlSkDosen = () => `<div class="fld lebar" id="pk_sk" hidden><div class="grid">
+    <div class="fld"><label for="pk_kat">Sub jenis SK <span class="wj">*</span></label><select id="pk_kat"><option value="">— pilih —</option>${
+      Object.entries(KATEGORI_SK).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></div>
+    <div class="fld"><label for="pk_ta">Tahun akademik</label><input type="text" id="pk_ta" maxlength="9" placeholder="2026/2027"></div>
+    <div class="fld"><label for="pk_sem">Semester</label><select id="pk_sem"><option value="">—</option>${
+      ['Ganjil', 'Genap', 'Pendek'].map(k => `<option>${k}</option>`).join('')}</select></div>
+    <div class="fld"><label for="pk_sknomor">Nomor SK <span class="wj">*</span></label><input type="text" id="pk_sknomor" maxlength="120"></div>
+    <div class="fld"><label for="pk_sktanggal">Tanggal SK <span class="wj">*</span></label><input type="date" id="pk_sktanggal"></div>
+    <div class="fld lebar"><label for="pk_perihal">Perihal <span class="wj">*</span> (tampil di pencarian dosen; jangan memuat data pribadi)</label>
+      <input type="text" id="pk_perihal" maxlength="300" placeholder="mis. Pembimbing tugas akhir semester Genap 2026/2027"></div>
+    <div class="fld lebar"><label for="pk_cari_dosen">Dosen yang disebut di SK (opsional)</label>
+      <input type="search" id="pk_cari_dosen" placeholder="Saring nama dosen">
+      <div id="pk_dosen" class="ket" style="max-height:180px;overflow:auto;columns:2 260px;margin-top:4px">Memuat…</div></div></div>
+    <p class="ket">Semua dosen bisa mencari SK ini di <a href="surat.html">Surat dan SK</a> (Cari SK). Dosen yang dicentang juga melihatnya
+      di Surat dan SK saya; SK pengajaran tampil di Mata kuliah saya, SK pembimbing/penguji TA di Bimbingan TA.</p></div>`;
+async function muatDosenSk(){
+  if (!$('pk_dosen')) return;
+  if (!DOSEN_SK) {
+    const r = await sb.from('dosen').select('id,nama,nama_gelar,aktif,peran').order('nama');   // sama dengan surat.html
+    if (r.error) { $('pk_dosen').textContent = 'Daftar dosen gagal dimuat: ' + r.error.message; return; }
+    DOSEN_SK = (r.data || []).filter(d => d.aktif !== false && d.peran !== 'asesor');
+  }
+  if ($('pk_dosen').dataset.isi) return;
+  $('pk_dosen').dataset.isi = '1';
+  $('pk_dosen').innerHTML = DOSEN_SK.map(d => `<label style="display:block" data-nama="${esc((d.nama_gelar || d.nama).toLowerCase())}">
+    <input type="checkbox" value="${esc(d.id)}"> ${esc(d.nama_gelar || d.nama)}</label>`).join('');
+  $('pk_cari_dosen').oninput = () => {
+    const q = $('pk_cari_dosen').value.trim().toLowerCase();
+    document.querySelectorAll('#pk_dosen label').forEach(l => { l.hidden = !!q && !l.dataset.nama.includes(q); });
+  };
+}
+async function simpanSkDosen(tombol){
+  const v = id => ($(id)?.value || '').trim();
+  const berkas = [...($('pk_berkas').files || [])];
+  const isi = { jenis: 'sk', status: 'arsip', kategori: v('pk_kat') || null, tahun_akademik: v('pk_ta') || null, semester: v('pk_sem') || null,
+    nomor: v('pk_sknomor'), tanggal: v('pk_sktanggal') || null, perihal: v('pk_perihal'),
+    dosen_ids: [...document.querySelectorAll('#pk_dosen input:checked')].map(c => c.value) };
+  if (!isi.kategori) return tulis('buruk', 'Pilih sub jenis SK.');
+  if (!isi.nomor || !isi.tanggal) return tulis('buruk', 'Isi nomor dan tanggal SK.');
+  if (isi.perihal.length < 3) return tulis('buruk', 'Tulis perihal SK.');
+  if (isi.tahun_akademik && !/^\d{4}\/\d{4}$/.test(isi.tahun_akademik)) return tulis('buruk', 'Tahun akademik ditulis seperti 2026/2027.');
+  if (isi.semester && !isi.tahun_akademik) return tulis('buruk', 'Isi tahun akademik untuk semester SK.');
+  if (berkas.length !== 1) return tulis('buruk', 'Pilih satu berkas SK (PDF).');
+  tombol.disabled = true;
+  try {
+    const d = await unggahKePustaka(sb, UNGGAH, { jenis: 'sk', tahun: isi.tanggal.slice(0, 4), judul: isi.nomor.slice(0, 120),
+      berkas, oleh: SAYA.email, nomor: isi.nomor, tanggal: isi.tanggal, progres: s => tulis('', s) });
+    if (!d?.url) throw new Error('Tautan berkas tidak diterima dari pustaka.');
+    isi.arsip_url = d.url;
+    const { error } = await sb.from('surat').insert(isi);
+    if (error) throw new Error('Berkas tersimpan di pustaka, tetapi SK gagal dicatat di Surat dan SK: ' + error.message);
+    await muatPustaka();
+    ['pk_berkas', 'pk_sknomor', 'pk_sktanggal', 'pk_perihal'].forEach(i => { $(i).value = ''; });
+    document.querySelectorAll('#pk_dosen input:checked').forEach(c => { c.checked = false; });
+    tulis('ok', `SK ${isi.nomor} (${KATEGORI_SK[isi.kategori]}) tersimpan di Surat dan SK dan bisa dicari semua dosen.`);
+    await gambarPustaka();
+  } catch (err) {
+    tulis('buruk', err.message || String(err));
+  } finally {
+    tombol.disabled = false;
+  }
 }
 
 async function unggahPustakaTab(tombol){
+  if ($('pk_jenis')?.value === SK_DOSEN) return simpanSkDosen(tombol);
   const berkas = [...($('pk_berkas').files || [])];
   tombol.disabled = true;
   try {

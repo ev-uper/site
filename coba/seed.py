@@ -155,6 +155,9 @@ def tabel_lain(ds, ks):
     t["ref_mata_kuliah"] += [dict(id=len(t["ref_mata_kuliah"]) + i + 1, kode=k, nama=n, sks=2, semester=smt, sifat="wajib", aktif=True, urutan=20 + i,
                                   unit_penyelenggara="universitas", pengampu=pg, koordinator_nidn=pic, kurikulum="K26")
                              for i, (k, n, smt, pg, pic) in enumerate(mku)]
+    # 181: MK Tugas Akhir K26 (capaian CPL dari sidang akhir; penilaian-ta.html mencari MK aktif bernama "Tugas Akhir").
+    t["ref_mata_kuliah"].append(dict(id=len(t["ref_mata_kuliah"]) + 1, kode="TC199", nama="Tugas Akhir", sks=4, sks_kuliah=0, sks_seminar=0,
+                                     sks_praktikum=4, semester=8, sifat="wajib", aktif=True, urutan=99, unit_penyelenggara="prodi", kurikulum="K26"))
     pad = [("LA101", "TC101", "1:1", "Bab 7 Tabel 7-2 no 1"), ("LA102", "TC102", "nama sama", "Nama sama di K21 dan K26"),
            ("LA103", "TC106", "1:2", "Bab 7 Tabel 7-3 no 1"), ("LA103", "TC103", "1:2", "Bab 7 Tabel 7-3 no 1"),
            ("LA104", "TC109", "2:1", "Bab 7 Tabel 7-4 no 1"), ("LA105", "TC109", "2:1", "Bab 7 Tabel 7-4 no 2"),
@@ -177,19 +180,31 @@ def tabel_lain(ds, ks):
                                                          ("tetapkan", "Pimpinan Contoh", 1, "2026-11-02T10:00:00+07:00", None),
                                                          ("berubah", "Admin Contoh", 1, "2026-11-10T08:00:00+07:00",
                                                           "Padanan disunting; perlu disahkan dan ditetapkan lagi.")]])
+    # Jenis surat bawaan patch 201 (uji alur semester 2026-11-28); kode nomor fiktif agar Sahkan bisa dicoba.
+    pola = "{urut}/{kode}/{bulan_romawi}/{tahun}"
+    t["surat_jenis"] = [dict(kode=k, nama=n, urutan=u, penandatangan=p, urut_tampil=i, aktif=True, pola=pola, lebar_urut=3, kode_nomor=kn)
+                        for k, n, u, p, i, kn in [("sk", "SK prodi", "sk", "dekan", 10, "TC-SK"),
+                                                  ("surat_tugas", "Surat tugas dosen", "surat", "kaprodi", 20, "TC-ST"),
+                                                  ("surat_keluar", "Surat keluar umum", "surat", "kaprodi", 30, "TC-SK-UM"),
+                                                  ("surat_mahasiswa", "Surat mahasiswa", "surat", "kaprodi", 40, "TC-MHS")]]
     t["koordinator"] = id_([dict(dosen_id=uid("admin"), jabatan="kaprodi", mulai="2026-01-01", selesai=None),
-                            dict(dosen_id=uid("pimpinan"), jabatan="dekan", mulai="2026-01-01", selesai=None)])
+                            dict(dosen_id=uid("pimpinan"), jabatan="dekan", mulai="2026-01-01", selesai=None),
+                            # 249 (pemilik 2026-12-03): Koordinator TA menetapkan penguji seminar/sidang (peran coba "Koordinator TA (Budi)").
+                            dict(dosen_id=uid("Budi"), jabatan="koordinator_ta", mulai="2026-01-01", selesai=None)])
     # Jadwal berhalangan (132/135): slot jam dan hari contoh (fiktif; jam kuliah sebenarnya diatur admin di halaman).
     t["jadwal_slot"] = id_([dict(urutan=i + 1, label=f"Jam {i + 1}", mulai=m, selesai=s, aktif=True)
                             for i, (m, s) in enumerate([("07:30", "09:10"), ("09:20", "11:00"), ("13:00", "14:40"), ("15:00", "16:40")])])
     t["jadwal_hari"] = [dict(hari=h) for h in range(1, 6)]
     # OBE (cpmk.html, pemilik 2026-11-17): CPL contoh berindikator bernomor dan peta MK-CPL, supaya CPMK/templat bisa dicoba.
-    t["ref_cpl"] = id_([dict(kurikulum="K26", kode=k, ranah=r, rumusan=n, indikator=ind, urutan=i) for i, (k, r, n, ind) in enumerate([
+    t["ref_cpl"] = id_([dict(kurikulum="K26", kode=k, ranah=r, rumusan=n, rumusan_en=en, indikator=ind, urutan=i) for i, (k, r, n, en, ind) in enumerate([
         ("A", "Sikap", "Mampu bertindak etis dan bertanggung jawab dalam praktik keteknikan.",
+         "Able to act ethically and responsibly in engineering practice.",
          "1. Mengidentifikasi isu etika profesi 2. Menentukan tindakan yang sesuai etika"),
         ("B", "Pengetahuan", "Mampu menerapkan matematika, sains, dan prinsip rekayasa.",
+         "Able to apply mathematics, science, and engineering principles.",
          "1. Menerapkan matematika teknik 2. Menerapkan mekanika 3. Menganalisis data hasil uji"),
         ("C", "Keterampilan", "Mampu merancang sistem atau komponen infrastruktur.",
+         "Able to design infrastructure systems or components.",
          "1. Merumuskan kebutuhan desain 2. Menyusun alternatif desain")])])
     # Ruang KP contoh (105, pemilik 2026-11-18): KP selesai di mitra (nama ditulis berbeda), magang, berjalan, diperiksa.
     kp = [("9999000101", "Mahasiswa Satu", "PT Konstruksi Contoh", "kp", "disetujui", "selesai", "2026-02-02", "Adi"),
@@ -208,9 +223,43 @@ def tabel_lain(ds, ks):
     pekan += timedelta(days=(7 - pekan.weekday()) % 7 if pekan.weekday() >= 5 else 0)   # Sabtu/Minggu -> Senin berikutnya
     t["pengajuan_mahasiswa"].append(dict(id=len(t["pengajuan_mahasiswa"]) + 1, jenis="ta", nim="9999000106", nama="Mahasiswa Enam",
                                          email="9999000106@mhs.contoh.ac.id", pembimbing_id=uid("Adi"),
-                                         data=dict(judul="Analisis debit banjir rancangan DAS Contoh", tahap_ta="sidang_akhir"),
+                                         data=dict(judul="Analisis debit banjir rancangan DAS Contoh", tahap_ta="sidang_akhir",
+                                                   kemiripan_persen="14"),   # 185: cek kemiripan belum diperiksa
                                          status="admin", tahap="pengajuan", data_selesai={}, token="ta9999000106",
                                          dibuat=date.today().isoformat() + "T08:00:00Z"))
+    # Kemajuan TA dan pindah pengajuan (182, pemilik 2026-11-26): pengajuan pembimbing Mahasiswa Enam, disetujui 3 bulan lalu,
+    # jadi panel Kemajuan TA dan tombol Buka di "Semua pengajuan Anda" bisa dicoba dari tautan ta9999000106.
+    tiga_bulan = (date.today() - timedelta(days=90)).isoformat() + "T08:00:00Z"
+    t["pengajuan_mahasiswa"].append(dict(id=len(t["pengajuan_mahasiswa"]) + 1, jenis="ta", nim="9999000106", nama="Mahasiswa Enam",
+                                         email="9999000106@mhs.contoh.ac.id", pembimbing_id=uid("Adi"),
+                                         data=dict(judul="Analisis debit banjir rancangan DAS Contoh", tahap_ta="penetapan_pembimbing"),
+                                         status="disetujui", tahap="pengajuan", data_selesai={}, token="tp9999000106",
+                                         dibuat=tiga_bulan, diperbarui=tiga_bulan))
+    # Peringatan dini TA (183, pemilik 2026-11-26): Mahasiswa Sembilan, pembimbing Adi ditetapkan 200 hari lalu, belum ada
+    # catatan bimbingan dan belum seminar, jadi muncul di Rekap TA tab Peringatan dini dan Tugas saya Adi.
+    lama = (date.today() - timedelta(days=200)).isoformat() + "T08:00:00Z"
+    t["pengajuan_mahasiswa"].append(dict(id=len(t["pengajuan_mahasiswa"]) + 1, jenis="ta", nim="9999000109", nama="Mahasiswa Sembilan",
+                                         email="9999000109@mhs.contoh.ac.id", pembimbing_id=uid("Adi"),
+                                         data=dict(judul="Kajian genangan jalan kampus contoh", tahap_ta="penetapan_pembimbing"),
+                                         status="disetujui", tahap="pengajuan", data_selesai={}, token="tp9999000109",
+                                         dibuat=lama, diperbarui=lama))
+    # Penanda Metopen (185, pemilik 2026-11-26): seminar proposal Mahasiswa Sepuluh bagian dari MK Metodologi Penelitian.
+    t["pengajuan_mahasiswa"].append(dict(id=len(t["pengajuan_mahasiswa"]) + 1, jenis="ta", nim="9999000110", nama="Mahasiswa Sepuluh",
+                                         email="9999000110@mhs.contoh.ac.id", pembimbing_id=uid("Adi"),
+                                         data=dict(judul="Evaluasi kapasitas saluran drainase kampus contoh", tahap_ta="seminar_proposal",
+                                                   metopen=True),
+                                         status="pembimbing", tahap="pengajuan", data_selesai={}, token="ta9999000110",
+                                         dibuat=date.today().isoformat() + "T08:00:00Z"))
+    # Daftar mahasiswa TA (249, pemilik 2026-12-03): Mahasiswa Sebelas, pembimbing disahkan 4 bulan lalu, seminar proposal lulus
+    # (dicatat di jadwal_ta), seminar kemajuan sudah layak maju dan penguji sudah ditetapkan Koordinator TA: menunggu jadwal admin.
+    empat_bulan = (date.today() - timedelta(days=120)).isoformat() + "T08:00:00Z"
+    for tahap, st, tok, waktu, extra in [("penetapan_pembimbing", "disetujui", "tp9999000111", empat_bulan, {}),
+                                         ("seminar_kemajuan", "admin", "ta9999000111", date.today().isoformat() + "T08:00:00Z",
+                                          dict(ta_penguji=["0000000012", "0000000013"], ta_penguji_luar=None))]:
+        t["pengajuan_mahasiswa"].append(dict(id=len(t["pengajuan_mahasiswa"]) + 1, jenis="ta", nim="9999000111", nama="Mahasiswa Sebelas",
+                                             email="9999000111@mhs.contoh.ac.id", pembimbing_id=uid("Adi"),
+                                             data=dict(judul="Kinerja perkerasan lentur jalan contoh", tahap_ta=tahap, kk_ta="TRN"),
+                                             status=st, tahap="pengajuan", data_selesai={}, token=tok, dibuat=waktu, diperbarui=waktu, **extra))
     t["jadwal_ta"] = [dict(id=1, pengajuan_id=None, tahap="seminar_proposal", nama_mahasiswa="Mahasiswa Tujuh", nim=None,
                            judul="Kajian drainase kampus contoh", pembimbing=["0000000010"], penguji=["0000000011"], penguji_luar=None,
                            tanggal=pekan.isoformat(), jam="09.00–10.30", ruang="Ruang contoh 2.01", tautan_daring=None,
@@ -223,6 +272,11 @@ def tabel_lain(ds, ks):
                                penguji=["0000000011"], penguji_luar="Ir. Penguji Luar, M.T. (PT Contoh)", tanggal=kemarin.isoformat(),
                                jam="13.00–14.30", ruang="Ruang contoh 2.02", tautan_daring=None, status="terjadwal", hasil=None,
                                tampil_nama=False, sembunyikan_publik=False, oleh=None))
+    t["jadwal_ta"].append(dict(id=3, pengajuan_id=None, tahap="seminar_proposal", nama_mahasiswa="Mahasiswa Sebelas", nim="9999000111",
+                               judul="Kinerja perkerasan lentur jalan contoh", pembimbing=["0000000010"], penguji=["0000000012", "0000000013"],
+                               penguji_luar=None, tanggal=(date.today() - timedelta(days=60)).isoformat(), jam="09.00–10.30",
+                               ruang="Ruang contoh 2.01", tautan_daring=None, status="selesai", hasil="lulus", tampil_nama=False,
+                               sembunyikan_publik=False, oleh=None))
     # Catatan bimbingan TA (175, pemilik 2026-11-25): Mahasiswa Enam (pembimbing Adi) punya 3 bimbingan terkonfirmasi dan 1 yang
     # menunggu, jadi Tugas saya Adi berisi konfirmasi dan sidangnya belum memenuhi minimal 4.
     hari = lambda n: (date.today() - timedelta(days=n)).isoformat()
@@ -235,13 +289,42 @@ def tabel_lain(ds, ks):
                                  (40, "daring", "Bab 4 pembahasan dan perbandingan metode", "Tambahkan grafik hidrograf", "dikonfirmasi"),
                                  (20, "tatap_muka", "Bab 5 kesimpulan dan saran", "Kaitkan kesimpulan dengan tujuan", "dikonfirmasi"),
                                  (2, "daring", "Persiapan sidang akhir: slide presentasi", "", "menunggu")]])
+    # 185: sidang akhir Mahasiswa Enam punya laporan akhir dan laporan cek kemiripan, jadi pemeriksaan kemiripan bisa dicoba.
+    # 250 (pemilik 2026-12-03): laporan lomba dengan anggota dari prodi lain; tanda bukan_sipil seperti dihitung server
+    # (pengajuan_tandai_sipil). Pembimbing Adi melihat baris "Mahasiswa Sipil" di Pengajuan mahasiswa.
+    t["pengajuan_mahasiswa"].append(dict(id=len(t["pengajuan_mahasiswa"]) + 1, jenis="lomba", nim="9999000201", nama="Mahasiswa P1",
+                                         email="9999000201@mhs.contoh.ac.id", pembimbing_id=uid("Adi"),
+                                         data=dict(nama_kegiatan="Lomba Rancang Jembatan Contoh", penyelenggara="Universitas Contoh Lain",
+                                                   tingkat="nasional", bidang="akademik", capaian="Juara 2",
+                                                   tanggal=(date.today() - timedelta(days=20)).isoformat(),
+                                                   anggota=[dict(nim="9999000202", nama="Mahasiswa P2"),
+                                                            dict(nim="2099000001", nama="Mahasiswa Prodi Lain")],
+                                                   tampil_nama=True,
+                                                   bukan_sipil=[dict(nim="2099000001", nama="Mahasiswa Prodi Lain")]),
+                                         status="pembimbing", tahap="pengajuan", data_selesai={}, token="lomba9999000201",
+                                         dibuat=date.today().isoformat() + "T07:00:00Z"))
+    sid = next(x["id"] for x in t["pengajuan_mahasiswa"] if x.get("token") == "ta9999000106")
     t["pengajuan_berkas"] = id_([dict(pengajuan_id=i, jenis=j, nama=f"{j}.pdf", url=url(), oleh="mahasiswa")
-                                 for i in (1, 2, 3) for j in ("laporan_kp", "surat_selesai")])
+                                 for i in (1, 2, 3) for j in ("laporan_kp", "surat_selesai")]
+                                + [dict(pengajuan_id=sid, jenis=j, nama=f"{j}.pdf", url=url(), oleh="mahasiswa")
+                                   for j in ("naskah_ta", "ta_transkrip", "ta_artikel", "ta_kemiripan")])
     # Daftar kelas CPL contoh (portofolio MK, templat terisi per kelas).
     t["cpl_kelas"] = id_([dict(tahun_akademik="2026/2027", semester="Ganjil", kode_mk=f"TC{i + 101}", nama_mk=mk[i], kelas=k,
                                dosen_email=dt[i]["email"]) for i in (0, 1) for k in "AB"])
+    # 181: CPL D-K contoh (fiktif) supaya tanda CPL penilaian TA (C, E, F, H, I, J) punya padanan; peta MK Tugas Akhir.
+    t["ref_cpl"] = id_([{k: v for k, v in r.items() if k != "id"} for r in t["ref_cpl"]] + [
+        dict(kurikulum="K26", kode=k, ranah=r, rumusan=n, rumusan_en=en, indikator=None, urutan=10 + i) for i, (k, r, n, en) in enumerate([
+            ("D", "Keterampilan Umum", "Mampu bekerja efektif dalam tim multidisiplin.", "Able to work effectively in multidisciplinary teams."),
+            ("E", "Keterampilan Umum", "Mampu berkomunikasi secara lisan dan tulisan.", "Able to communicate effectively orally and in writing."),
+            ("F", "Keterampilan Umum", "Mampu belajar mandiri sepanjang hayat.", "Able to engage in independent lifelong learning."),
+            ("G", "Pengetahuan", "Mampu memformulasikan masalah rekayasa ke dalam model.", "Able to formulate engineering problems into models."),
+            ("H", "Keterampilan Khusus", "Mampu merancang eksperimen atau investigasi dan menganalisis data.", "Able to design experiments or investigations and analyse data."),
+            ("I", "Keterampilan Khusus", "Mampu merancang sistem, komponen, atau proses rekayasa.", "Able to design engineering systems, components, or processes."),
+            ("J", "Keterampilan Khusus", "Mampu memakai metode dan perangkat rekayasa modern.", "Able to use modern engineering methods and tools."),
+            ("K", "Keterampilan Khusus", "Mampu menerapkan manajemen proyek dan keselamatan konstruksi.", "Able to apply project management and construction safety.")])])
     t["ref_mk_cpl"] = id_([dict(kurikulum="K26", kode_mk=f"TC{i + 101}", cpl=c, indikator=None, bobot=None)
-                           for i in range(len(mk)) for c in (["B", "A"] if i < 4 else ["B", "C"])])
+                           for i in range(len(mk)) for c in (["B", "A"] if i < 4 else ["B", "C"])]
+                          + [dict(kurikulum="K26", kode_mk="TC199", cpl=c, indikator=None, bobot=None) for c in "CEFHIJ"])
     t["lkps_mahasiswa_ta"] = id_([dict(tahun_akademik=a, jumlah_mahasiswa_aktif=210 + 12 * i, jumlah_lulusan=38 + 4 * i, rerata_ipk_lulusan=3.31 + .04 * i,
                                        jumlah_mahasiswa_asing=0, jumlah_mahasiswa_asing_penuh=0, jumlah_mahasiswa_asing_paruh=0, rerata_masa_studi_tahun=4.4,
                                        persen_lulus_tepat_waktu=62 + 5 * i, ipk_min=2.8, ipk_maks=3.92) for i, a in enumerate(ta)])
@@ -390,7 +473,143 @@ def tabel_baru(ds, kini: date) -> dict:
     t["ami_temuan"] = [dict(id=1, siklus="2026", tahun_ts=kini.year, tanggal_audit=h(-40), kode="T1", standar="Standar pembelajaran", butir=15,
                             kategori="kts_minor", uraian="Monitoring RPS belum terdokumentasi.", akar_masalah=None, rencana="Buat format monev RPS.",
                             pihak="P", pj_nama=adi["nama"], pj_email=adi["email"], tenggat=h(30), status="terbuka", tanggal_selesai=None, verifikasi=None)]
+    # Perwalian (186, pemilik 2026-11-26): mahasiswa fiktif aktif semester berjalan dan sebelumnya; wali Adi (4) dan Budi (2),
+    # satu tanpa wali; Adi sudah sekali bertemu Mahasiswa P1.
+    ts = kini.year + 1 if kini.month >= 9 else kini.year
+    sm = "Genap" if 3 <= kini.month <= 8 else "Ganjil"
+    lalu = (ts - 1, "Genap") if sm == "Ganjil" else (ts, "Ganjil")
+    budi = next(d for d in ds if d["nama"].startswith("Budi"))
+    mhs = [("9999000201", "Mahasiswa P1", 2024, 72, 3.21, adi), ("9999000202", "Mahasiswa P2", 2024, 70, 1.85, adi),
+           ("9999000203", "Mahasiswa P3", 2025, 36, 2.90, adi), ("9999000204", "Mahasiswa P4", 2025, 34, 3.55, adi),
+           ("9999000205", "Mahasiswa P5", 2023, 110, 2.60, budi), ("9999000206", "Mahasiswa P6", 2023, 104, 2.75, budi),
+           ("9999000207", "Mahasiswa P7", 2026, None, None, None)]
+    t["mahasiswa"] = [dict(nim=n, nama=nm, email=f"{n}@contoh.ac.id", angkatan=a, diperbarui=h(-30) + "T00:00:00Z") for n, nm, a, *_ in mhs]
+    t["mahasiswa_semester"] = [dict(nim=n, ts=s[0], semester=s[1], sks_total=sks, ipk=ipk, wali_id=w["id"] if w else None, diimpor=h(-30) + "T00:00:00Z")
+                               for n, nm, a, sks, ipk, w in mhs for s in ((ts, sm), lalu) if not (s == lalu and a == 2026)]
+    t["perwalian_catatan"] = [dict(id=1, nim="9999000201", ts=ts, semester=sm, tanggal=h(-14), jenis="awal", cara="tatap_muka",
+                                   topik="Rencana studi dan pengambilan MK semester ini.", tindak_lanjut="Ambil ulang Mekanika Tanah.",
+                                   dosen_id=adi["id"], dibuat=h(-14) + "T08:00:00Z", diperbarui=h(-14) + "T08:00:00Z")]
     return t
+
+
+def karier_lab(t: dict, ds, kini: date) -> None:
+    """Mode coba 2026-11-29: laboratorium + inventaris + pinjam alat (82, 199, 204), lowongan dan rekrutmen asisten (202),
+    tautan AMI dan berkas portofolio (50, 103). Tanggal relatif terhadap hari ini; kolom mengikuti create table di patch itu.
+    Adi Contoh = kepala Laboratorium Beton (peran "Dosen (Adi)" di bilah MODE COBA), Budi Contoh = kepala Laboratorium Hidraulika.
+    NIM peminjam/pelamar = mahasiswa contoh perwalian (tabel_baru), jadi IPK dari SIAKAD (mahasiswa_semester) ikut tampil."""
+    h = lambda n: (kini + timedelta(days=n)).isoformat()
+    w = lambda n, jam="08:00:00": f"{h(n)}T{jam}+07:00"
+    admin, adi = ds[0], ds[1]
+    budi = next(d for d in ds if d["nama"].startswith("Budi"))
+    t["laboratorium"] = [dict(id=i + 1, nama=n, ringkasan=r, prasarana=n, kepala_nidn=k["nidn"], mata_kuliah=mk, layanan=ly, kontak_layanan=None,
+                              foto=[], penelitian=[], bidang=[], urutan=i + 1, tampil=True, oleh=admin["email"], dibuat=w(-200), diperbarui=w(-200))
+                         for i, (n, r, k, mk, ly) in enumerate([
+                             ("Laboratorium Beton", "Praktikum teknologi beton dan pengujian kuat tekan benda uji untuk mata kuliah struktur.",
+                              adi, ["TC105"], ["Uji kuat tekan beton"]),
+                             ("Laboratorium Hidraulika", "Praktikum aliran saluran terbuka dan pengukuran debit untuk mata kuliah hidrologi.",
+                              budi, ["TC104"], [])])]
+    # Layanan pengujian dan tarif (243): satu bertarif, satu tanpa tarif (situs menulis "hubungi lab").
+    t["lab_layanan"] = [dict(id=1, laboratorium_id=1, nama="Uji kuat tekan beton", metode="Contoh metode uji", satuan="per benda uji",
+                             tarif=150000, lama_kerja="7 hari kerja", syarat_contoh="Contoh syarat benda uji.",
+                             keterangan="Contoh keterangan layanan.", urutan=1, tampil=True, oleh=admin["email"], diperbarui=w(-30)),
+                        dict(id=2, laboratorium_id=1, nama="Uji slump beton segar", metode=None, satuan="per contoh", tarif=None,
+                             lama_kerja=None, syarat_contoh=None, keterangan=None, urutan=2, tampil=True, oleh=admin["email"], diperbarui=w(-30))]
+    # Sertifikat dan pengalaman (267): satu sertifikat berlaku, satu kedaluwarsa (tidak tampil di situs); dua klien
+    # mengizinkan tampil, satu tidak (tidak tampil).
+    t["lab_sertifikat"] = [dict(id=1, laboratorium_id=1, nama="Contoh akreditasi laboratorium uji", penerbit="Lembaga Akreditasi Contoh",
+                                nomor="LP-000-CNTH", ruang_lingkup="Uji kuat tekan beton, uji slump", berlaku_sampai=h(500),
+                                tautan="https://contoh.ac.id/sertifikat.pdf", tampil=True, oleh=admin["email"], diperbarui=w(-30)),
+                           dict(id=2, laboratorium_id=1, nama="Contoh sertifikat lama", penerbit=None, nomor=None, ruang_lingkup=None,
+                                berlaku_sampai=h(-10), tautan=None, tampil=True, oleh=admin["email"], diperbarui=w(-400))]
+    t["lab_klien"] = [dict(id=i + 1, laboratorium_id=1, instansi=n, pekerjaan=p, tahun=kini.year - d, boleh_tampil=b, keterangan=k,
+                           oleh=admin["email"], diperbarui=w(-20))
+                      for i, (n, p, d, b, k) in enumerate([
+                          ("CV Contoh Konstruksi", "Uji kuat tekan silinder beton gedung", 0, True, "Contoh nomor kontrak"),
+                          ("Dinas Contoh", "Uji slump dan kuat tekan beton jalan", 1, True, None),
+                          ("PT Contoh Rahasia", "Uji beton (klien belum mengizinkan)", 0, False, None)])]
+    # Permintaan pengujian dari publik (244): satu baru, satu diproses (pemohon fiktif).
+    t["lab_permintaan"] = [dict(id=1, laboratorium_id=1, layanan_id=1, layanan_nama="Uji kuat tekan beton", nama="Pemohon Contoh",
+                                instansi="CV Contoh Konstruksi", email="pemohon@contoh.co.id", telepon="0812000000", jumlah_contoh=6,
+                                rincian="Contoh kebutuhan: uji kuat tekan silinder beton untuk proyek gedung.", rencana_tanggal=h(7),
+                                status="baru", catatan=None, kode="CNTH2PRM7K", diajukan_pada=w(-1), diubah_pada=None, selesai_pada=None,
+                                dikabari_pada=None, oleh="formulir publik"),
+                           dict(id=2, laboratorium_id=1, layanan_id=2, layanan_nama="Uji slump beton segar", nama="Pemohon Kedua",
+                                instansi=None, email="kedua@contoh.co.id", telepon=None, jumlah_contoh=None,
+                                rincian="Contoh kebutuhan kedua untuk uji slump di lokasi.", rencana_tanggal=None, status="diproses",
+                                catatan="Contoh catatan untuk pemohon.", kode="CNTH3PRM8M", diajukan_pada=w(-5), diubah_pada=w(-4),
+                                selesai_pada=None, dikabari_pada=w(-5), oleh=admin["email"])]
+    t["koordinator"] = t.get("koordinator", []) + [dict(id=len(t.get("koordinator", [])) + i + 1, dosen_id=d["id"], jabatan="kepala_lab",
+                                                        laboratorium_id=i + 1, mulai="2026-01-01", selesai=None) for i, d in enumerate([adi, budi])]
+    # (lab, nama, merek, jumlah, kondisi, boleh dipinjam, perlu kalibrasi, kalibrasi terakhir)
+    alat = [(1, "Mesin uji tekan beton", "Contoh UT-2000", 1, "baik", False, True, h(-300)),
+            (1, "Cetakan silinder beton", "15 x 30 cm", 12, "baik", True, False, None),
+            (1, "Jangka sorong digital", "Contoh DC-150", 4, "baik", True, True, h(-400)),
+            (2, "Current meter", "Contoh CM-1", 2, "baik", True, True, h(-90)),
+            (2, "Pompa sirkulasi saluran", None, 1, "perlu_perbaikan", False, False, None)]
+    t["lab_alat"] = [dict(id=i + 1, laboratorium_id=l, nama=n, merek_tipe=m, jumlah=j, kondisi=k, lokasi="Ruang utama", kalibrasi_perlu=kp,
+                          kalibrasi_terakhir=kt, kalibrasi_bulan=12 if kp else None, catatan=None, bukti_url=None, boleh_dipinjam=b,
+                          oleh=admin["email"], diperbarui=w(-60))
+                     for i, (l, n, m, j, k, b, kp, kt) in enumerate(alat)]
+    t["lab_perawatan"] = [dict(id=1, alat_id=5, tanggal=h(-10), jenis="perbaikan", uraian="Penggantian seal pompa; menunggu suku cadang.",
+                               kondisi_sesudah="perlu_perbaikan", bukti_url=None, oleh=budi["email"], dibuat=w(-10))]
+    # Induksi K3 (199): syarat ajukan pinjam (204). 9999000201 boleh pinjam di kedua lab; 9999000207 belum induksi (untuk mencoba penolakan).
+    t["lab_induksi_k3"] = [dict(id=1, laboratorium_id=1, tanggal=h(-30), materi="Pengenalan alat, APD, dan prosedur darurat laboratorium beton.",
+                                pemateri="Rudi Tendik", peserta_nim=["9999000201", "9999000202", "9999000203", "9999000204"], jumlah_lain=0,
+                                bukti_url=None, oleh=adi["email"], diperbarui=w(-30)),
+                           dict(id=2, laboratorium_id=2, tanggal=h(-20), materi="Keselamatan kerja di saluran air dan instalasi listrik pompa.",
+                                pemateri="Rudi Tendik", peserta_nim=["9999000201", "9999000205"], jumlah_lain=0, bukti_url=None,
+                                oleh=budi["email"], diperbarui=w(-20))]
+    # Pinjaman (204): menunggu, sedang dipinjam, ditolak. Kode lacak memakai abjad masukan_kode (193).
+    pinjam = [(2, "Mahasiswa P1", "9999000201", "Praktikum Beton Bertulang kelompok 3", 4, h(1), h(3), "diajukan", "CNTHPJ2345", None, w(-1), None),
+              (4, "Mahasiswa P5", "9999000205", "Pengukuran debit untuk tugas akhir", 1, h(-2), h(2), "dipinjam", "CNTHPJ6789", None, w(-5), w(-4)),
+              (3, "Mahasiswa P2", "9999000202", "Tugas mata kuliah Mekanika Bahan", 2, h(2), h(2), "ditolak", "CNTHPJ7892",
+               "Jadwal praktikum penuh pada tanggal itu; ajukan tanggal lain.", w(-3), w(-2))]
+    t["lab_pinjam"] = [dict(id=i + 1, alat_id=a, peminjam=nm, nim=n, email=f"{n}@contoh.ac.id", keperluan=kp, jumlah=j, tanggal_pinjam=tp,
+                            rencana_kembali=rk, kembali_pada=None, kondisi_kembali=None, status=st, kode=kd, catatan=ct, diajukan_pada=da,
+                            diputuskan_pada=dp, oleh=None, diperbarui=dp or da)
+                       for i, (a, nm, n, kp, j, tp, rk, st, kd, ct, da, dp) in enumerate(pinjam)]
+    # Lowongan (202): dua tayang (mitra, alumni) dan satu usulan alumni menunggu moderasi.
+    t["lowongan"] = [
+        dict(id=1, judul="Site engineer proyek gedung", organisasi="PT Konstruksi Contoh", jenis="kerja", bidang="Struktur", lokasi="Kota Contoh",
+             deskripsi="Mengawasi pekerjaan struktur gedung bertingkat dan menyusun laporan harian.", syarat="Lulusan S1; terbiasa membaca gambar kerja.",
+             cara_melamar=None, tautan="https://karier.contoh.co.id/site-engineer", kontak_email=None, batas=h(21), sumber="mitra", kerjasama_id=1,
+             pemangku_id=None, status="tayang", pengusul_nama=None, pengusul_email=None, catatan=None, diusulkan=None, tayang_pada=w(-3),
+             oleh=admin["email"], diperbarui=w(-3)),
+        dict(id=2, judul="Magang drafter BIM", organisasi="CV Rancang Contoh", jenis="magang", bidang=None, lokasi="Kota Contoh",
+             deskripsi="Magang tiga bulan membuat model BIM gedung sederhana.", syarat=None, cara_melamar=None, tautan=None,
+             kontak_email="hrd@rancang.contoh.co.id", batas=None, sumber="alumni", kerjasama_id=None, pemangku_id=None, status="tayang",
+             pengusul_nama="Alumni Contoh", pengusul_email="alumni@contoh.co.id", catatan=None, diusulkan=w(-6), tayang_pada=w(-5),
+             oleh=admin["email"], diperbarui=w(-5)),
+        dict(id=3, judul="Asisten surveyor", organisasi="PT Survei Contoh", jenis="kerja", bidang=None, lokasi="Kabupaten Contoh",
+             deskripsi="Membantu pengukuran topografi untuk proyek jalan.", syarat=None, cara_melamar=None,
+             tautan="https://survei.contoh.co.id/lowongan", kontak_email=None, batas=h(14), sumber="alumni", kerjasama_id=None, pemangku_id=None,
+             status="usulan", pengusul_nama="Alumni Dua Contoh", pengusul_email="alumni2@contoh.co.id", catatan=None, diusulkan=w(-1),
+             tayang_pada=None, oleh=None, diperbarui=w(-1))]
+    # Rekrutmen asisten (202): praktikum Lab Beton dan asisten MK Hidrologi dibuka (PJ Adi), praktikum Hidraulika masih draf.
+    rek = [("Asisten praktikum Beton Bertulang", "praktikum", 1, None, None, 3, 3.00, "Sudah lulus Beton Bertulang minimal B.", h(-7), h(10), "buka", adi),
+           ("Asisten mata kuliah Hidrologi", "mk", None, "K26", "TC104", 2, None, "Bersedia membantu tutorial setiap pekan.", h(-3), h(14), "buka", adi),
+           ("Asisten praktikum Hidraulika", "praktikum", 2, None, None, 2, 2.75, None, h(5), h(20), "draf", budi)]
+    t["asisten_rekrutmen"] = [dict(id=i + 1, judul=jd, jenis=j, laboratorium_id=lb, kurikulum=kr, kode_mk=km, tahun_akademik="2026/2027",
+                                   semester="Genap", kuota=kt, ipk_min=ip, syarat=sy, buka=b, tutup=tp, status=st, pj_dosen_id=pj["id"],
+                                   sk_surat_id=None, oleh=admin["email"], diperbarui=w(-7))
+                              for i, (jd, j, lb, kr, km, kt, ip, sy, b, tp, st, pj) in enumerate(rek)]
+    lam = [(1, "9999000201", "Mahasiswa P1", 3.30, "A", "masuk", "CNTHAS2345", None, -4, None),
+           (1, "9999000204", "Mahasiswa P4", 3.55, "A", "diterima", "CNTHAS6789", "Diterima; ikut pembekalan asisten.", -5, -1),
+           (2, "9999000203", "Mahasiswa P3", 2.90, "B", "masuk", "CNTHAS7892", None, -2, None)]
+    t["asisten_lamaran"] = [dict(id=i + 1, rekrutmen_id=r, nim=n, nama=nm, email=f"{n}@contoh.ac.id", ipk=ip, nilai_mk=nl,
+                                 motivasi="Ingin memperdalam materi dan membantu teman memahami praktikum.", pengalaman=None, kode=kd,
+                                 status=st, catatan=ct, dikirim=w(dk), diputuskan=w(dp) if dp is not None else None, oleh=None)
+                            for i, (r, n, nm, ip, nl, st, kd, ct, dk, dp) in enumerate(lam)]
+    # Tautan AMI (50): token contoh tetap -> portofolio.html?ami=amicontoh2026 dan ami.html. Periode ts3 = TA 2026/2027 ikut.
+    t["tautan_ami"] = [dict(id=1, token="amicontoh2026", judul="AMI contoh 2026", mode="ts", periode="ts3", akhir=None, ts_iku=2026,
+                            sampai=w(60, "23:59:59"), dicabut=False, oleh=admin["email"], dibuat_pada=w(-2))]
+    # Berkas portofolio (103) untuk kelas CPL contoh (2026/2027 Ganjil, TC101 dan TC102): tingkat MK tanpa kelas, tingkat kelas berkelas.
+    kom = [("TC101", None, "materi", None), ("TC101", None, "soal", "UTS"), ("TC101", None, "rubrik", "UTS"), ("TC101", "A", "presensi", None),
+           ("TC101", "A", "contoh_tinggi", "UTS"), ("TC102", None, "materi", None), ("TC102", "B", "bap", None)]
+    t["portofolio_berkas"] = [dict(id=i + 1, tahun_akademik="2026/2027", semester="Ganjil", kurikulum="K26", kode_mk=k, kelas=kl, komponen=c,
+                                   asesmen=a, nama_berkas=f"{k}-{c}{'-' + kl if kl else ''}.pdf", url=url(),
+                                   oleh=ds[1 if k == "TC101" else 2]["email"], diunggah=w(-15 + i))
+                              for i, (k, kl, c, a) in enumerate(kom)]
 
 
 def penilaian_ta(sql: str) -> dict:
@@ -432,6 +651,7 @@ def buat(sql_path: Path, kini: date | None = None) -> dict:
     t.update(ref(sql))
     t.update(penilaian_ta(sql))
     t.update(tabel_baru(ds, kini or date.today()))
+    karier_lab(t, ds, kini or date.today())
     # Dekan bukan DTPS ikut menulis (pemilik 2026-11-21: nama pimpinan tidak boleh tampil di situs umum).
     pen += [dict(karya_id=k["id"], dosen_id=uid("pimpinan"), peran="anggota", korespondensi=False, ditambahkan_sendiri=False) for k in ks[:3]]
     t["dosen"], t["karya"], t["karya_penulis"] = ds, ks, pen

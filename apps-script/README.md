@@ -36,7 +36,7 @@ tetap bisa dibuka. Mode `tambah` menyimpan berkas tanpa mengarsipkan yang
 lama; kini hanya dipakai bukti baris Data prodi.
 
 Folder `data-lkps` privat. Tiap berkas dibagikan "siapa pun yang punya
-link: Viewer" supaya tautan di LKPS/LED bisa dibuka asesor tanpa login
+link: Viewer" supaya tautan di LKPS/LED bisa dibuka asesor tanpa masuk akun
 (keputusan pemilik 2026-10-09). Folder `butir-NN` dan folder judul karya juga
 dibagikan Viewer, jadi satu tautan folder membuka semua berkas di dalamnya.
 Supabase hanya menyimpan tautannya.

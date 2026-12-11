@@ -9,11 +9,12 @@
    Tautan di dalam teks memakai token ⟦url|label⟧; auto() di led.js
    mengubahnya menjadi hyperlink Word.
    ===================================================================== */
-import { versiUntukTS } from './pustaka-dokumen.js?v=2026-11-25-65047c';
-import { infoJenis, JENIS_DOKUMEN, kelompokDokumen, buktiButir, saranDokumen } from './rencana-bukti.js?v=2026-11-25-65047c';
-import { teksPendidikan, nidnNuptk } from './profil-dosen.js?v=2026-11-25-65047c';
-import { karya4i } from './sitasi.js?v=2026-11-25-65047c';
-import { ampuPerTA, dosenTS } from './dosen-hitung.js?v=2026-11-25-65047c';
+import { versiUntukTS } from './pustaka-dokumen.js?v=e123ad65';
+import { infoJenis, JENIS_DOKUMEN, kelompokDokumen, buktiButir, saranDokumen } from './rencana-bukti.js?v=77125d79';
+import { teksPendidikan, nidnNuptk } from './profil-dosen.js?v=6f0ff5d0';
+import { karya4i } from './sitasi.js?v=71eefb0e';
+import { ampuPerTA, dosenTS } from './dosen-hitung.js?v=e9557bcc';
+import { tabelModul } from './led-modul.js?v=2c2dd604';
 
 export const tokenTautan = (url, label) => `⟦${url}|${String(label).replace(/[⟦⟧|]/g, ' ')}⟧`;
 const isi = t => `[isi: ${t}]`;
@@ -246,7 +247,12 @@ const potong = (baris, maks, ket) => baris.length <= maks ? { baris, catatan: ''
   : { baris: baris.slice(0, maks), catatan: `Ditampilkan ${maks} dari ${baris.length} baris; selengkapnya ${ket}.` };
 
 // Tabel pendukung penjelasan per butir, [{judul, baris, catatan}]; kosong bila datanya belum ada.
+// Tabel dasar (LKPS, Data prodi) ditambah bukti modul operasional 193-200 (led-modul.js, pemilik 2026-11-27).
 export function tabelPenjelas(no, C){
+  return [...tabelPenjelasDasar(no, C), ...tabelModul(no, C.daftar || {}, C.ts)];
+}
+
+function tabelPenjelasDasar(no, C){
   const X = C.daftar || {}, ts = C.ts, dok = C.dokumen || [];
   // DTPS pada TS (pemilik 2026-11-22): sama dengan LKPS 4.a.
   const dtpsTS = () => dosenTS(X.dosen || [], `${ts - 1}/${ts}`, ampuPerTA(X.ampu || {})).dtps;
@@ -333,7 +339,7 @@ export function tabelPenjelas(no, C){
       const sp = siklusSPMITS(X, ts), DASAR = { rtm: 'Keputusan RTM', ami: 'Temuan AMI', evaluasi_capaian: 'Evaluasi capaian', kebijakan: 'Kebijakan baru', lainnya: 'Lainnya' };
       const tambahan = [...buat(`Capaian standar SPMI TS ${ts - 1}/${ts}`, ['No', 'Lembar standar', 'Butir dipantau', 'Tercapai', 'Belum tercapai', 'Tidak berlaku', 'Belum dinilai'],
           sp.perLembar.map(x => [x.lembar, String(x.dipantau), String(x.tercapai), String(x.belum), String(x.tidak), String(x.dipantau - x.tercapai - x.belum - x.tidak)]),
-          'di Mutu dan akreditasi › Siklus mutu (PPEPP)'),
+          'di Mutu dan pemantauan › Siklus mutu (PPEPP)'),
         ...buat('Perubahan standar SPMI', ['No', 'Tanggal', 'Standar', 'Perubahan', 'Dasar'],
           sp.revisiBaris.map(v => [String(v.tanggal).split('-').reverse().join('/'), sp.kode(v.standar_id), v.perubahan, DASAR[v.dasar] || v.dasar]),
           'di Data prodi › Revisi standar')];

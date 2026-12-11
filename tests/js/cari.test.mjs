@@ -96,7 +96,8 @@ test('public index: expertise groups, courses, labs, achievements, news, titled 
       { kode: '41301', nama: 'Geologi Dasar', sks: 2, semester: 2, sifat: 'wajib', berkas: 'mk-41301-geologi-dasar.html' }] },
       { kode: 'K21', mk: [{ kode: '40001', nama: 'Mekanika Lama', sks: 3 }] }],
     dosen: [{ nama: 'Ani', nama_gelar: 'Dr. Ani, S.T.', slug: 'ani' }],
-    laboratorium: [{ id: 7, nama: 'Lab Hidraulika', ringkasan: 'Praktikum hidraulika.', layanan: ['Uji debit'], alat: [{ nama: 'Flume' }], mk: [], bidang: ['AIR'] }],
+    laboratorium: [{ id: 7, nama: 'Lab Hidraulika', berkas: 'lab-7-lab-hidraulika.html', ringkasan: 'Praktikum hidraulika.',
+      layanan: [{ nama: 'Uji debit', tarif: 500000 }], alat: [{ nama: 'Flume' }], mk: [], bidang: ['AIR'] }],
     prestasi: [{ id: 3, capaian: 'Juara 1', kegiatan: 'Lomba Jembatan', tahun: 2026, tingkat: 'nasional', mahasiswa: [{ nama: 'Citra' }] }],
     kabar: [{ id: 9, judul: 'Kunjungan ke bendungan', tanggal: '2026-11-01', ringkasan: 'Mahasiswa mengunjungi bendungan.' }],
   };
@@ -109,7 +110,8 @@ test('public index: expertise groups, courses, labs, achievements, news, titled 
   assert.equal(cari(idx, 'mekanika lama').length, 0);                     // kurikulum lama tanpa halaman
   assert.equal(pertama('sumber daya air').href, 'bidang-rekayasa-sumber-daya-air.html');
   assert.equal(pertama('ani').judul, 'Dr. Ani, S.T.');
-  assert.equal(pertama('flume').href, 'laboratorium.html#lab-7');
+  assert.equal(pertama('flume').href, 'lab-7-lab-hidraulika.html');          // halaman per lab (pemilik 2026-12-04)
+  assert.equal(pertama('uji debit').href, 'lab-7-lab-hidraulika.html');      // layanan objek (243) ikut terindeks
   assert.equal(pertama('jembatan').href, 'prestasi.html#prestasi-3');
   assert.equal(pertama('bendungan').href, 'kabar.html#kabar-9');
   assert.ok(cari(idx, 'kurikulum').some(e => e.href === 'kurikulum.html'));

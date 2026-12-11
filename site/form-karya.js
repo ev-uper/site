@@ -1,7 +1,7 @@
 // Definisi formulir karya dosen (FORM) dan isiannya. Dipindah dari karya.html
 // supaya verifikasi.html memakai label isian yang sama (pemilik 2026-11-08).
 
-import { htmlContoh, JENIS_BUKTI_KS } from './manfaat-kerjasama.js?v=2026-11-25-65047c';
+import { htmlContoh, JENIS_BUKTI_KS } from './manfaat-kerjasama.js?v=c35dc393';
 
 const rapi = s => s ? String(s).replace(/_/g,' ') : '';
 
@@ -231,11 +231,34 @@ export const WARNA_SDG = ['#E5243B','#DDA63A','#4C9F38','#C5192D','#FF3A21','#26
   '#DD1367','#FD9D24','#BF8B2E','#3F7E44','#0A97D9','#56C02B','#00689D','#19486A'];
 
 export function labelKolom(c){
-  const khusus = { kategori: 'Jenis kegiatan', skema_kode: 'Skema', judul: 'Judul' };
+  const khusus = { kategori: 'Jenis kegiatan', skema_kode: 'Skema', judul: 'Judul',
+                   penulis_luar: 'Penulis dari luar prodi' };   // 247
   if(khusus[c]) return khusus[c];
   for(const F of Object.values(FORM)){
     const f = F.f.find(x => x.n === c);
     if(f?.l) return f.l;
   }
   return rapi(c);
+}
+
+// Saran bukti integrasi (pemilik 2026-12-08): saat dosen memilih penelitian/PkM di form integrasi, bukti yang sudah
+// diunggah di kegiatan itu (ikut otomatis, karya-tampil) dan di publikasi/luaran turunannya (disarankan, dipakai tanpa
+// unggah ulang: tautan yang sama) ditampilkan, supaya berkas yang sama tidak diunggah dua kali.
+// karya = [{id, kategori, judul, induk_id}], bukti = baris karya_bukti. Hanya jenis yang pantas sebagai bukti integrasi.
+export const JENIS_SARAN_INTEGRASI = ['naskah', 'laporan', 'sertifikat', 'foto', 'lainnya'];
+export function saranBuktiIntegrasi(indukId, karya, bukti){
+  const anak = new Map((karya || []).filter(k => k.induk_id === indukId && ['publikasi', 'luaran'].includes(k.kategori)).map(k => [k.id, k]));
+  const cocok = b => JENIS_SARAN_INTEGRASI.includes(b.jenis) && /^https?:\/\//.test(String(b.url || ''));
+  const otomatis = (bukti || []).filter(b => b.karya_id === indukId && cocok(b));
+  const sudah = new Set(otomatis.map(b => b.url)), saran = [];
+  (bukti || []).forEach(b => {
+    const k = anak.get(b.karya_id);
+    if (!k || !cocok(b) || sudah.has(b.url)) return;
+    sudah.add(b.url);
+    saran.push({ jenis: b.jenis, judul: b.judul || b.url, url: b.url, sha256: b.sha256 || null, dari: k.judul, kategori: k.kategori });
+  });
+  // Pilihan "Bukti sahih integrasi" (F_BUKTI_INTEGRASI): publikasi turunan > laporan akhir > naskah hibah.
+  const jenisBukti = saran.some(s => s.kategori === 'publikasi' && s.jenis === 'naskah') ? 'publikasi'
+    : otomatis.some(b => b.jenis === 'laporan') ? 'laporan_akhir' : otomatis.some(b => b.jenis === 'naskah') ? 'naskah_hibah' : null;
+  return { otomatis, saran, jenisBukti };
 }

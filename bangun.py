@@ -29,11 +29,13 @@ Berkas rahasia.env (jangan pernah di-commit):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import sqlite3
 import sys
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -42,7 +44,7 @@ import pandas as pd
 from cpl.config import load_config
 from jadwal.aturan import baca_aturan
 from halaman_publik import (akreditasi_publik, alumni_ringkas, drive_id, jadwal_ta_publik, kabar_publik, kerjasama_publik,
-                            laboratorium_publik, lengkapi_mk_terbaru, tempat_kp_publik, berkas_bidang, kalender_publik, arsip_ta_publik,
+                            laboratorium_publik, alat_lab_publik, klien_per_lab, sertifikat_per_lab, lengkapi_mk_terbaru, tempat_kp_publik, berkas_bidang, kalender_publik, arsip_ta_publik,
                             kaprodi_aktif, riwayat_kaprodi, prestasi_publik, profil_publik, salin_foto_dosen, testimoni_publik,
                             salin_foto, tendik_publik,
                             salin_foto_prestasi,
@@ -71,6 +73,15 @@ SKS_MIN, SKS_MAKS = 12, 16
 # =====================================================================
 #  Konfigurasi
 # =====================================================================
+BULAN_INDONESIA = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
+                   "November", "Desember"]
+
+
+def tanggal_diperbarui(d) -> str:
+    """date -> '04 Desember 2026' (format lama '%d %B %Y', bulan bahasa Indonesia)."""
+    return f"{d.day:02d} {BULAN_INDONESIA[d.month]} {d.year}"
+
+
 def slug(nama: str) -> str:
     """Pengenal dosen untuk URL halaman profil. Dibuat dari nama supaya
     tautannya terbaca manusia, dan tidak memakai NIDN di alamat publik."""
@@ -566,6 +577,8 @@ def bangun(env, lembar, karya, penulis, skema, kelompok, mahasiswa, mitra,
 
     mhs_per_karya: dict[str, list[dict]] = {}
     for m in mahasiswa:
+        if m.get("sipil") is False:   # 247: not a Teknik Sipil student; kept in the archive, not counted
+            continue
         mhs_per_karya.setdefault(m["karya_id"], []).append(m)
 
     # Satu karya boleh punya banyak mitra sejak patch 06. Daftarnya diurutkan
@@ -587,8 +600,15 @@ def bangun(env, lembar, karya, penulis, skema, kelompok, mahasiswa, mitra,
     def daftar_mitra(kid):
         return mitra_per_karya.get(kid, [])
 
+    # 247: authors typed as outside the study programme follow the programme lecturers.
+    # No slug, so they never link to a lecturer page or count as DTPS.
+    luar_per_karya = {k["id"]: [n.strip() for n in (k.get("penulis_luar") or []) if n and n.strip()]
+                      for k in karya}
+
     def nama_penulis(kid):
-        return sorted(penulis_per_karya.get(kid, []), key=lambda x: x["nama"])
+        return sorted(penulis_per_karya.get(kid, []), key=lambda x: x["nama"]) + [
+            {"nama": n, "slug": "", "peran": "anggota", "korespondensi": False, "luar": True}
+            for n in luar_per_karya.get(kid, [])]
 
     # Lembar Excel memakai kolom terpisah tahun + bulan (opsional).
     # Aturan TS sama dengan karya: bulan >= 9 masuk TS tahun berikutnya;
@@ -1072,9 +1092,12 @@ def bangun(env, lembar, karya, penulis, skema, kelompok, mahasiswa, mitra,
     publik = {
         "prodi": env.get("NAMA_PRODI", "Program Studi"),
         "institusi": env.get("NAMA_INSTITUSI", ""),
-        "diperbarui": datetime.now(timezone.utc).astimezone().strftime("%d %B %Y"),
+        # Nama bulan Indonesia tanpa bergantung pada locale mesin build (runner GitHub berbahasa Inggris), 2026-12-04.
+        "diperbarui": tanggal_diperbarui(datetime.now(timezone.utc).astimezone().date()),
         "dosen": [
             {"nama": d["nama"], "slug": slug(d["nama"]),
+             # Kunci tetap halaman dosen (pemilik 2026-11-28): sidik NIDN, tidak berubah bila nama/slug berubah.
+             **({"kunci": hashlib.sha1(str(d["nidn"]).strip().encode()).hexdigest()[:12]} if str(d.get("nidn") or "").strip() else {}),
              "sinta_id": id_saja(d.get("sinta_id")),
              "scopus_id": id_saja(d.get("scopus_id")),
              "orcid": id_saja(d.get("orcid")),
@@ -1173,7 +1196,11 @@ def bangun(env, lembar, karya, penulis, skema, kelompok, mahasiswa, mitra,
         publik["kurikulum"],
         {str(k["id"]): {"judul": k["judul"], "tahun": k["tahun"], "kategori": k["kategori"],
                         "skema": nama_skema_publik(peta_skema.get(k.get("skema_kode"), {}).get("nama", ""))}
-         for k in semua_verif if k["kategori"] in {"penelitian", "pkm"}})
+         for k in semua_verif if k["kategori"] in {"penelitian", "pkm"}},
+        lembar.get("lab_layanan_baris"),
+        alat_lab_publik(lembar.get("lab_alat_baris"), datetime.now().date().isoformat()),
+        klien_per_lab(lembar.get("lab_klien_baris")),
+        sertifikat_per_lab(lembar.get("lab_sertifikat_baris"), datetime.now().date().isoformat()))
     publik["tendik"] = lembar.get("tendik_publik") or []
     # Foto dosen (pemilik 2026-11-16): unggahan dosen sendiri di Profil saya (instal-lengkap.sql,
     # disalin dari Drive sebelum data.json ditulis) didahulukan; selain itu berkas
@@ -1260,6 +1287,8 @@ def bangun(env, lembar, karya, penulis, skema, kelompok, mahasiswa, mitra,
                 kumpul.add(bagian_v.strip().lower())
     boleh_nama = {n.strip().lower() for x in publik.get("prestasi", []) for n in x.get("mahasiswa") or []}
     boleh_nama |= {n.strip().lower() for x in publik.get("jadwal_ta", []) for n in x.get("mahasiswa") or []}
+    # Testimoni (141): nama alumni dengan persetujuan tercatat boleh tampil, walau namanya ada di riwayat sidang (187).
+    boleh_nama |= {str(x.get("nama") or "").strip().lower() for x in publik.get("testimoni", [])}
     for nilai in (nim_mhs | nama_mhs) - boleh_nama:
         if len(nilai) > 3 and nilai in teks:
             keluar(f"Keluaran publik memuat identitas mahasiswa ('{nilai}'). "
@@ -1784,6 +1813,16 @@ def privasi_publik(cfg: dict) -> dict:
             "masa_simpan": {t: r["years"] for t, r in ret.items()}}
 
 
+FOTO_BERANDA = r"(kabar|prestasi|laboratorium|foto)/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)"
+
+
+def frasa_normal(s) -> str:
+    """Same rule as normal() in site/keahlian.js: no accents, lowercase, non-alphanumerics -> one space."""
+    s = unicodedata.normalize("NFD", str(s or ""))
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
 def validasi_situs_publik(cfg: dict) -> list[str]:
     """Errors in config.yaml public_site, each naming its key. Empty = valid."""
     ps = cfg.get("public_site")
@@ -1807,7 +1846,12 @@ def validasi_situs_publik(cfg: dict) -> list[str]:
     cek("admission_url", ps.get("admission_url"), https, "URL https")
     cek("admission_whatsapp", ps.get("admission_whatsapp"), https, "URL https")
     cek("news_url", ps.get("news_url"), https, "URL https")
+    cek("google_site_verification", ps.get("google_site_verification"), teks(200), "teks 1-200 huruf")
     cek("academic_calendar_url", ps.get("academic_calendar_url"), https, "URL https")
+    # Foto beranda (pemilik 2026-12-04): jalur foto di situs terbit, mis. kabar/<id>.jpg.
+    for kunci in ("hero_photo", "about_photo"):
+        cek(kunci, ps.get(kunci), lambda v: isinstance(v, str) and re.fullmatch(FOTO_BERANDA, v),
+            "jalur foto di situs (kabar/, prestasi/, laboratorium/, atau foto/ + nama berkas .jpg/.jpeg/.png/.webp)")
     biaya = ps.get("costs_scholarships")
     if biaya is not None and not (isinstance(biaya, list) and all(
             isinstance(x, dict) and teks(120)(x.get("title")) and https(x.get("url"))
@@ -1821,6 +1865,12 @@ def validasi_situs_publik(cfg: dict) -> list[str]:
         xs = ps.get(kunci)
         if xs is not None and not (isinstance(xs, list) and all(teks(n)(x) for x in xs)):
             galat.append(f"public_site.{kunci}: harus daftar teks 1-{n} huruf atau null, didapat {xs!r}")
+    # Alur layanan pengujian lab (pemilik 2026-12-04): 2-8 langkah {title, text}.
+    alur = ps.get("lab_service_steps")
+    if alur is not None and not (alur == [] or (isinstance(alur, list) and 2 <= len(alur) <= 8 and all(
+            isinstance(x, dict) and teks(80)(x.get("title")) and teks(300)(x.get("text")) for x in alur))):
+        galat.append("public_site.lab_service_steps: harus daftar 2-8 x {title: teks 1-80 huruf, text: teks 1-300 huruf}, "
+                     f"[] atau null, didapat {alur!r}")
     faq = ps.get("faq")
     if faq is not None and not (isinstance(faq, list) and all(isinstance(x, dict) and teks(200)(x.get("question"))
                                                              and teks(1500)(x.get("answer")) for x in faq)):
@@ -1868,6 +1918,29 @@ def validasi_situs_publik(cfg: dict) -> list[str]:
         if not sah or len({x["code"] for x in kk}) != len(kk):
             galat.append("public_site.expertise_groups: harus daftar {code: KODE (A-Z/0-9, 2-12, unik), "
                          f"name: teks 1-120 huruf}} atau null, didapat {kk!r}")
+    # Tema bidang keahlian di beranda menurut visi-misi (pemilik 2026-12-07).
+    tema = ps.get("field_themes")
+    if tema is not None:
+        kode = [f.get("code") for t in tema if isinstance(t, dict) for f in (t.get("fields") or []) if isinstance(f, dict)]             if isinstance(tema, list) else []
+        sah = isinstance(tema, list) and all(
+            isinstance(t, dict) and teks(80)(t.get("title")) and (t.get("vision") is None or teks(200)(t.get("vision")))
+            and isinstance(t.get("fields"), list) and t["fields"]
+            and all(isinstance(f, dict) and isinstance(f.get("code"), str) and re.fullmatch(r"[A-Z0-9]{2,12}", f["code"])
+                    and (f.get("link") is None or teks(160)(f.get("link"))) for f in t["fields"])
+            for t in tema) and len(kode) == len(set(kode))
+        if not sah:
+            galat.append("public_site.field_themes: harus daftar {title: teks 1-80 huruf, vision: teks 1-200 huruf atau null, "
+                         "fields: [{code: KODE bidang (A-Z/0-9, 2-12, tiap kode sekali), link: teks 1-160 huruf atau null}]} "
+                         f"atau null, didapat {tema!r}")
+    # Kata kunci benang energi untuk Dasbor (pemilik 2026-12-08).
+    kata = ps.get("energy_keywords")
+    if kata is not None:
+        rapi = [frasa_normal(k) for k in kata] if isinstance(kata, list) else []
+        if not (isinstance(kata, list) and len(kata) <= 150
+                and all(isinstance(k, str) and 2 <= len(k.strip()) <= 40 for k in kata)
+                and all(rapi) and len(rapi) == len(set(rapi))):
+            galat.append("public_site.energy_keywords: harus daftar frasa 2-40 huruf (tiap frasa sekali, maks. 150) "
+                         f"atau null, didapat {kata!r}")
     kontak = ps.get("contact") or {}
     if not isinstance(kontak, dict):
         galat.append("public_site.contact: harus pemetaan address/phone/email/hours")
@@ -1904,6 +1977,16 @@ def situs_publik(cfg: dict) -> dict:
         "faq": [{"tanya": x["question"].strip(), "jawab": x["answer"].strip()} for x in ps.get("faq") or []
                 if isinstance(x, dict) and str(x.get("question") or "").strip() and str(x.get("answer") or "").strip()],
         "laboratorium": daftar(ps.get("laboratories")),
+        # Tema bidang keahlian di beranda menurut visi-misi (pemilik 2026-12-07).
+        "tema_bidang": [{"judul": t["title"].strip(), **({"visi": t["vision"].strip()} if t.get("vision") else {}),
+                         "bidang": [{"kode": f["code"], **({"kaitan": f["link"].strip()} if f.get("link") else {})}
+                                    for f in t["fields"]]}
+                        for t in ps.get("field_themes") or [] if isinstance(t, dict) and t.get("title") and t.get("fields")],
+        # Kata kunci benang energi untuk Dasbor (pemilik 2026-12-08); urut config.
+        "kata_energi": daftar(ps.get("energy_keywords")),
+        # Alur layanan pengujian lab (pemilik 2026-12-04), hanya langkah yang lengkap.
+        "alur_lab": [{"judul": str(x["title"]).strip(), "teks": str(x["text"]).strip()} for x in ps.get("lab_service_steps") or []
+                     if isinstance(x, dict) and str(x.get("title") or "").strip() and str(x.get("text") or "").strip()],
         # Kuis minat calon mahasiswa (pemilik 2026-11-21): soal yang punya >= 2 pilihan lengkap.
         "kuis": [q for q in ({"tanya": str(x.get("question") or "").strip(),
                               "pilihan": [{"teks": str(o.get("text") or "").strip(), "kk": [str(g) for g in o.get("groups") or []]}
@@ -1926,6 +2009,12 @@ def situs_publik(cfg: dict) -> dict:
                               for x in ps.get("expertise_groups") or []],
         # Tagline, nama prodi, dan gelar untuk english.html (pemilik 2026-11-21).
         "tagline_en": teks("tagline_en"), "prodi_en": teks("programme_name_en"), "gelar": teks("degree"),
+        # Kode verifikasi Google Search Console (pemilik 2026-11-26): meta di beranda (lengkapi_beranda).
+        "verifikasi_google": teks("google_site_verification"),
+        # Singkatan institusi dan nama lain prodi untuk mesin pencari (pemilik 2026-11-30).
+        "singkatan": teks("institution_short")[:20], "nama_cari": [x[:80] for x in daftar(ps.get("search_names"))][:8],
+        # Foto hero dan blok "Tentang" beranda (pemilik 2026-12-04); kosong = sampul kabar kegiatan terbaru.
+        "foto_hero": teks("hero_photo"), "foto_tentang": teks("about_photo"),
     }.items() if v}
 
 
@@ -2176,6 +2265,16 @@ def main() -> None:
     lembar["laboratorium_baris"] = (sb.ambil_opsional("laboratorium", kolom_lab + ",bidang")
                                     or sb.ambil_opsional("laboratorium", kolom_lab) or [])
     lembar["prasarana_baris"] = sb.ambil_opsional("lkps_prasarana", "prasarana,alat,jumlah_dimiliki,urutan") or []
+    # Layanan pengujian dan tarif per lab (patch 243, opsional): None = tabel belum ada -> daftar lama laboratorium.layanan.
+    lembar["lab_layanan_baris"] = sb.ambil_opsional("lab_layanan", "laboratorium_id,nama,metode,satuan,tarif,lama_kerja,syarat_contoh,keterangan,urutan,tampil")
+    # Inventaris alat per lab (patch 199, opsional): menggantikan alat LKPS 5.a untuk lab yang sudah mengisinya; kondisi
+    # dipakai hanya untuk menyaring alat rusak, kalibrasi untuk status "terkalibrasi s.d." (pemilik 2026-12-04).
+    lembar["lab_alat_baris"] = sb.ambil_opsional("lab_alat", "laboratorium_id,nama,merek_tipe,jumlah,kondisi,kalibrasi_perlu,"
+                                                             "kalibrasi_terakhir,kalibrasi_bulan")
+    # Pengalaman/klien dan sertifikat lab (patch 267, opsional; pemilik 2026-12-04): keterangan klien internal, tidak diambil.
+    lembar["lab_klien_baris"] = sb.ambil_opsional("lab_klien", "laboratorium_id,instansi,pekerjaan,tahun,boleh_tampil")
+    lembar["lab_sertifikat_baris"] = sb.ambil_opsional("lab_sertifikat", "laboratorium_id,nama,penerbit,nomor,ruang_lingkup,"
+                                                                         "berlaku_sampai,tautan,tampil")
     # Tenaga kependidikan untuk situs (164, opsional): tanpa patch, kolom boleh_tampil tidak ada -> tidak ada yang tampil.
     lembar["tendik_publik"] = tendik_publik(
         sb.ambil_opsional("lkps_tendik", "id,nama,jabatan,laboratorium_id,boleh_tampil,aktif") or [],
@@ -2267,8 +2366,11 @@ def main() -> None:
     } for x in sb.ambil(
         "karya_penulis", "karya_id,dosen_id,peran,korespondensi,ditambahkan_sendiri,dosen(nama)")]
 
-    mahasiswa = sb.ambil("karya_mahasiswa",
-                         "karya_id,nim,nama,peran,korespondensi")
+    # instal-lengkap.sql: only Teknik Sipil students (NIM in table
+    # mahasiswa) are counted (owner 2026-12-03). Before the patch: every row, as before.
+    mahasiswa = sb.ambil_opsional("karya_mahasiswa", "karya_id,nim,nama,peran,korespondensi,sipil")
+    if mahasiswa is None:
+        mahasiswa = sb.ambil("karya_mahasiswa", "karya_id,nim,nama,peran,korespondensi")
     mitra = sb.ambil("karya_mitra", "karya_id,institusi,negara,tingkat")
 
     ctt = Catatan()

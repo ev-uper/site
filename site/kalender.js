@@ -3,7 +3,8 @@
 // melihat; ekspor berupa unduhan .ics. Tenggat pribadi (tindak lanjut rapat, proposal/laporan
 // hibah, temuan AMI) tampil untuk yang bersangkutan; admin melihat semuanya.
 // Jam di situs ini WIB (UTC+7, tanpa musim panas); di .ics ditulis sebagai UTC.
-import { JENIS_LIBUR } from './hari-libur.js?v=2026-11-25-65047c';
+import { JENIS_LIBUR } from './hari-libur.js?v=8a476f40';
+import { hariISO, namaJenis } from './jadwal-berhalangan.js?v=a9670082';
 
 export const JENIS_ACARA = {
   libur:     { label: 'Hari libur', warna: '#9E3A26' },   // instal-lengkap.sql, pemilik 2026-11-21
@@ -16,10 +17,12 @@ export const JENIS_ACARA = {
   ami:       { label: 'Temuan AMI', warna: '#C2185B' },
   evaluasi:  { label: 'Tindak lanjut evaluasi pembelajaran', warna: '#00695C' },
   berhalangan: { label: 'Berhalangan saya', warna: '#757575' },   // 132/135, hanya di Kalender saya (162, pemilik 2026-11-24)
+  ujian:     { label: 'Ujian saya', warna: '#4E342E' },   // 195: mengawas dan ujian kelas saya, hanya di Kalender saya (pemilik 2026-11-27)
+  sidang_ta: { label: 'Seminar dan sidang TA saya', warna: '#0F6E56' },   // pemilik 2026-12-02: sebagai pembimbing/penguji, hanya di Kalender saya
 };
 export const JENIS_KEGIATAN = {
   ami: 'AMI', akademik: 'Akademik (UTS/UAS, perkuliahan)', yudisium: 'Yudisium', wisuda: 'Wisuda',
-  seminar: 'Seminar / kuliah tamu', rapat_luar: 'Rapat di luar prodi',
+  seminar: 'Seminar / kuliah tamu', rapat_prodi: 'Rapat prodi (jadwal)', rapat_luar: 'Rapat di luar prodi',   // rapat_prodi: 241, pemilik 2026-12-02
   // 162 (pemilik 2026-11-24): penugasan dosen dari admin; dengan dosen terpilih tampil di Kalender saya mereka.
   mengawas: 'Mengawas ujian', sidang: 'Sidang (penguji/pembimbing)', piket: 'Piket', penugasan: 'Penugasan / kunjungan',
   lain: 'Lainnya',
@@ -38,12 +41,67 @@ export function saringSaya(d, saya){
     kegiatan: (d.kegiatan || []).filter(k => !tugas.has(k.id) || tugas.get(k.id).has(saya?.id)) };
 }
 
-/** Berhalangan bertanggal (132 dosen_berhalangan_tgl, 135 dosen_berhalangan_rentang) menjadi acara sepanjang hari. */
-export function acaraBerhalangan(tgl = [], rentang = []){
-  const al = x => [x.alasan, x.slot_id ? 'sesi tertentu' : ''].filter(Boolean).join(' · ');
-  return [...tgl.map(x => ({ uid: `berhalangan-t${x.id}`, judul: 'Berhalangan', mulai: iso(x.tanggal), ket: al(x) })),
-    ...rentang.map(x => ({ uid: `berhalangan-r${x.id}`, judul: 'Berhalangan', mulai: iso(x.mulai), selesai: iso(x.selesai),
-      ket: [x.alasan, x.hari?.length ? 'hari tertentu saja' : '', x.slot_ids?.length ? 'sesi tertentu' : ''].filter(Boolean).join(' · ') }))];
+/**
+ * Berhalangan bertanggal (132 dosen_berhalangan_tgl, 135 dosen_berhalangan_rentang) menjadi acara per tanggal.
+ * Pemilik 2026-12-02 ("kenapa munculnya seperti ini ... tolong dirapikan"): blok kalender yang berulang tiap minggu dulu tampil
+ * sebagai SATU acara sepanjang hari dari mulai sampai selesai, jadi muncul tiap hari (juga Sabtu/Minggu) tanpa jam. Sekarang
+ * blok dipecah per tanggal yang harinya cocok, berjam menurut slot (jadwal_slot); slot yang bersambung (jeda istirahat paling
+ * lama 15 menit) digabung menjadi satu rentang jam. Tanpa slot (sepanjang hari) = acara sepanjang hari. Judul = alasan/judul blok, atau jenis halangan.
+ */
+export const BERHALANGAN_MAKS_HARI = 400;
+const menit = j => { const [h, m] = String(j || '').split(':').map(Number); return h * 60 + (m || 0); };
+export function acaraBerhalangan(tgl = [], rentang = [], slot = []){
+  const urut = [...slot].filter(x => x.aktif !== false)
+    .sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0) || String(a.mulai).localeCompare(String(b.mulai)));
+  // Id slot -> rentang jam bersambung [{mulai, selesai}] (HH:MM); [] = sepanjang hari atau slot tidak dikenal.
+  const jamDari = ids => {
+    if (!ids?.length) return [];
+    const pilih = urut.filter(x => ids.includes(x.id));
+    const out = [];
+    for (const x of pilih) {
+      const m = jam(x.mulai), sl = jam(x.selesai), akhir = out[out.length - 1];
+      if (akhir && menit(m) - menit(akhir.selesai) >= 0 && menit(m) - menit(akhir.selesai) <= 15) akhir.selesai = sl;
+      else out.push({ mulai: m, selesai: sl });
+    }
+    return out;
+  };
+  const judul = x => String(x.alasan || '').trim() || namaJenis(x.jenis) || 'Berhalangan';
+  const ket = x => (String(x.alasan || '').trim() && x.jenis ? namaJenis(x.jenis) : '');
+  const out = [];
+  const tambah = (uid, t, x, ids) => {
+    const js = jamDari(ids);
+    if (ids?.length && !js.length) return;                    // slot tidak aktif lagi: tidak ditampilkan
+    if (!js.length) out.push({ uid, judul: judul(x), mulai: t, ket: ket(x) });
+    js.forEach((j, i) => out.push({ uid: js.length > 1 ? `${uid}-${i}` : uid, judul: judul(x), mulai: t, jamMulai: j.mulai, jamSelesai: j.selesai, ket: ket(x) }));
+  };
+  for (const x of tgl) if (iso(x.tanggal)) tambah(`berhalangan-t${x.id}`, iso(x.tanggal), x, x.slot_id == null ? [] : [x.slot_id]);
+  for (const r of rentang) {
+    const m0 = iso(r.mulai), m1 = iso(r.selesai) || m0;
+    if (!m0) continue;
+    const hari = (r.hari || []).map(Number);
+    for (let i = 0, t = m0; t <= m1 && i < BERHALANGAN_MAKS_HARI; i++, t = tambahHari(t, 1))
+      if (!hari.length || hari.includes(hariISO(t))) tambah(`berhalangan-r${r.id}-${t}`, t, r, r.slot_ids || []);
+  }
+  return out;
+}
+/**
+ * Seminar/sidang TA yang mencantumkan saya (NIDN) sebagai pembimbing atau penguji (jadwal_ta 94; pemilik 2026-12-02).
+ * Hanya berstatus terjadwal/ditunda, bukan riwayat impor (187). Jam dari teks "09.00–10.30"; tanpa jam terbaca = sepanjang hari.
+ */
+export const TAHAP_SIDANG_TA = { seminar_proposal: 'Seminar proposal', seminar_kemajuan: 'Seminar kemajuan', sidang_akhir: 'Sidang akhir' };
+export function acaraSidangTa(rows = [], nidn = ''){
+  const n = String(nidn || '').trim();
+  if (!n) return [];
+  const dua = x => String(x).padStart(2, '0');
+  return rows.filter(r => !r.riwayat && ['terjadwal', 'ditunda'].includes(r.status || 'terjadwal')
+      && ((r.pembimbing || []).includes(n) || (r.penguji || []).includes(n)))
+    .map(r => {
+      const m = [...String(r.jam || '').matchAll(/(\d{1,2})[.:](\d{2})/g)].map(x => `${dua(x[1])}:${x[2]}`);
+      const peran = (r.pembimbing || []).includes(n) ? 'pembimbing' : 'penguji';
+      return { uid: `sidang-ta-${r.id}`, judul: `${TAHAP_SIDANG_TA[r.tahap] || 'Sidang TA'}: ${r.nama_mahasiswa}`, mulai: iso(r.tanggal),
+        jamMulai: m[0] || null, jamSelesai: m[1] || null, tempat: r.ruang || '',
+        ket: [`Anda ${peran}`, r.status === 'ditunda' ? 'ditunda' : ''].filter(Boolean).join(' · ') };
+    });
 }
 const TINDAK_BUKA = new Set(['terbuka', 'proses']);
 const AMI_BUKA = new Set(['terbuka', 'proses']);
@@ -74,16 +132,25 @@ export function kumpulkanAcara(d, saya){
     tambah({ uid: p.uid, sumber: 'kuliah', judul: p.judul, mulai: p.tanggal, jamMulai: p.mulai, jamSelesai: p.selesai,
       tempat: p.ruang || '', ket: p.ket || '', href: 'jadwal-kuliah.html' });
 
+  // 252: rapat prodi (jadwal) punya draf di Rapat dan notulen (rapat_id); tautan ke notulen, rapatnya tidak ditampilkan dua kali.
+  const dariKegiatan = new Set((d.kegiatan || []).map(k => k.rapat_id).filter(Boolean));
   for (const k of d.kegiatan || [])
     tambah({ uid: `kegiatan-${k.id}`, sumber: 'kegiatan', judul: k.judul, mulai: iso(k.mulai), selesai: iso(k.selesai),
       jamMulai: jam(k.jam_mulai), jamSelesai: jam(k.jam_selesai), tempat: k.tempat || '',
       ket: [JENIS_KEGIATAN[k.jenis], k.ditugaskan?.length ? 'Ditugaskan: ' + k.ditugaskan.join(', ') : '', k.keterangan, k.tautan]
-        .filter(Boolean).join('\n'), href: k.tautan || '', jenis: k.jenis });
+        .filter(Boolean).join('\n'), href: k.tautan || (k.rapat_id ? `rapat.html?id=${k.rapat_id}` : ''), jenis: k.jenis });
+
+  // Ujian saya (195, Kalender saya): sudah berbentuk acara (ujianSaya di ujian.js).
+  for (const u of d.ujian || [])
+    tambah({ uid: `ujian-${u.id}`, sumber: 'ujian', judul: u.judul, mulai: u.tanggal, jamMulai: u.mulai, jamSelesai: u.selesai,
+      tempat: u.ruang || '', ket: u.ket || '', href: 'ujian.html#saya' });
 
   // Berhalangan saya (Kalender saya, 162): sudah berbentuk acara (acaraBerhalangan).
   for (const b of d.berhalangan || []) tambah({ ...b, sumber: 'berhalangan', href: 'jadwal-berhalangan.html' });
+  // Seminar/sidang TA saya (pemilik 2026-12-02): sudah berbentuk acara (acaraSidangTa).
+  for (const x of d.sidangTa || []) tambah({ ...x, sumber: 'sidang_ta', href: 'ruang-ta.html' });
 
-  for (const r of d.rapat || [])
+  for (const r of d.rapat || []) if (!dariKegiatan.has(r.id))
     tambah({ uid: `rapat-${r.id}`, sumber: 'rapat', judul: r.judul, mulai: iso(r.tanggal),
       jamMulai: jam(r.mulai), jamSelesai: jam(r.selesai), tempat: r.tempat || '', ket: r.agenda || '', href: `rapat.html?id=${r.id}` });
 

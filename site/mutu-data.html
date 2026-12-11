@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -38,6 +38,19 @@
   details.cek a.ke{font-size:13px;color:var(--aksi)}
   .sembunyi-bersih details.cek.bersih{display:none}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="mutu-data.js?v=d2121dfd">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -46,7 +59,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip (mis. modul lama dari cache bercampur dengan
 // halaman baru) ditampilkan sebagai pesan, bukan halaman kosong.
@@ -65,9 +79,9 @@ addEventListener('error', function (e) {
 // Pemeriksa mutu data (pemilik 2026-11-11): admin melihat data yang perlu
 // diperbaiki sebelum asesor/auditor. Hanya membaca; aturannya di mutu-data.js.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { bolehMutu } from './koordinator.js?v=2026-11-25-65047c';
-import { periksaMutu, csvMutu, TINGKAT } from './mutu-data.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { bolehMutu } from './koordinator.js?v=297d7de1';
+import { periksaMutu, csvMutu, TINGKAT } from './mutu-data.js?v=d2121dfd';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -93,8 +107,8 @@ async function mulai(){
   $('hSub').textContent = `Masuk sebagai ${saya.nama}`;
   if (!bolehMutu(saya)) { $('isi').innerHTML = '<p class="kosong">Halaman ini khusus admin prodi dan GKM.</p>'; return; }
   $('isi').innerHTML = '<p class="kosong">Memeriksa data…</p>';
-  const [karya, karyaBukti, karyaPenulis, dosen, mk, kerjasama, tracer, rps, rpsTtd, bidang] = await Promise.all([
-    aman('karya', semua(() => sb.from('karya').select('id,kategori,judul,judul_norm,tahun,jenis,doi,url,bukti_url,status,induk_id,dibuat_pada')
+  const [karya, karyaBukti, karyaPenulis, dosen, mk, kerjasama, tracer, rps, rpsTtd, bidang, prestasi, skema] = await Promise.all([
+    aman('karya', semua(() => sb.from('karya').select('id,kategori,judul,judul_norm,tahun,jenis,doi,url,bukti_url,status,induk_id,dibuat_pada,skema_kode')
       .in('status', ['diajukan', 'terverifikasi']).order('id'))),
     aman('karya_bukti', semua(() => sb.from('karya_bukti').select('karya_id').order('id'))),
     aman('karya_penulis', semua(() => sb.from('karya_penulis').select('karya_id').order('karya_id').order('dosen_id'))),
@@ -105,8 +119,11 @@ async function mulai(){
     aman('mk_rps', semua(() => sb.from('mk_rps').select('kurikulum,kode_mk,revisi').order('kurikulum').order('kode_mk'))),
     aman('mk_rps_ttd', semua(() => sb.from('mk_rps_ttd').select('kurikulum,kode_mk,revisi').order('id'))),
     aman('ref_bidang_keahlian', semua(() => sb.from('ref_bidang_keahlian').select('nama,aktif').order('urutan'))),
+    // Prestasi dan skema dana (pemilik 2026-11-27).
+    aman('lkps_prestasi_mahasiswa', semua(() => sb.from('lkps_prestasi_mahasiswa').select('id,nama_mahasiswa,nim,nama_kegiatan,penyelenggara,tingkat,tahun,bulan').order('id'))),
+    aman('ref_skema_dana', semua(() => sb.from('ref_skema_dana').select('kode,nama').order('kode'))),
   ]);
-  const hasil = periksaMutu({ karya, karyaBukti, karyaPenulis, dosen, mk, kerjasama, tracer, rps, rpsTtd, bidang });
+  const hasil = periksaMutu({ karya, karyaBukti, karyaPenulis, dosen, mk, kerjasama, tracer, rps, rpsTtd, bidang, prestasi, skema });
   gambar(hasil);
 }
 

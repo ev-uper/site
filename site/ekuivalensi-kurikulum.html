@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
@@ -44,6 +44,13 @@
   footer{margin-top:50px;padding-top:20px;border-top:3px solid var(--biru);font-size:12.5px;color:var(--muted)}
   footer a{margin-right:14px}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="kerangka.js?v=8a0108c5">
+<link rel="modulepreload" href="ekuivalensi.js?v=245f2430">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="kunjungan-publik.js?v=40d00033">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -51,7 +58,8 @@
   <div class="prodi" id="hProdi"></div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -69,9 +77,9 @@ addEventListener('error', function (e) {
 // Ekuivalensi kurikulum publik (instal-lengkap.sql, pemilik 2026-11-21): hanya versi yang disahkan Kaprodi dan
 // ditetapkan Dekan (data.json ekuivalensi, bangun.py ekuivalensi_publik). Langkah peralihan meringkas memo WRA
 // 0085/UPER-WRA/MEMO/PP.04/VIII/2026; ketentuan per model meringkas Pedoman Penyusunan Kurikulum 2026 Bab 4.1.
-import { pasangKerangka } from './kerangka.js?v=2026-11-25-65047c';
-import { susunEkuivalensi, htmlEkuivalensi } from './ekuivalensi.js?v=2026-11-25-65047c';
-pasangKerangka({ aktif: 'mahasiswa', muat: true });
+import { pasangKerangka } from './kerangka.js?v=8a0108c5';
+import { susunEkuivalensi, htmlEkuivalensi } from './ekuivalensi.js?v=245f2430';
+pasangKerangka({ aktif: 'akademik', muat: true });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
 const tanggal = s => s ? new Date(s).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '';

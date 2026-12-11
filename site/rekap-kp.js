@@ -1,6 +1,6 @@
 // Ruang KP (instal-lengkap.sql, pemilik 2026-11-18): nama instansi baku, mitra kerja sama, beban bimbingan,
 // dan bukti KP selesai untuk asesor. Fungsi murni; dipakai rekap-kp.html, pengajuan.html, kerja-praktik.html, data-prodi.html.
-import { keadaanKP, waktuPengajuan } from './pengajuan-mhs.js?v=2026-11-25-65047c';
+import { keadaanKP, waktuPengajuan } from './pengajuan-mhs.js?v=a1351d4d';
 
 // Sama dengan public.nama_instansi_kunci(): rapikan tepi, buang titik/koma, spasi tunggal, huruf kecil.
 export const kunciInstansi = s => String(s ?? '').trim().replace(/[.,]/g, '').replace(/\s+/g, ' ').toLowerCase();
@@ -48,7 +48,8 @@ const berlaku = k => `${k.tahun_mulai || '…'}–${k.tahun_selesai || '…'}`;
  *   dosen    [{id, nama, proses, berjalan, aktif, selesai, tinggi}]; aktif = proses + berjalan;
  *            tinggi = aktif > max(2, 1,5 × rata-rata aktif dosen yang dihitung)
  */
-export function rekapKP({ kp = [], dosen = [], kerjasama = [], keputusan = [] } = {}){
+// semua: [{id, nama}] semua dosen, untuk nama pembimbing di luar daftar dosen (2026-12-01: non-DTPS tampil hanya bila membimbing).
+export function rekapKP({ kp = [], dosen = [], semua = [], kerjasama = [], keputusan = [] } = {}){
   const xs = kp.filter(p => !['draf', 'dibatalkan'].includes(p.status));   // 161: dibatalkan tidak dihitung
   // Per tahun (tahun mulai KP, lihat waktuPengajuan).
   const th = new Map();
@@ -87,7 +88,8 @@ export function rekapKP({ kp = [], dosen = [], kerjasama = [], keputusan = [] } 
   for (const p of xs) {
     const e = keadaanKP(p);
     if (!p.pembimbing_id || !['proses', 'berjalan', 'selesai'].includes(e)) continue;
-    const d = per.get(p.pembimbing_id) || { id: p.pembimbing_id, nama: '(dosen tidak aktif)', proses: 0, berjalan: 0, selesai: 0 };
+    const d = per.get(p.pembimbing_id) || { id: p.pembimbing_id, nama: semua.find(x => x.id === p.pembimbing_id)?.nama || '(dosen tidak aktif)',
+      proses: 0, berjalan: 0, selesai: 0 };
     d[e]++; per.set(p.pembimbing_id, d);
   }
   const ds = [...per.values()].map(d => ({ ...d, aktif: d.proses + d.berjalan }));

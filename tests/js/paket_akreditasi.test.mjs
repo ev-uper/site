@@ -21,8 +21,22 @@ test('core accreditation and curriculum pages stay; public and operational pages
     'survei.html', 'lkd.html', 'verifikasi-rps.html', 'hasil-survei.html'])
     assert.ok(halamanAktif(h), h);
   for (const h of ['index.html', 'daftar.html', 'dosen.html', 'kurikulum.html', 'kinerja.html', 'pengajuan-mahasiswa.html',
-    'rekap-ta.html', 'jadwal-kuliah.html', 'rapat.html', 'kabar-kegiatan.html', 'kelola-profil.html', 'kunjungan-situs.html'])
+    'rekap-ta.html', 'jadwal-kuliah.html', 'rapat.html', 'kabar-kegiatan.html', 'kelola-profil.html', 'kunjungan-situs.html',
+    // operasional prodi sesudah 26 Nov (pemilik 2026-12-09, "matikan semua")
+    'yudisium.html', 'bimbingan-saya.html', 'surat.html', 'tanda-tangan-dokumen.html', 'insentif.html', 'ujian.html',
+    'pantauan-semester.html', 'jurnal-kuliah.html', 'rencana-pengembangan.html', 'forum-pemangku.html', 'lab-inventaris.html',
+    'laporan-tahunan.html', 'peminatan.html', 'v.html', 'verifikasi-ttd.html'])
     assert.ok(!halamanAktif(h), h);
+});
+
+test('every page in site/ belongs to a module or is listed as always on', async () => {
+  const { readdirSync } = await import('node:fs');
+  const { fiturHalaman, SELALU_AKTIF } = await import('../../site/fitur.js');
+  const halaman = readdirSync(new URL('../../site/', import.meta.url)).filter(f => f.endsWith('.html'));
+  const yatim = halaman.filter(h => !fiturHalaman(h) && !SELALU_AKTIF.includes(h));
+  // Halaman baru: masukkan ke HALAMAN (fitur.js) atau, bila memang fitur akreditasi, ke SELALU_AKTIF.
+  assert.deepEqual(yatim, []);
+  for (const h of SELALU_AKTIF) assert.ok(halaman.includes(h) && !fiturHalaman(h), h);
 });
 
 test('workspace menu of an admin lists no switched-off page', () => {

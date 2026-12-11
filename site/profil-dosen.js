@@ -18,6 +18,8 @@ export const SKIP = [['', '—'], ['IPM', 'IPM'], ['IPU', 'IPU']];
 export const JABATAN = [['', 'Belum punya jabatan'], ['tenaga_pengajar', 'Tenaga pengajar'],
   ['asisten_ahli', 'Asisten ahli'], ['lektor', 'Lektor'], ['lektor_kepala', 'Lektor kepala'],
   ['guru_besar', 'Guru besar']];
+// Pangkat/golongan (275, pemilik 2026-12-08: "gol 3c, 3d, dan seterusnya"); sama dengan dosen_pangkat_golongan_check.
+export const PANGKAT_GOLONGAN = [['', 'Belum ada'], ...['III/a', 'III/b', 'III/c', 'III/d', 'IV/a', 'IV/b', 'IV/c', 'IV/d', 'IV/e'].map(g => [g, g])];
 
 // Kolom riwayat dan sertifikat; [kunci, label, lebar input]
 const KOLOM_RIWAYAT = [['perguruan_tinggi', 'Perguruan tinggi'], ['program_studi', 'Program studi'],
@@ -42,7 +44,7 @@ export const tanggalPanjang = iso => { const [y, m, d] = String(iso || '').split
 
 // Isian yang boleh diajukan dosen (urutan formulir dan tabel ajuan).
 export const ISIAN_PROFIL = [
-  ['nama', 'Nama lengkap'], ['jabatan', 'Jabatan akademik'],
+  ['nama', 'Nama lengkap'], ['jabatan', 'Jabatan akademik'], ['pangkat_golongan', 'Pangkat/golongan'],
   ['sinta_id', 'SINTA ID'], ['scopus_id', 'Scopus ID'], ['orcid', 'ORCID'],
   ['email_alternatif', 'Email alternatif untuk masuk'],   // patch 69
   ['tautan_lain', 'Tautan lain'],   // patch 146 (pemilik 2026-11-22): mis. laboratorium riset, Google Scholar
@@ -141,6 +143,7 @@ export const teksTautanLain = xs => (xs || []).map(t => `${t.label} | ${t.url}`)
 // Teks tampilan satu isian (tabel ajuan, daftar admin).
 export function tampil(k, v, JABATAN = []){
   if (k === 'jabatan') return label(JABATAN, v);
+  if (k === 'pangkat_golongan') return v || '—';
   if (k === 'kategori') return label(KATEGORI, v);
   if (k === 'riwayat_pendidikan') return (v || []).length ? v.map(ringkasRiwayat).join('; ') : '—';
   if (k === 'sertifikat') return (v || []).length ? v.map(ringkasSertifikat).join('; ') : '—';

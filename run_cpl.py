@@ -120,10 +120,15 @@ def _run(cfg, config_path, input_dir, output_dir):
     if final is not None:
         fg = cfg["final_grades"]
         log.info("nilai akhir: %s (estimasi; kurikulum %s; bobot %s; nol semua komponen %s)",
-                 cfg["paths"]["final_grades_dir"], fg["curriculum_by_year"], fg["course_weight"],
+                 (cfg.get("paths") or {}).get("final_grades_dir") or "(tidak ada berkas nilai akhir)", fg["curriculum_by_year"], fg["course_weight"],
                  "tidak dihitung" if fg["exclude_all_zero"] else "dihitung")
         log.info("rujukan    : %s (%d MK, %d pasangan MK-CPL)", fg["reference_dir"],
                  final["reference"]["mk"], final["reference"]["peta"])
+        ts = final.get("ta_sidang") or {}
+        log.info("sidang TA  : %d mahasiswa dari penilaian sidang akhir di situs (menggantikan estimasi nilai akhir MK Tugas Akhir)",
+                 ts.get("mahasiswa", 0))
+        for c in ts.get("catatan", []):
+            log.warning("sidang TA  : %s", c)
         if not final["reference"]["peta"]:
             log.warning("peta MK-CPL kosong di %s: jalankan workflow Pemeliharaan (cadangkan) lalu git pull",
                         fg["reference_dir"])

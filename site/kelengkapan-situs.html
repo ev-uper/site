@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   /* Kelengkapan situs publik (pemilik 2026-11-21) */
   *{box-sizing:border-box}
@@ -40,6 +40,19 @@
   .angka-st.aktif{border-color:var(--ink);box-shadow:inset 0 -3px 0 var(--merah)}
   @media(max-width:700px){.wrap{padding-left:16px;padding-right:16px}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="kelengkapan-situs.js?v=ac64e77a">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -48,7 +61,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -64,10 +78,10 @@ addEventListener('error', function (e) {
 </script>
 <script type="module">
 // Kelengkapan situs publik (pemilik 2026-11-21): bagian halaman publik yang kosong/sebagian, dari data.json situs ini
-// (sama dengan yang dibaca pengunjung). Logika: kelengkapan-situs.js. Hanya admin (menu Pemantauan).
+// (sama dengan yang dibaca pengunjung). Logika: kelengkapan-situs.js. Hanya admin (menu Pengelolaan).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { periksaKelengkapan, ringkasKelengkapan, STATUS_KS, tautanInternal } from './kelengkapan-situs.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { periksaKelengkapan, ringkasKelengkapan, STATUS_KS, tautanInternal } from './kelengkapan-situs.js?v=ac64e77a';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sb = createClient(window.SB_URL, window.SB_KEY);
@@ -119,7 +133,7 @@ async function periksaTautan(){
     loc.forEach(u => { if (dasar && u.startsWith(dasar)) awal(akar + (u.slice(dasar.length) || 'index.html'), 'sitemap.xml'); });
   } catch { /* tanpa sitemap: mulai dari beranda dan menu */ }
   try {
-    const { MENU } = await import('./kerangka.js?v=2026-11-25-65047c');
+    const { MENU } = await import('./kerangka.js?v=8a0108c5');
     MENU.flatMap(m => m.isi).map(x => x.href).filter(h => h && !h.startsWith('#'))
       .forEach(h => { const u = new URL(h, akar); u.hash = ''; u.search = ''; awal(u.href, 'menu kepala'); });
   } catch { /* menu tidak terbaca */ }

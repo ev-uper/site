@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   [hidden]{display:none !important}   /* .ubah berdisplay flex mengalahkan hidden */
@@ -42,6 +42,21 @@
   .ubah input{font:inherit;font-size:13.5px;padding:4px 7px;border:1px solid var(--line);min-width:240px;flex:1}
   .msg{font-size:13px;margin-left:6px} .msg.ok{color:var(--hijau)} .msg.err{color:var(--merah)}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<link rel="modulepreload" href="rekap-kp.js?v=d413ce68">
+<link rel="modulepreload" href="sdgs-unduh.js?v=e474d4ab">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -51,7 +66,8 @@
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
 <datalist id="daftarNama"></datalist>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -72,11 +88,11 @@ addEventListener('error', function (e) {
 //   koordinator KP / admin : atur kuota (kp_atur_kuota), bakukan nama instansi, usulkan menjadi mitra atau tidak, bukti KP selesai + tautan asesor;
 //   asesor (akun)   : bukti KP selesai (laporan KP, surat selesai).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { punya } from './koordinator.js?v=2026-11-25-65047c';
-import { appsScript, bukaIsi, waktuPengajuan } from './pengajuan-mhs.js?v=2026-11-25-65047c';
-import { rekapKP, buktiSelesai, dariRekap, rapiNama, barisKuota } from './rekap-kp.js?v=2026-11-25-65047c';
-import { opsiPeriode, cocokPeriode, tsBerjalan } from './sdgs-unduh.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { punya } from './koordinator.js?v=297d7de1';
+import { appsScript, bukaIsi, bukaBerkas, waktuPengajuan } from './pengajuan-mhs.js?v=a1351d4d';
+import { rekapKP, buktiSelesai, dariRekap, rapiNama, barisKuota } from './rekap-kp.js?v=d413ce68';
+import { opsiPeriode, cocokPeriode, tsBerjalan } from './sdgs-unduh.js?v=e474d4ab';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -85,7 +101,7 @@ const sesi = async () => (await sb.auth.getSession()).data.session?.access_token
 const STATUS = { mitra: 'Mitra kerja sama', usul: 'Diusulkan menjadi mitra', tidak: 'Tidak dimasukkan', belum: 'Belum diputuskan' };
 const JUDUL_BERKAS = { laporan_kp: 'Laporan KP', surat_selesai: 'Surat selesai' };
 let SAYA = null, KELOLA = false, ASESOR = false, PERIODE = '';
-let BARIS = [], RINCI = [], BERKAS = [], DOSEN = [], KS = [], PUTUS = [], TOLAK = [];
+let BARIS = [], RINCI = [], BERKAS = [], DOSEN = [], SEMUA_DOSEN = [], KS = [], PUTUS = [], TOLAK = [];
 // Kuota pembimbing KP (107): per TS (1 Sep - 31 Agu, tahun ujung). KUOTA = null bila patch 107 belum dijalankan.
 let TS_KUOTA = tsBerjalan(), KUOTA = null;
 const teksTS = ts => `${ts - 1}/${ts}`;
@@ -100,7 +116,9 @@ async function muat(){
   if (r.error) throw new Error(/kp_rekap_baris/.test(r.error.message) ? 'Fungsi belum ada: jalankan supabase/instal-lengkap.sql.' : r.error.message);
   BARIS = (r.data || []).map(dariRekap);
   // Dosen yang dihitung bebannya = yang bisa dipilih menjadi pembimbing (sama dengan pembimbing_pilihan(), patch 90).
-  DOSEN = (d.data || []).filter(x => x.aktif && x.peran !== 'asesor' && (x.dtps || x.kategori) && !x.tugas_belajar);
+  // Pemilik 2026-12-01: DTPS selalu tampil; dosen non-DTPS hanya bila membimbing KP (nama dari SEMUA_DOSEN).
+  SEMUA_DOSEN = d.data || [];
+  DOSEN = SEMUA_DOSEN.filter(x => x.aktif && x.peran !== 'asesor' && x.dtps && !x.tugas_belajar);
   KS = k.data || []; PUTUS = p.data || [];
   // Surat pengantar ditolak instansi (106); sebelum patch 106 dijalankan: bagian ini kosong.
   if (!ASESOR) { const t = await sb.rpc('kp_tolak_rekap'); TOLAK = t.error ? [] : (t.data || []); }
@@ -117,7 +135,7 @@ async function muat(){
 
 function gambar(){
   const xs = BARIS.map(waktu).filter(p => cocokPeriode(p, PERIODE));
-  const r = rekapKP({ kp: xs, dosen: DOSEN, kerjasama: KS, keputusan: PUTUS });
+  const r = rekapKP({ kp: xs, dosen: DOSEN, semua: SEMUA_DOSEN, kerjasama: KS, keputusan: PUTUS });
   const t = r.tahun.reduce((a, x) => ({ semua: a.semua + x.semua, berjalan: a.berjalan + x.berjalan, selesai: a.selesai + x.selesai,
     magang: a.magang + x.magang }), { semua: 0, berjalan: 0, selesai: 0, magang: 0 });
   $('ringkas').innerHTML = [[t.semua, 'diajukan (tanpa draf)'], [t.berjalan, 'sedang dilaksanakan'], [t.selesai, 'selesai'],
@@ -246,7 +264,7 @@ function gambarBukti(){
     : '<p class="kosong">Belum ada KP selesai pada periode ini.</p>';
   $('bukti').querySelectorAll('[data-buka]').forEach(b => { b.onclick = async () => {
     b.disabled = true;
-    try { bukaIsi(await appsScript({ kind: 'mhs_buka_prodi', token: await sesi(), berkas: +b.dataset.buka })); }
+    try { await bukaBerkas('mhs_buka_prodi:' + b.dataset.buka, async () => appsScript({ kind: 'mhs_buka_prodi', token: await sesi(), berkas: +b.dataset.buka })); }
     catch (e) { alert(e.message); } finally { b.disabled = false; }
   }; });
   $('bukti').querySelectorAll('[data-salin]').forEach(b => { b.onclick = async () => {

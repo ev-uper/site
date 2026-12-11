@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   /* Silabus mata kuliah (instal-lengkap.sql, pemilik 2026-11-20) */
   *{box-sizing:border-box}
@@ -56,6 +56,22 @@
   @media(max-width:800px){.dua{grid-template-columns:1fr}}
   @media(max-width:700px){.wrap{padding-left:16px;padding-right:16px}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="mk-saya.js?v=25a45cd8">
+<link rel="modulepreload" href="rps.js?v=02f2b859">
+<link rel="modulepreload" href="docx-dasar.js?v=d9254d42">
+<link rel="modulepreload" href="silabus.js?v=13190444">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -64,7 +80,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -82,13 +99,13 @@ addEventListener('error', function (e) {
 // Silabus mata kuliah (instal-lengkap.sql, pemilik 2026-11-20): koordinator MK/pengampu menyusun (dua bahasa, bentuk
 // Lampiran Kurikulum SIAKUP), Kaprodi aktif mengesahkan; lampiran Word dokumen kurikulum dari versi disahkan (silabus.js).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang, identitas } from './menu.js?v=2026-11-25-65047c';
-import { punya } from './koordinator.js?v=2026-11-25-65047c';
-import { bawaanHanyaSaya, ingatHanyaSaya, pesanKosongSaya, mkMilikSaya } from './mk-saya.js?v=2026-11-25-65047c';
-import { susunanMK } from './rps.js?v=2026-11-25-65047c';
-import { buatDocx } from './docx-dasar.js?v=2026-11-25-65047c';
+import { gerbang, identitas } from './menu.js?v=58d7d84a';
+import { punya } from './koordinator.js?v=297d7de1';
+import { bawaanHanyaSaya, ingatHanyaSaya, pesanKosongSaya, mkMilikSaya } from './mk-saya.js?v=25a45cd8';
+import { susunanMK } from './rps.js?v=02f2b859';
+import { buatDocx } from './docx-dasar.js?v=d9254d42';
 import { KOLOM_SILABUS, BATAS, STATUS_SILABUS, rapikanSilabus, kekuranganSilabus, statusSilabus, cplTerkait, rencanaImpor,
-  lampiranSilabus, penyelenggara, dariUniversitas } from './silabus.js?v=2026-11-25-65047c';
+  lampiranSilabus, penyelenggara, dariUniversitas } from './silabus.js?v=13190444';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sb = createClient(window.SB_URL, window.SB_KEY);
@@ -111,14 +128,16 @@ async function muat(){
     baca(sb.from('ref_mk_cpl').select('kurikulum,kode_mk,cpl')),
     baca(sb.rpc('mk_boleh_saya')),
     identitas()]);
+  const susun = await baca(sb.rpc('rps_boleh_saya'));   // 205: MK yang saya koordinasikan
   const sq = await sb.from('mk_silabus').select('kurikulum,kode_mk,data,status,revisi,sah,sah_pada,sah_oleh,oleh,diperbarui');
   TABEL_ADA = !sq.error;
   MK = mk; CPL = cpl; PETA = peta; IDENT = ident;
   SIL = new Map((sq.data || []).map(s => [kunci(s.kurikulum, s.kode_mk), s]));
   LOG = await baca(sb.from('mk_silabus_log').select('*').order('id'));
-  // 131 (pemilik 2026-11-20): setiap dosen aktif (bukan asesor) boleh mengisi silabus MK mana pun; pengesahan tetap Kaprodi.
-  BOLEH = SAYA && SAYA.peran !== 'asesor' && SAYA.aktif !== false ? new Set(MK.map(m => kunci(m.kurikulum, m.kode)))
-    : new Set(boleh.map(b => kunci(b.kurikulum, b.kode_mk)));
+  // 205 (pemilik 2026-11-28): silabus disusun koordinator MK (menggantikan 131 "setiap dosen aktif"); admin dan Kaprodi aktif
+  // juga boleh. Pengesahan tetap Kaprodi. MK saya (MILIK) tetap memuat MK yang saya ampu/ikuti timnya, untuk dibaca.
+  BOLEH = SAYA?.peran === 'admin' || KAPRODI() ? new Set(MK.map(m => kunci(m.kurikulum, m.kode)))
+    : new Set(susun.map(b => kunci(b.kurikulum, b.kode_mk)));
   MILIK = mkMilikSaya(MK, boleh, SAYA, kunci);
   const kurs = [...new Set(MK.map(m => m.kurikulum).filter(Boolean))].sort().reverse();
   if (!kurs.includes(KUR)) KUR = kurs.includes('K26') ? 'K26' : (kurs[0] || '');
@@ -166,8 +185,9 @@ function gambarDaftar(){
     <div class="pesan" id="pesanLampiran"></div>
     ${ADMIN() ? `<h3>Impor isi awal (admin)</h3>
       <p class="ket">Berkas JSON hasil olahan Lampiran Kurikulum SIAKUP. Hanya MK yang belum punya silabus yang diisi (status draf, dengan catatan
-        impor yang harus diperiksa penyusun). Isian dosen tidak ditimpa.</p>
-      <div class="alat"><input type="file" id="berkasImpor" accept=".json,application/json"><button class="b" id="impor" disabled>Impor</button></div>
+        impor yang harus diperiksa penyusun). Isian dosen tidak ditimpa. Berkas silabus resmi universitas (bertanda "universitas")
+        hanya mengisi MK universitas; berkas lain melewatinya.</p>
+      <div class="alat"><input type="file" id="berkasImpor" aria-label="Berkas JSON silabus untuk diimpor" accept=".json,application/json"><button class="b" id="impor" disabled>Impor</button></div>
       <div class="pesan" id="pesanImpor"></div>` : ''}
   </div>
   <div class="kartu"><div class="gulir"><table class="ds"><thead><tr><th>Kode</th><th>Mata kuliah</th><th>sks</th><th>Status</th><th></th></tr></thead>
@@ -199,7 +219,8 @@ function pasangDaftar(){
       $('pesanImpor').innerHTML = `Kurikulum <b>${esc(r.kurikulum)}</b>: <b>${r.baris.length}</b> silabus akan diimpor; ${r.sudahAda.length} MK sudah punya silabus (dilewati)` +
         (r.tanpaMk.length ? `; <span class="galat">${r.tanpaMk.length} tanpa MK yang cocok: ${esc(r.tanpaMk.map(x => `${x.kode || '?'} ${x.nama}`).join('; '))}</span>` : '') +
         (r.ganda.length ? `; <span class="galat">nama ganda/bentrok: ${esc(r.ganda.join('; '))}</span>` : '') +
-        (r.universitas.length ? `; ${r.universitas.length} MK universitas dilewati (${esc(r.universitas.join(', '))})` : '') + '.';
+        (r.universitas.length ? `; ${r.universitas.length} MK universitas dilewati (${esc(r.universitas.join(', '))})` : '') +
+        (r.prodi.length ? `; ${r.prodi.length} MK prodi dilewati karena berkas ini silabus universitas (${esc(r.prodi.join(', '))})` : '') + '.';
       $('impor').disabled = !r.baris.length;
     } catch (err) { $('pesanImpor').className = 'pesan galat'; $('pesanImpor').textContent = `Berkas tidak bisa dibaca: ${err.message}`; }
   };
@@ -245,7 +266,7 @@ function gambarEditor(){
       ${boleh ? '<div class="alat"><button class="b" id="hapusCatatan">Sudah saya periksa, hapus catatan ini</button></div>' : ''}</div>` : ''}
     ${st === 'dikembalikan' ? `<div class="peringatan"><b>Dikembalikan Kaprodi:</b> ${esc([...log].reverse().find(l => l.aksi === 'kembalikan')?.catatan || '')}</div>` : ''}
     ${st === 'diajukan' ? '<p class="ket">Sedang diajukan; isian terkunci sampai Kaprodi memutuskan.</p>' : ''}
-    ${!BOLEH.has(k) ? '<p class="ket">Anda melihat saja. Silabus diisi dosen aktif yang terdaftar.</p>' : ''}
+    ${!BOLEH.has(k) ? '<p class="ket">Anda melihat saja. Silabus disusun koordinator mata kuliah ini (Kaprodi dan admin juga dapat mengisi).</p>' : ''}
   </div>
   <div class="kartu"><h2>Isi silabus</h2>
     <div class="dua"><div>${fld({ k: '_nama', l: 'Nama MK', wajib: true, baris: 1 }).replace(/<input[^>]*>/, `<input type="text" value="${esc(m.nama)}" disabled>`)}</div><div>${fld(K.nama_en)}</div></div>

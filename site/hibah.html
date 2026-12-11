@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -46,6 +46,28 @@
   .tim{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13.5px}
   .tim label{display:flex;gap:5px;align-items:center;color:var(--ink)}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="keahlian.js?v=68d12504">
+<link rel="modulepreload" href="masa-berlaku.js?v=427e7f42">
+<link rel="modulepreload" href="hibah.js?v=dc98cec3">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="pustaka-dokumen.js?v=e123ad65">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="tautan-privat.js?v=33709f7b">
+<link rel="modulepreload" href="sidik-berkas.js?v=d46cd1c6">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -54,7 +76,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -73,10 +96,10 @@ addEventListener('error', function (e) {
 // timnya; admin dan pimpinan melihat semua. Didanai -> "Jadikan karya" membuat
 // karya berstatus draf dengan tim sebagai penulis (instal-lengkap.sql).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { profilKeahlian, cariPakar, normal, daftarBaku } from './keahlian.js?v=2026-11-25-65047c';
-import { selisihHari } from './masa-berlaku.js?v=2026-11-25-65047c';
-import { STATUS, KATEGORI, juta, tglID, teksHari, tenggatBerikut, timUrut, panggilanTerbuka, karyaDariHibah, judulNorm, HARI_PENGINGAT } from './hibah.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { profilKeahlian, cariPakar, normal, daftarBaku } from './keahlian.js?v=68d12504';
+import { selisihHari } from './masa-berlaku.js?v=427e7f42';
+import { STATUS, KATEGORI, juta, tglID, teksHari, tenggatBerikut, timUrut, panggilanTerbuka, karyaDariHibah, judulNorm, HARI_PENGINGAT } from './hibah.js?v=dc98cec3';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);

@@ -2,8 +2,8 @@
 // Target IKU/IKT dan Monitoring agar angkanya sama di kedua halaman.
 // Arah minimal: % = capaian / target; maksimal: % = target / capaian.
 // Status: tercapai, hampir (>= 80%), belum, atau capaian belum diisi.
-import { hitungSumber, petunjukSumber } from './iku-otomatis.js?v=2026-11-25-65047c';
-export { muatTambahan, denganTambahan } from './iku-otomatis.js?v=2026-11-25-65047c';
+import { hitungSumber, petunjukSumber } from './iku-otomatis.js?v=8e668ac6';
+export { muatTambahan, denganTambahan } from './iku-otomatis.js?v=8e668ac6';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

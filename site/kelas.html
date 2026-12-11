@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   /* Penyusunan kelas (instal-lengkap.sql, pemilik 2026-11-21) */
   *{box-sizing:border-box}
@@ -42,6 +42,8 @@
   .kode{font-family:var(--mono);font-size:12px;color:var(--muted)}
   .chip{display:inline-block;font-size:12px;padding:1px 7px;border:1px solid var(--line);margin:1px 3px 1px 0;white-space:nowrap}
   .chip.koor{border-color:var(--biru);color:var(--biru);font-weight:600}
+  .chip .gol{font-size:10px;font-weight:600;color:var(--ink-2,#555);border:1px solid var(--line);padding:0 3px;margin-left:4px}
+  .panel .luar{border:1px dashed var(--line);padding:8px;margin:6px 0}
   .panel{border:1px solid var(--biru);padding:10px 14px;margin:10px 0;background:var(--panel)}
   .panel .baris-dosen{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0}
   .panel select{min-width:260px}
@@ -49,6 +51,21 @@
   ul.galat{margin:4px 0;padding-left:18px;font-size:13px;color:var(--merah)}
   @media(max-width:700px){.wrap{padding-left:16px;padding-right:16px}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="evaluasi-pembelajaran.js?v=31901a2f">
+<link rel="modulepreload" href="kelas.js?v=07728ca2">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="dosen-hitung.js?v=e9557bcc">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -57,7 +74,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -76,18 +94,24 @@ addEventListener('error', function (e) {
 // beberapa kelas, team teaching = satu koordinator + anggota), manual atau impor CSV; ekspor CSV untuk optimasi jadwal di luar
 // situs; salin ke daftar kelas nilai CPL. Admin dan Kaprodi aktif menyusun; dosen lain membaca. Logika: kelas.js.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { punya } from './koordinator.js?v=2026-11-25-65047c';
-import { semesterKini, tsDariTA } from './evaluasi-pembelajaran.js?v=2026-11-25-65047c';
-import { mkDitawarkan, kelasBerikut, usulanKelasAwal, tanpaDosenBoleh, csvKelas, bacaCsvKelas, rekapBeban, csvBeban } from './kelas.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { punya } from './koordinator.js?v=297d7de1';
+import { semesterKini, tsDariTA } from './evaluasi-pembelajaran.js?v=31901a2f';
+import { mkDitawarkan, usulanKelasAwal, tanpaDosenBoleh, csvKelas, bacaCsvKelas, rekapBeban, csvBeban, KELOMPOK_LUAR, golonganDosen, tandaGolongan,
+  kelompokPilihan, cekDosenLuar, rekapGolonganTA, csvGolongan, usulNamaKelas, rapikanNamaKelas } from './kelas.js?v=07728ca2';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sb = createClient(window.SB_URL, window.SB_KEY);
 const baca = q => q.then(r => r.error ? [] : (r.data || []), () => []);
 let BIMBINGAN = [], ADA_BIMBINGAN = true;   // beban_bimbingan(TS), 109
+let KELAS_TA = [], KD_TA = [], MANUAL_TA = [], DOSEN_SEMUA = [];   // rekap DTPS/DT/DTT setahun (Ganjil + Genap)
 let SAYA = null, MK = [], DOSEN = [], KELAS = [], KD = [], ADA = true, PERIODE = null, KUR = '', CARI = '', F_SAYA = false, DRAF = null;
 const PENGATUR = () => SAYA?.peran === 'admin' || punya(SAYA, 'kaprodi');
+// Kode nama kelas (config.js, pemilik 2026-11-28): CV1, CV1A, CV1B; kosong = A, B.
+const KODE = () => String(window.KODE_KELAS || '');
 const namaD = id => { const d = DOSEN.find(x => x.id === id); return d ? (d.nama_gelar || d.nama) : '?'; };
+// Penanda dosen luar DTPS (208): DT prodi lain / DTT / industri.
+const golD = id => { const g = tandaGolongan(DOSEN.find(x => x.id === id) || {}); return g ? `<span class="gol" title="Bukan DTPS">${g}</span>` : ''; };
 
 // Semester lalu, ini, dan berikutnya.
 function periodeDaftar(){
@@ -98,12 +122,19 @@ function periodeDaftar(){
 }
 
 async function muat(){
-  const k = await sb.from('kelas_kuliah').select('*').eq('tahun_akademik', PERIODE.ta).eq('semester', PERIODE.sm).order('kode_mk').order('kelas');
+  // Percepat (pemilik 2026-12-03): dua gelombang (dulu lima): yang berdiri sendiri bersamaan, lalu yang perlu id kelas.
+  const [k, bb, kelasTa, manualTa] = await Promise.all([
+    sb.from('kelas_kuliah').select('*').eq('tahun_akademik', PERIODE.ta).eq('semester', PERIODE.sm).order('kode_mk').order('kelas'),
+    sb.rpc('beban_bimbingan', { p_ts: tsDariTA(PERIODE.ta) }),
+    baca(sb.from('kelas_kuliah').select('id,semester,kurikulum,kode_mk,kelas').eq('tahun_akademik', PERIODE.ta)),
+    baca(sb.from('dosen_ampu_ts').select('dosen_id,tahun_akademik').eq('tahun_akademik', PERIODE.ta))]);
   ADA = !k.error;
   KELAS = k.data || [];
-  KD = KELAS.length ? await baca(sb.from('kelas_dosen').select('*').in('kelas_id', KELAS.map(x => x.id))) : [];
-  const bb = await sb.rpc('beban_bimbingan', { p_ts: tsDariTA(PERIODE.ta) });
   ADA_BIMBINGAN = !bb.error; BIMBINGAN = bb.error ? [] : bb.data || [];
+  KELAS_TA = kelasTa; MANUAL_TA = manualTa;
+  [KD, KD_TA] = await Promise.all([
+    KELAS.length ? baca(sb.from('kelas_dosen').select('*').in('kelas_id', KELAS.map(x => x.id))) : [],
+    KELAS_TA.length ? baca(sb.from('kelas_dosen').select('kelas_id,dosen_id,peran,pertemuan').in('kelas_id', KELAS_TA.map(x => x.id))) : []]);
 }
 
 function mkTampil(){
@@ -137,7 +168,7 @@ function gambar(){
     return kepala + `<tr class="mk"><td colspan="5"><span class="kode">${esc(m.kode)}</span> <b>${esc(m.nama)}</b> <span class="ket">${esc(m.sks)} sks · ${ks.length} kelas</span></td>
       <td>${PENGATUR() ? `<button class="b kecil" data-tambah="${esc(m.kode)}">+ Kelas</button>` : ''}</td></tr>`
       + (ks.map(k => `<tr><td>Kelas <b>${esc(k.kelas)}</b></td>
-          <td>${dosenKelas(k).map(d => `<span class="chip${d.peran === 'koordinator' ? ' koor' : ''}" title="${d.peran === 'koordinator' ? 'Koordinator kelas' : 'Anggota team teaching'}${d.pertemuan ? `, ${d.pertemuan} pertemuan` : ''}">${esc(namaD(d.dosen_id))}${d.peran === 'koordinator' && dosenKelas(k).length > 1 ? ' (K)' : ''}${d.pertemuan ? ` · ${d.pertemuan}×` : ''}</span>`).join('') || '<span class="ket">belum ada dosen</span>'}</td>
+          <td>${dosenKelas(k).map(d => `<span class="chip${d.peran === 'koordinator' ? ' koor' : ''}" title="${d.peran === 'koordinator' ? 'Koordinator kelas' : 'Anggota team teaching'}${d.pertemuan ? `, ${d.pertemuan} pertemuan` : ''}">${esc(namaD(d.dosen_id))}${golD(d.dosen_id)}${d.peran === 'koordinator' && dosenKelas(k).length > 1 ? ' (K)' : ''}${d.pertemuan ? ` · ${d.pertemuan}×` : ''}</span>`).join('') || '<span class="ket">belum ada dosen</span>'}</td>
           <td>${k.kapasitas ? `${esc(k.kapasitas)} mhs` : ''}</td><td>${esc(k.angkatan || '')}</td><td class="ket">${esc(k.catatan || '')}</td>
           <td>${PENGATUR() ? `<button class="b kecil" data-ubah="${k.id}">Ubah</button>` : ''}</td></tr>`).join('')
         || `<tr><td colspan="6" class="ket">Belum ada kelas.</td></tr>`);
@@ -160,13 +191,16 @@ function gambar(){
         ? `Anda belum punya kelas ${esc(KUR)} pada ${esc(PERIODE.sm)} ${esc(PERIODE.ta)}. Hilangkan centang <b>Hanya kelas saya</b> untuk melihat semua kelas.`
         : 'Tidak ada mata kuliah yang cocok.'}</td></tr>`}</tbody></table></div></div>`;
   $('isi').insertAdjacentHTML('beforeend', htmlBeban());
+  $('isi').insertAdjacentHTML('beforeend', htmlGolongan());
   pasang();
 }
 
 // Beban per dosen periode ini, semua kurikulum (pemilik 2026-11-21, usulan nomor 3): sks mengajar dari kelas ini (porsi
 // menurut pertemuan, selain itu rata) + bimbingan per TS (beban_bimbingan, 109). Tanpa batas dan tanpa konversi ke sks.
+// Dosen luar DTPS (208) hanya tampil di beban bila mengajar periode ini.
+const dosenBeban = () => DOSEN.map(d => ({ id: d.id, nama: d.nama_gelar || d.nama, peran: golonganDosen(d) === 'dtps' ? d.peran : 'luar' }));
 function htmlBeban(){
-  const r = rekapBeban({ kelas: KELAS, kd: KD, mk: MK, dosen: DOSEN.map(d => ({ id: d.id, nama: d.nama_gelar || d.nama, peran: d.peran })), bimbingan: BIMBINGAN });
+  const r = rekapBeban({ kelas: KELAS, kd: KD, mk: MK, dosen: dosenBeban(), bimbingan: BIMBINGAN });
   const ts = tsDariTA(PERIODE.ta), maks = r.ringkas.max || 1, koma = x => String(x).replace('.', ',');
   return `<div class="kartu"><h2>Beban per dosen, ${esc(PERIODE.sm)} ${esc(PERIODE.ta)}</h2>
     <p class="ket">Untuk memeratakan beban saat menyusun kelas (semua kurikulum). <b>sks mengajar</b> = sks MK × bagian dosen di kelas itu: menurut
@@ -182,9 +216,41 @@ function htmlBeban(){
         || '<tr><td colspan="10" class="kosong">Belum ada data.</td></tr>'}</tbody></table></div></div>`;
 }
 
+// Rekap DTPS, DT, DTT per semester (pemilik 2026-11-28, pilihan a): dari kelas Ganjil + Genap tahun akademik ini.
+// NDTPS/NDT/NDTT memakai aturan yang sama dengan Kelola dosen dan Skor (dosen-hitung.js), termasuk centang manual admin.
+const rekapGol = () => rekapGolonganTA({ ta: PERIODE.ta, kelas: KELAS_TA, kd: KD_TA, mk: MK, dosen: DOSEN_SEMUA, manual: MANUAL_TA });
+function htmlGolongan(){
+  const r = rekapGol(), h = r.hitung, koma = x => String(x ?? '').replace('.', ',');
+  const sel = x => x.dosen ? `${x.dosen} dosen · ${x.kelas} kelas · ${koma(x.sks)} sks` : '<span class="ket">—</span>';
+  const ss = (b, sm) => b[sm] ? `${b[sm].kelas} kelas · ${koma(b[sm].sks)} sks` : '';
+  const sementara = r.baris.filter(b => b.nidn_sementara).length;
+  return `<div class="kartu"><h2>Rekap DTPS, DT, dan DTT, tahun akademik ${esc(PERIODE.ta)}</h2>
+    <p class="ket">Dari kelas Ganjil dan Genap ${esc(PERIODE.ta)} (semua kurikulum), termasuk dosen luar DTPS yang ditulis manual. Golongan mengikuti
+      Kelola dosen: DT = dosen tetap (termasuk DTPS), DTT = dosen tidak tetap dan industri. <b>Dihitung</b> = masuk NDTPS/NDT/NDTT pada TS ${esc(PERIODE.ta)},
+      sama dengan Kelola dosen dan Skor (dosen aktif, tidak tugas belajar, mengampu MK atau dicentang manual admin).
+      sks = sks MK × bagian dosen di kelas (menurut pertemuan, selain itu dibagi rata).</p>
+    <div class="ringkas"><div><b>${h.ndtps}</b><span>NDTPS</span></div><div><b>${h.ndt}</b><span>NDT</span></div><div><b>${h.ndtt}</b><span>NDTT${h.industri ? ` (${h.industri} industri)` : ''}</span></div>
+      <div><b>${h.porsi_dtt == null ? '—' : koma(h.porsi_dtt) + '%'}</b><span>DTT dari NDT + NDTT</span></div></div>
+    ${h.diterapkan ? '' : `<p class="periksa">Belum ada kelas atau centang mengampu untuk ${esc(PERIODE.ta)}: syarat mengampu belum diterapkan, jadi NDT/NDTT di atas menghitung semua dosen aktif.</p>`}
+    ${r.tanpaKelas ? `<p class="periksa">${r.tanpaKelas} kelas ${esc(PERIODE.ta)} belum punya dosen.</p>` : ''}
+    ${sementara ? `<p class="periksa">${sementara} dosen masih ber-NIDN sementara; admin melengkapinya di <a href="kelola-dosen.html">Kelola dosen</a>.</p>` : ''}
+    <div class="gulir"><table class="ds"><thead><tr><th>Golongan</th><th>Ganjil</th><th>Genap</th><th>Dosen setahun</th></tr></thead><tbody>
+      ${r.golongan.map(g => `<tr><td>${esc(g.label)}</td><td>${sel(g.Ganjil)}</td><td>${sel(g.Genap)}</td><td><b>${g.dosen}</b></td></tr>`).join('')
+        || '<tr><td colspan="4" class="kosong">Belum ada kelas berdosen pada tahun akademik ini.</td></tr>'}</tbody></table></div>
+    ${r.baris.length ? `<details><summary><b>Rincian per dosen</b> (${r.baris.length})</summary>
+      <div class="gulir"><table class="ds"><thead><tr><th>Dosen</th><th>NIDN/NIDK</th><th>Golongan</th><th>Dihitung</th><th>Ganjil</th><th>Genap</th></tr></thead><tbody>
+      ${r.baris.map(b => `<tr><td>${esc(b.nama)}</td><td>${b.nidn_sementara ? '<span class="periksa">sementara</span>' : esc(b.nidn)}</td>
+        <td>${esc((KELOMPOK_LABEL[b.kelompok] || b.kelompok))}</td><td>${b.dihitung ? esc(b.dihitung) : `<span class="ket">tidak (${esc(b.alasan)})</span>`}</td>
+        <td>${ss(b, 'Ganjil')}</td><td>${ss(b, 'Genap')}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    <div class="alat"><button class="b" id="bgUnduh">Unduh CSV rekap</button></div></div>`;
+}
+const KELOMPOK_LABEL = { dtps: 'DTPS', dt: 'DT prodi lain', tb: 'Tugas belajar', dtt: 'DTT', industri: 'Industri (DTT)', pimpinan: 'Pimpinan', staf: 'Staf', asesor: 'Asesor' };
+
 function htmlAlat(){
-  return `<div class="alat"><button class="b" id="aUsul">Buat kelas A untuk MK yang belum punya kelas</button>
-      <button class="b" id="aUnduh">Unduh CSV</button><button class="b" id="aCpl">Salin ke daftar kelas nilai CPL</button></div>
+  return `<div class="alat"><button class="b" id="aUsul">Buat kelas untuk MK yang belum punya kelas</button>${htmlRapikan()}
+      <button class="b" id="aUnduh">Unduh CSV</button><button class="b" id="aCpl">Salin ke daftar kelas nilai CPL</button>
+      <a class="b" href="surat.html?kelas=${encodeURIComponent(PERIODE.ta)}&amp;semester=${encodeURIComponent(PERIODE.sm)}#form"
+        title="Draf SK pengajaran semester ini dari daftar kelas (semua kurikulum), termasuk dosen luar DTPS">Draf SK pengajaran</a></div>
     <details><summary><b>Impor CSV</b></summary>
       <p class="ket">Pemisah titik koma. Kolom wajib <code>kode_mk</code>, <code>kelas</code>, dan <code>dosen</code> (NIDN atau email, dipisah <code>|</code>;
         dosen pertama = koordinator kelas); opsional <code>kurikulum</code> (kosong = ${esc(KUR)}), <code>kapasitas</code>, <code>angkatan</code>, <code>catatan</code>.
@@ -196,19 +262,25 @@ function htmlAlat(){
 
 function htmlEditor(){
   const m = MK.find(x => x.kurikulum === DRAF.kurikulum && x.kode === DRAF.kode_mk) || {};
-  const opsi = v => `<option value="">— pilih dosen —</option>` + DOSEN.map(d => `<option value="${d.id}"${d.id === v ? ' selected' : ''}>${esc(d.nama_gelar || d.nama)}</option>`).join('');
+  const opsi = v => `<option value="">— pilih dosen —</option>` + kelompokPilihan(DOSEN).map(([l, xs]) => `<optgroup label="${esc(l)}">${
+    xs.map(d => `<option value="${d.id}"${d.id === v ? ' selected' : ''}>${esc(d.nama_gelar || d.nama)}</option>`).join('')}</optgroup>`).join('');
   return `<div class="panel"><b>${DRAF.id ? 'Ubah' : 'Tambah'} kelas: <span class="kode">${esc(DRAF.kode_mk)}</span> ${esc(m.nama || '')}</b>
-    <div class="alat"><label>Kelas <input type="text" id="eKelas" maxlength="10" value="${esc(DRAF.kelas)}" style="width:70px"></label>
+    <div class="alat"><label>Kelas <input type="text" id="eKelas" maxlength="10" value="${esc(DRAF.kelas)}" style="width:70px"
+        title="${KODE() ? `Format ${esc(KODE())}<semester><huruf>, mis. ${esc(KODE())}1 (satu kelas), ${esc(KODE())}1A dan ${esc(KODE())}1B (dua kelas)` : 'mis. A'}"></label>
       <label>Kapasitas <input type="number" id="eKap" min="1" max="500" value="${esc(DRAF.kapasitas ?? '')}" style="width:80px"></label>
       <label>Angkatan <input type="text" id="eAng" maxlength="40" value="${esc(DRAF.angkatan || '')}" placeholder="mis. 2025" style="width:110px"></label>
       <label>Catatan <input type="text" id="eCat" maxlength="500" value="${esc(DRAF.catatan || '')}" style="min-width:220px"></label></div>
+    ${(DRAF.ganti || []).length ? `<p class="ket">MK ini kini punya lebih dari satu kelas: saat disimpan, ${DRAF.ganti.map(g => `kelas <b>${esc(g.dari)}</b> menjadi <b>${esc(g.ke)}</b>`).join(', ')}
+      (bila nama kelas baru dibiarkan ${esc(DRAF.usul)}).</p>` : ''}
     <div class="ket">Dosen pengampu (pilih satu koordinator kelas; tambah dosen untuk team teaching; pertemuan opsional)${tanpaDosenBoleh(m)
       ? `. MK ${esc(m.unit_penyelenggara)}: dosen boleh dikosongkan (dosen dari ${esc(m.unit_penyelenggara)}); jadwalnya diisi di Jadwal kuliah` : ''}:</div>
     ${DRAF.dosen.map((d, i) => `<div class="baris-dosen"><select data-dsel="${i}">${opsi(d.dosen_id)}</select>
       <label><input type="radio" name="eKoor" data-koor="${i}"${d.peran === 'koordinator' ? ' checked' : ''}> koordinator</label>
       <label class="ket">pertemuan <input type="number" data-pert="${i}" min="1" max="32" value="${esc(d.pertemuan ?? '')}" style="width:64px"></label>
       ${DRAF.dosen.length > 1 ? `<button class="b kecil bahaya" data-buang="${i}">Hapus</button>` : ''}</div>`).join('')}
-    <div class="alat"><button class="b kecil" id="eTambahD">+ Dosen (team teaching)</button></div>
+    <div class="alat"><button class="b kecil" id="eTambahD">+ Dosen (team teaching)</button>
+      <button class="b kecil" id="eLuarBuka">+ Tulis dosen luar DTPS</button></div>
+    ${DRAF.luar ? htmlLuar() : ''}
     <div class="alat"><button class="b utama" id="eSimpan">Simpan kelas</button><button class="b" id="eBatal">Batal</button>
       ${DRAF.id ? '<button class="b bahaya" id="eHapus">Hapus kelas</button>' : ''}</div></div>`;
 }
@@ -224,7 +296,8 @@ function pasang(){
   document.querySelectorAll('[data-tambah]').forEach(b => { b.onclick = () => {
     const m = MK.find(x => x.kurikulum === KUR && x.kode === b.dataset.tambah);
     const ids = (m.pengampu || []).map(n => DOSEN.find(d => String(d.nidn) === String(n))?.id).filter(Boolean);
-    DRAF = { kurikulum: KUR, kode_mk: m.kode, kelas: kelasBerikut(kelasMK(m).map(k => k.kelas)), kapasitas: null, angkatan: '', catatan: '',
+    const usul = usulNamaKelas(kelasMK(m).map(k => ({ id: k.id, kelas: k.kelas })), { kode: KODE(), semester: m.semester });
+    DRAF = { kurikulum: KUR, kode_mk: m.kode, kelas: usul.nama, usul: usul.nama, ganti: usul.ganti, kapasitas: null, angkatan: '', catatan: '',
              dosen: (ids.length ? ids : ['']).map((id, i) => ({ dosen_id: id, peran: i ? 'anggota' : 'koordinator', pertemuan: null })) };
     gambar(); $('eKelas')?.scrollIntoView({ block: 'center' }); }; });
   document.querySelectorAll('[data-ubah]').forEach(b => { b.onclick = () => {
@@ -234,25 +307,48 @@ function pasang(){
     gambar(); $('eKelas')?.scrollIntoView({ block: 'center' }); }; });
   if (DRAF) pasangEditor();
   if ($('aUsul')) $('aUsul').onclick = buatUsulan;
+  if ($('aRapikan')) $('aRapikan').onclick = rapikanNama;
   if ($('aUnduh')) $('aUnduh').onclick = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['﻿' + csvKelas(KELAS, KD, MK, DOSEN)], { type: 'text/csv;charset=utf-8' }));
     a.download = `kelas_${PERIODE.ta.replace('/', '-')}_${PERIODE.sm}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   if ($('aCpl')) $('aCpl').onclick = async () => {
-    if (!confirm(`Salin kelas ${PERIODE.sm} ${PERIODE.ta} ke daftar kelas nilai CPL? Koordinator kelas menjadi dosen kelas di sana; kelas yang sudah ada diperbarui.`)) return;
+    if (!confirm(`Salin kelas ${PERIODE.sm} ${PERIODE.ta} ke daftar kelas nilai CPL? Koordinator kelas menjadi pengunggah nilai; bila ia dosen luar DTPS yang tidak bisa masuk, pengunggahnya anggota DTPS kelas, lalu Koordinator MK, lalu admin. Kelas yang sudah ada diperbarui.`)) return;
     const { data, error } = await sb.rpc('kelas_ke_cpl', { p_ta: PERIODE.ta, p_semester: PERIODE.sm });
     if (error) return tulis('mKelas', 'galat', error.message);
     tulis('mKelas', 'ok', `${data.disalin} kelas disalin ke daftar kelas nilai CPL.` + (data.bentrok_kurikulum.length ? ` Dilewati (kode MK dan kelas sama di dua kurikulum; ganti nama kelasnya): ${data.bentrok_kurikulum.join(', ')}.` : '')
-      + (data.tanpa_koordinator.length ? ` Tanpa koordinator: ${data.tanpa_koordinator.join(', ')}.` : ''));
+      + ((data.pengganti || []).length ? ` Koordinator kelas tidak bisa masuk (mis. dosen luar DTPS), nilai CPL diunggah oleh: ${data.pengganti.join('; ')}.` : '')
+      + (data.tanpa_koordinator.length ? ` Tidak disalin (belum ada dosen atau pengunggah): ${data.tanpa_koordinator.join(', ')}.` : ''));
   };
   if ($('iImpor')) $('iImpor').onclick = impor;
+  if ($('bgUnduh')) $('bgUnduh').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csvGolongan(rekapGol(), PERIODE.ta)], { type: 'text/csv;charset=utf-8' }));
+    a.download = `rekap_dtps_dt_dtt_${PERIODE.ta.replace('/', '-')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
   if ($('bbUnduh')) $('bbUnduh').onclick = () => {
-    const r = rekapBeban({ kelas: KELAS, kd: KD, mk: MK, dosen: DOSEN.map(d => ({ id: d.id, nama: d.nama_gelar || d.nama, peran: d.peran })), bimbingan: BIMBINGAN });
+    const r = rekapBeban({ kelas: KELAS, kd: KD, mk: MK, dosen: dosenBeban(), bimbingan: BIMBINGAN });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['﻿' + csvBeban(r, { ta: PERIODE.ta, semester: PERIODE.sm, ts: tsDariTA(PERIODE.ta) })], { type: 'text/csv;charset=utf-8' }));
     a.download = `beban_${PERIODE.ta.replace('/', '-')}_${PERIODE.sm}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+}
+
+// Dosen luar DTPS ditulis manual (208, pemilik 2026-11-28): jadi baris dosen (DT prodi lain / DTT / industri, tanpa akses masuk)
+// supaya dihitung NDT/NDTT dan disebut di SK pengajaran. Data lengkapnya dilengkapi admin di Kelola dosen.
+function htmlLuar(){
+  const x = DRAF.luar;
+  return `<div class="luar"><b>Dosen luar DTPS (belum ada di daftar)</b>
+    <p class="ket">Untuk dosen prodi lain, dosen tidak tetap, atau praktisi. Ia tercatat di Kelola dosen tanpa akses masuk, dihitung sebagai DT atau
+      DTT bila mengampu pada TS, dan disebut di SK pengajaran. NIDN/NIDK boleh dikosongkan dulu; admin melengkapinya di Kelola dosen.</p>
+    <div class="alat"><label>Nama dan gelar <input type="text" id="lNama" maxlength="120" value="${esc(x.nama || '')}" style="min-width:260px"></label>
+      <label>Kelompok <select id="lKel"><option value="">— pilih —</option>${Object.entries(KELOMPOK_LUAR).map(([k, l]) =>
+        `<option value="${k}"${k === x.kelompok ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <label>NIDN/NIDK <input type="text" id="lNidn" maxlength="30" value="${esc(x.nidn || '')}" style="width:130px"></label>
+      <label>Pendidikan <select id="lPend"><option value="">—</option>${['S2', 'S3'].map(p => `<option${p === x.pendidikan ? ' selected' : ''}>${p}</option>`).join('')}</select></label></div>
+    <div class="alat"><button class="b utama kecil" id="lSimpan">Tambahkan ke kelas ini</button><button class="b kecil" id="lBatal">Batal</button>
+      <span class="pesan" id="mLuar" role="status"></span></div></div>`;
 }
 
 function pasangEditor(){
@@ -263,11 +359,30 @@ function pasangEditor(){
   document.querySelectorAll('[data-buang]').forEach(b => { b.onclick = () => { ambil(); const i = +b.dataset.buang, koor = DRAF.dosen[i].peran === 'koordinator';
     DRAF.dosen.splice(i, 1); if (koor) DRAF.dosen[0].peran = 'koordinator'; gambar(); }; });
   $('eTambahD').onclick = () => { ambil(); DRAF.dosen.push({ dosen_id: '', peran: 'anggota', pertemuan: null }); gambar(); };
+  $('eLuarBuka').onclick = () => { ambil(); DRAF.luar = DRAF.luar || {}; gambar(); $('lNama')?.focus(); };
+  if ($('lBatal')) $('lBatal').onclick = () => { ambil(); DRAF.luar = null; gambar(); };
+  if ($('lSimpan')) $('lSimpan').onclick = async () => {
+    ambil();
+    DRAF.luar = { nama: $('lNama').value, kelompok: $('lKel').value, nidn: $('lNidn').value, pendidikan: $('lPend').value };
+    const c = cekDosenLuar(DRAF.luar, DOSEN);
+    if (c.galat) return tulis('mLuar', 'galat', c.galat);
+    if (c.mirip.length && !confirm(`Nama mirip sudah terdaftar: ${c.mirip.join('; ')}. Bila orangnya sama, pilih dari daftar saja. Tetap tambahkan sebagai dosen baru?`)) return;
+    $('lSimpan').disabled = true;
+    const { data, error } = await sb.rpc('dosen_luar_tambah', { p: c.isi });
+    if (error) { $('lSimpan').disabled = false; return tulis('mLuar', 'galat', /function|schema cache/i.test(error.message)
+      ? 'Fungsi belum ada. Admin menjalankan supabase/instal-lengkap.sql di Supabase.' : error.message); }
+    DOSEN = [...DOSEN, { id: data.id, nidn: data.nidn, nama: data.nama, kategori: data.kategori, dtps: false, aktif: true, peran: 'dosen' }];
+    DOSEN_SEMUA = [...DOSEN_SEMUA, DOSEN[DOSEN.length - 1]];
+    const kosong = DRAF.dosen.find(d => !d.dosen_id);
+    if (kosong) kosong.dosen_id = data.id;
+    else DRAF.dosen.push({ dosen_id: data.id, peran: DRAF.dosen.some(d => d.peran === 'koordinator') ? 'anggota' : 'koordinator', pertemuan: null });
+    DRAF.luar = null; gambar(); tulis('mKelas', 'ok', `${data.nama} ditambahkan ke daftar dosen dan ke kelas ini. Klik Simpan kelas.`);
+  };
   $('eBatal').onclick = () => { DRAF = null; gambar(); };
   $('eSimpan').onclick = async () => {
     ambil();
     const ds = DRAF.dosen.filter(d => d.dosen_id);
-    if (!/^[A-Za-z0-9._ -]{1,10}$/.test(DRAF.kelas.trim())) return tulis('mKelas', 'galat', 'Nama kelas 1–10 huruf/angka, mis. A.');
+    if (!/^[A-Za-z0-9._ -]{1,10}$/.test(DRAF.kelas.trim())) return tulis('mKelas', 'galat', `Nama kelas 1–10 huruf/angka, mis. ${KODE() ? KODE() + '1A' : 'A'}.`);
     const mkIni = MK.find(x => x.kurikulum === DRAF.kurikulum && x.kode === DRAF.kode_mk);
     if (!ds.length && !tanpaDosenBoleh(mkIni)) return tulis('mKelas', 'galat', 'Pilih minimal satu dosen.');
     if (ds.length && !ds.some(d => d.peran === 'koordinator')) ds[0].peran = 'koordinator';
@@ -275,7 +390,13 @@ function pasangEditor(){
     $('eSimpan').disabled = true;
     const { error } = await sb.rpc('kelas_simpan', { p: { ...DRAF, kelas: DRAF.kelas.trim(), dosen: ds, tahun_akademik: PERIODE.ta, semester: PERIODE.sm } });
     if (error) { $('eSimpan').disabled = false; return tulis('mKelas', 'galat', /duplicate|unique/i.test(error.message) ? `Kelas ${DRAF.kelas} sudah ada untuk MK ini.` : error.message); }
-    DRAF = null; await segar(); tulis('mKelas', 'ok', 'Kelas tersimpan.');
+    // Kelas tanpa huruf (CV1) mendapat huruf (CV1A) karena MK kini punya dua kelas; hanya bila nama usulan dipakai.
+    const ganti = !DRAF.id && DRAF.usul && DRAF.kelas.trim().toUpperCase() === DRAF.usul.toUpperCase() ? (DRAF.ganti || []) : [];
+    const gagal = [];
+    for (const g of ganti) { const e = await ubahNamaKelas(KELAS.find(x => x.id === g.id), g.ke); if (e) gagal.push(`${g.dari}: ${e}`); }
+    DRAF = null; await segar();
+    tulis('mKelas', gagal.length ? 'galat' : 'ok', 'Kelas tersimpan.' + (ganti.length ? ` Nama kelas lama: ${ganti.map(g => `${g.dari} → ${g.ke}`).join(', ')}.` : '')
+      + (gagal.length ? ` Gagal mengganti nama: ${gagal.join('; ')}` : ''));
   };
   if ($('eHapus')) $('eHapus').onclick = async () => {
     if (!confirm(`Hapus kelas ${DRAF.kode_mk} ${DRAF.kelas}? Daftar dosennya ikut terhapus.`)) return;
@@ -285,11 +406,37 @@ function pasangEditor(){
   };
 }
 
+// Ganti nama satu kelas lewat kelas_simpan (isi lain tetap). -> pesan galat atau ''.
+async function ubahNamaKelas(k, ke){
+  if (!k) return 'kelas tidak ditemukan';
+  const p = { id: k.id, kurikulum: k.kurikulum, kode_mk: k.kode_mk, kelas: ke, kapasitas: k.kapasitas, angkatan: k.angkatan || '', catatan: k.catatan || '',
+    dosen: dosenKelas(k).map(d => ({ dosen_id: d.dosen_id, peran: d.peran, pertemuan: d.pertemuan })), tahun_akademik: PERIODE.ta, semester: PERIODE.sm };
+  const { error } = await sb.rpc('kelas_simpan', { p });
+  return error ? (/duplicate|unique/i.test(error.message) ? `nama ${ke} sudah dipakai` : error.message) : '';
+}
+
+// Rapikan nama kelas periode ini ke format kode (pemilik 2026-11-28); angka dari nama berformat dipertahankan (mis. CV7).
+function htmlRapikan(){
+  const r = rapikanNamaKelas(KELAS, MK, KODE());
+  return r.ubah.length ? ` <button class="b" id="aRapikan" title="${esc(r.ubah.map(x => `${x.kode_mk} ${x.dari} → ${x.ke}`).join('; '))}">Rapikan nama kelas (${r.ubah.length})</button>` : '';
+}
+async function rapikanNama(){
+  const r = rapikanNamaKelas(KELAS, MK, KODE());
+  if (!confirm(`Ganti nama ${r.ubah.length} kelas ${PERIODE.sm} ${PERIODE.ta} ke format ${KODE()}<semester><huruf>?\n\n${r.ubah.map(x => `${x.kode_mk}: ${x.dari} → ${x.ke}`).join('\n')}`
+    + (r.manual.length ? `\n\nTanpa semester MK (ganti manual lewat Ubah): ${r.manual.join(', ')}` : ''))) return;
+  $('aRapikan').disabled = true;
+  const gagal = [];
+  for (const x of r.ubah) { const e = await ubahNamaKelas(KELAS.find(k => k.id === x.id), x.ke); if (e) gagal.push(`${x.kode_mk} ${x.dari}: ${e}`); }
+  await segar();
+  tulis('mKelas', gagal.length ? 'galat' : 'ok', `${r.ubah.length - gagal.length} nama kelas dirapikan.` + (gagal.length ? ` Gagal: ${gagal.join('; ')}` : '')
+    + ' Bila kelas periode ini sudah disalin ke daftar nilai CPL, salin ulang agar namanya sama.');
+}
+
 async function buatUsulan(){
-  const u = usulanKelasAwal(mkDitawarkan(MK, KUR, PERIODE.sm), KELAS, DOSEN);
+  const u = usulanKelasAwal(mkDitawarkan(MK, KUR, PERIODE.sm), KELAS, DOSEN, { kode: KODE() });
   if (!u.baris.length) return tulis('mKelas', 'galat', u.tanpaPengampu.length
     ? `Semua MK sudah punya kelas atau belum punya pengampu di Data prodi (${u.tanpaPengampu.join(', ')}).` : 'Semua MK sudah punya kelas.');
-  if (!confirm(`Buat ${u.baris.length} kelas A (${KUR}, ${PERIODE.sm} ${PERIODE.ta}) dengan dosen dari pengampu MK?`
+  if (!confirm(`Buat ${u.baris.length} kelas (${KUR}, ${PERIODE.sm} ${PERIODE.ta}; ${KODE() ? `nama ${KODE()}<semester MK>, mis. ${KODE()}1` : 'nama A'}) dengan dosen dari pengampu MK?`
     + (u.tanpaPengampu.length ? ` ${u.tanpaPengampu.length} MK tanpa pengampu dilewati: ${u.tanpaPengampu.join(', ')}.` : ''))) return;
   $('aUsul').disabled = true;
   let n = 0; const galat = [];
@@ -326,7 +473,10 @@ async function mulai(){
   F_SAYA = !PENGATUR();
   [MK, DOSEN] = await Promise.all([
     baca(sb.from('ref_mata_kuliah').select('kurikulum,kode,nama,sks,semester,sifat,aktif,pengampu,unit_penyelenggara')),
-    baca(sb.from('dosen').select('id,nidn,nama,nama_gelar,email,aktif,peran').order('nama'))]);
+    baca(sb.from('dosen').select('id,nidn,nama,nama_gelar,email,aktif,peran,dtps,kategori,tugas_belajar').order('nama'))]);
+  // Tanggal tugas belajar (156) untuk golongan per TS; dibaca terpisah seperti Kelola dosen (kolom bisa belum ada).
+  const tb = new Map((await baca(sb.from('dosen').select('id,tugas_belajar_mulai,tugas_belajar_selesai'))).map(x => [x.id, x]));
+  DOSEN_SEMUA = DOSEN.map(d => ({ ...d, ...(tb.get(d.id) || {}) }));
   DOSEN = DOSEN.filter(d => d.aktif !== false && d.peran !== 'asesor');
   const kurs = [...new Set(MK.map(m => m.kurikulum))].sort().reverse();
   KUR = kurs[0] || '';

@@ -27,7 +27,7 @@ test('koordinator MK: CPMK/RPS belum lengkap; MK nonaktif dan lengkap tidak diin
   assert.equal(t[0].href, 'cpmk.html?kode=S2');
 });
 
-test('MK universitas: PIC hanya diingatkan RPS; sisa pengampu lama dan portofolio tingkat MK tidak', () => {
+test('MK universitas: koordinator prodi diingatkan RPS dan portofolio tingkat MK; pengampu kelas hanya kelasnya', () => {
   const mku = [{ kurikulum: 'K26', kode: 'U1', nama: 'Pancasila', unit_penyelenggara: 'universitas', pengampu: ['01', '02'], koordinator_nidn: '01', rps_url: null },
                { kurikulum: 'K26', kode: 'U2', nama: 'Kalkulus 1', unit_penyelenggara: 'universitas', pengampu: ['01'], koordinator_nidn: '01', rps_url: 'https://r' }];
   const t = tugasMK({ saya: { nidn: '01', email: 'saya@u.id' }, mk: mku, struktur: [], refCpl, peta, kelas: [], berkas: [] });
@@ -38,6 +38,9 @@ test('MK universitas: PIC hanya diingatkan RPS; sisa pengampu lama dan portofoli
   const kls = [{ tahun_akademik: '2026/2027', semester: 'Ganjil', kode_mk: 'U2', kelas: 'A', dosen_email: 'x@u.id' }];
   const p = tugasMK({ saya: { nidn: '02', email: 'x@u.id' }, mk: mku, struktur: [], refCpl, peta, kelas: kls, berkas: [] }).find(x => x.jenis === 'portofolio');
   assert.ok(p && !/tingkat MK/.test(p.rinci) && /kelas A/.test(p.rinci), p && p.rinci);
+  // Koordinator prodi (pemilik 2026-11-26): portofolio tingkat MK, walau tidak mengajar kelasnya.
+  const pk = tugasMK({ saya: { nidn: '01', email: 'saya@u.id' }, mk: mku, struktur: [], refCpl, peta, kelas: kls, berkas: [] }).find(x => x.jenis === 'portofolio');
+  assert.ok(pk && /^U2 \(tingkat MK \d+ komponen\)/.test(pk.rinci) && !/kelas A/.test(pk.rinci), pk && pk.rinci);
 });
 
 test('portofolio semester terbaru: tingkat MK untuk koordinator, kelas sendiri untuk pengampu, MK tanpa koordinator', () => {
@@ -76,4 +79,15 @@ test('137: anggota team teaching mendapat butir portofolio kelasnya walau bukan 
   const t = tugasMK({ saya: { nidn: '99', email: 'x@u.id' }, mk, struktur, refCpl, peta, kelas, berkas, tim }).find(x => x.jenis === 'portofolio');
   assert.match(t.rinci, /^S1 \(kelas A 5 komponen\)\./);                          // kelas B milik orang lain tidak dihitung
   assert.deepEqual(tugasMK({ saya: { nidn: '99', email: 'x@u.id' }, mk, struktur, refCpl, peta, kelas, berkas, tim: [] }), []);
+});
+
+// Pemilik 2026-11-28: portofolio kelas dosen luar DTPS dibantu admin; pengingat hanya untuk admin, komponen tingkat kelas.
+test('admin diingatkan portofolio kelas dosen luar DTPS', () => {
+  const d = { mk, struktur, refCpl, peta, kelas, berkas: [] };
+  const semua = kelas.map(c => c.dosen_email);
+  const t = tugasMK({ ...d, saya: { peran: 'admin', email: 'admin@u.id' }, dtpsEmail: new Set() }).find(x => /luar DTPS/.test(x.judul));
+  assert.ok(t && t.href.includes('luar=1'));
+  assert.equal(+t.judul.match(/: (\d+) kelas/)[1], 3);   // semester terbaru saja (2026/2027 Ganjil)
+  assert.equal(tugasMK({ ...d, saya: { peran: 'admin', email: 'admin@u.id' }, dtpsEmail: new Set(semua) }).filter(x => /luar DTPS/.test(x.judul)).length, 0);
+  assert.equal(tugasMK({ ...d, saya: { peran: 'dosen', nidn: '09', email: 'x@u.id' }, dtpsEmail: new Set() }).filter(x => /luar DTPS/.test(x.judul)).length, 0);
 });

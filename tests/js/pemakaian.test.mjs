@@ -29,3 +29,22 @@ test('gabungPemakaian lists unopened menu pages first, merges duplicate menu ent
   assert.deepEqual(g.ringkas, { aktif: 1, jarang: 1, tidak: 1, publik: 1 });
   assert.equal(gabungPemakaian(MODUL, null).ringkas.tidak, 3);
 });
+
+// 236 (pemilik 2026-12-01): keterlibatan dosen (butir 4, 56).
+import { keterlibatanDosen } from '../../site/pemakaian.js';
+test('keterlibatan dosen: alasan perlu perhatian dan urutan', () => {
+  const r = keterlibatanDosen({
+    dosen: [{ id: 'a', nama: 'Adi' }, { id: 'b', nama: 'Budi' }, { id: 'c', nama: 'Citra' }],
+    aktivitas: [{ dosen_id: 'a', terakhir: '2026-11-30', hari_aktif_30: 5, pernah_masuk: true },
+                { dosen_id: 'b', terakhir: null, hari_aktif_30: 0, pernah_masuk: false },
+                { dosen_id: 'c', terakhir: '2026-10-01', hari_aktif_30: 0, pernah_masuk: true }],
+    konfirmasi: new Set(['a']),
+    wali: [{ wali_id: 'a', pertemuan: 2, minimal: 2 }, { wali_id: 'a', pertemuan: 0, minimal: 2 }],
+    menunggu: [{ dosen_id: 'a', lewat: true }, { dosen_id: 'a', lewat: false }] });
+  const by = Object.fromEntries(r.map(x => [x.id, x]));
+  assert.deepEqual(by.a.perhatian, ['perwalian: 1 mahasiswa belum mencapai minimal pertemuan', '1 pengajuan menunggu melewati target']);
+  assert.deepEqual([by.a.wali, by.a.waliBelum, by.a.menunggu, by.a.lewat, by.a.konfirmasi], [2, 1, 2, 1, true]);
+  assert.deepEqual(by.b.perhatian, ['belum pernah masuk', 'jadwal berhalangan belum dikonfirmasi']);
+  assert.deepEqual(by.c.perhatian, ['tidak membuka ruang kerja 30 hari terakhir', 'jadwal berhalangan belum dikonfirmasi']);
+  assert.equal(keterlibatanDosen({ aktivitas: [{ dosen_id: 'b', pernah_masuk: true, hari_aktif_30: 1 }], konfirmasi: null })[0].konfirmasi, null);
+});

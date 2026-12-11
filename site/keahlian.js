@@ -143,15 +143,18 @@ export function petaBaku(P, B){
     const pilih = P.filter(p => p.pilihan.includes(t.kode)).map(p => p.nama);
     const karya = new Map(P.filter(p => p.dariKarya.has(t.kode)).map(p => [p.nama, p.dariKarya.get(t.kode)]));
     const dosen = [...new Set([...pilih, ...karya.keys()])].sort((a, b) => a.localeCompare(b));
+    // Pemilik 2026-12-07: dosen sebuah (sub)bidang = yang MENCENTANG topiknya. Yang hanya cocok lewat karya (lain)
+    // ditampilkan terpisah dan tidak dihitung; tunggal/kosong juga menurut yang memilih. dosen (gabungan) tetap untuk CSV.
+    const lain = dosen.filter(n => !pilih.includes(n));
     // Jumlah karya unik untuk topik ini (satu karya bersama beberapa dosen dihitung sekali).
     const nKarya = new Set(P.flatMap(p => p.karya.filter(k => (k.baku || []).includes(t.kode)).map(k => k.judul))).size;
-    return { kode: t.kode, bidang: t.bidang, nama: t.nama, nama_en: t.nama_en, pilih, karya, dosen, nKarya,
-      tunggal: dosen.length === 1, kosong: !dosen.length };
+    return { kode: t.kode, bidang: t.bidang, nama: t.nama, nama_en: t.nama_en, pilih, lain, karya, dosen, nKarya,
+      tunggal: pilih.length === 1, kosong: !pilih.length };
   });
   const bidang = B.bidang.map(b => {
     const xs = baris.filter(r => r.bidang === b.kode);
     return { kode: b.kode, nama: b.nama, nama_en: b.nama_en, topik: xs.length,
-      dosen: new Set(xs.flatMap(r => r.dosen)).size,
+      dosen: new Set(xs.flatMap(r => r.pilih)).size,
       nKarya: new Set(P.flatMap(p => p.karya.filter(k => (k.baku || []).some(c => xs.some(r => r.kode === c))).map(k => k.judul))).size,
       tunggal: xs.filter(r => r.tunggal).length, kosong: xs.filter(r => r.kosong).length };
   });

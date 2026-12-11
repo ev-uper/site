@@ -1,7 +1,7 @@
 // "Tugas saya" di Ruang kerja (owner 2026-11-12).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tugasSaya } from '../../site/tugas-saya.js';
+import { tugasSaya, tugasNidnSementara } from '../../site/tugas-saya.js';
 
 const KINI = new Date(2026, 10, 12);
 const SAYA = { id: 'a', nama: 'Ani', email: 'Ani@x.id', peran: 'dosen', aktif: true, sinta_id: '1', orcid: '', topik_keahlian: ['AIR02'] };
@@ -72,4 +72,63 @@ test('sertifikat: diingatkan 90 hari sebelum habis dan setelah kedaluwarsa (pemi
   assert.equal(t[0].rinci, 'Insinyur: kedaluwarsa sejak 1 November 2026; K3 Konstruksi, BNSP: berlaku sampai 1 Desember 2026 (7 hari lagi). Perbarui sertifikat dan masa berlakunya di Profil saya.');
   assert.equal(t[0].tingkat, 'lewat');
   assert.deepEqual(tugasSaya({ saya: S, sertifikat: [srt[2], srt[3]] }, kini).filter(x => /^Sertifikat/.test(x.judul)), []);
+});
+
+test('NIDN sementara (208): hanya admin, dosen aktif ber-LUAR-, maksimal 5 nama', () => {
+  const xs = ['Rudi Hartono', 'Budi Santoso', 'Citra Lestari', 'Dedi Kurnia', 'Eko Prasetyo', 'Fajar Nugroho'].map((nama, i) => ({ nama, nidn: `LUAR-0000000${i}`, aktif: true }))
+    .concat([{ nama: 'Gita Sari', nidn: 'LUAR-AAAA1111', aktif: false }, { nama: 'Hadi Wijaya', nidn: '0011223344', aktif: true }]);
+  const n = tugasNidnSementara(xs);
+  assert.equal(n.judul, 'Lengkapi NIDN/NIDK 6 dosen luar DTPS');
+  assert.match(n.rinci, /^Budi Santoso, Citra Lestari, Dedi Kurnia, Eko Prasetyo, Fajar Nugroho, dan 1 lainnya\. /);
+  assert.equal(tugasNidnSementara([{ nama: 'Hadi Wijaya', nidn: '0011223344' }]), null);
+  assert.match(tugasNidnSementara([{ nama_gelar: 'Rudi Hartono, M.T.', nidn: 'LUAR-1' }]).rinci, /^Rudi Hartono, M\.T\. Ditulis/);
+  const admin = tugasSaya({ saya: { id: 'z', peran: 'admin', dtps: false }, dosenSementara: xs }, KINI);
+  assert.deepEqual(admin.filter(t => t.jenis === 'dosen').map(t => t.href), ['kelola-dosen.html']);
+  assert.deepEqual(tugasSaya({ saya: { id: 'y', peran: 'dosen', sinta_id: '1' }, dosenSementara: xs }, KINI).filter(t => t.jenis === 'dosen'), []);
+});
+
+test('jurnal tertinggal (pemilik 2026-11-29): dataJurnal diteruskan ke tugasJurnal dengan saya yang masuk', () => {
+  // Kelas Senin sejak 7 Sep 2026; sampai Senin 2 Nov 9 pertemuan; 2 tercatat -> tertinggal.
+  const dataJurnal = { ta: '2026/2027', sm: 'Ganjil', hariIni: '2026-11-02', pemantau: false,
+    kelas: [{ id: 7, tahun_akademik: '2026/2027', semester: 'Ganjil', kurikulum: 'K26', kode_mk: 'TC201', kelas: 'CV3', kelas_dosen: [{ dosen_id: 'a', peran: 'koordinator' }] }],
+    mk: [], jadwal: [{ kelas_id: 7, hari: 1, mulai: '07:30', selesai: '09:10' }], sah: [{ tahun_akademik: '2026/2027', semester: 'Ganjil' }], libur: [],
+    kalender: [{ semester: 'Ganjil 2026/2027', kategori: 'perkuliahan', mulai: '2026-09-07', selesai: '2026-12-18' }],
+    jurnal: [{ kelas_id: 7, tanggal: '2026-09-07' }, { kelas_id: 7, tanggal: '2026-09-14' }], bap: [] };
+  const t = tugasSaya({ saya: { ...SAYA, sinta_id: '1' }, dataJurnal }, KINI).filter(x => x.jenis === 'jurnal');
+  assert.deepEqual(t.map(x => [x.judul, x.href]), [['Jurnal TC201 kelas CV3 tertinggal', 'jurnal-kuliah.html?kelas=7']]);
+  assert.match(t[0].rinci, /2 pertemuan tercatat, menurut jadwal kuliah seharusnya 9/);
+  assert.deepEqual(tugasSaya({ saya: { ...SAYA, id: 'b' }, dataJurnal }, KINI).filter(x => x.jenis === 'jurnal'), []);
+});
+
+test('cakupan survei (pemilik 2026-11-29): kelompok tanpa survei pada TS berjalan, mulai 1 Maret, tenggat 31 Agustus', async () => {
+  const { tugasCakupanSurvei } = await import('../../site/tugas-saya.js');
+  const sv = [{ kelompok: 'dosen', tahun_ts: 2027, dicabut: false }, { kelompok: 'mahasiswa', tahun_ts: 2027, dicabut: true },
+    { kelompok: 'tendik', tahun_ts: 2026, dicabut: false }];
+  assert.equal(tugasCakupanSurvei(sv, '2026-11-29'), null, 'TS 2026/2027 baru berjalan: belum menagih');
+  const x = tugasCakupanSurvei(sv, '2027-03-01');
+  assert.equal(x.judul, 'Survei kepuasan TS 2026/2027: 5 kelompok belum disurvei');
+  assert.match(x.rinci, /^Mahasiswa, Tenaga kependidikan, Mitra kerja sama, Pengguna lulusan, Alumni \(tracer\)\./);
+  assert.equal(x.href, 'kelola-survei.html');
+  assert.equal(x.hari, 183);
+  assert.equal(tugasCakupanSurvei(sv, '2027-09-02'), null, 'September = TS baru, belum menagih');
+  const semua = ['mahasiswa', 'dosen', 'tendik', 'mitra', 'pengguna', 'alumni'].map(k => ({ kelompok: k, tahun_ts: 2027, dicabut: false }));
+  assert.equal(tugasCakupanSurvei(semua, '2027-05-01'), null);
+  const t = tugasSaya({ saya: { ...SAYA, peran: 'admin' }, cakupanSurvei: { survei: sv, hariIni: '2027-08-25' } }, KINI).find(y => y.jenis === 'survei');
+  assert.equal(t.href, 'kelola-survei.html');
+  assert.equal(t.tingkat, 'dekat');
+});
+
+test('259: form yudisium menunggu saya (penghapusan MK/draft publikasi) dan PDF yang belum tersimpan', () => {
+  const formYudisium = [
+    { id: 1, nim: '1', nama: 'Ani', form: 'hapus_mk', peran: 'wali', diajukan: '2026-11-10T03:00:00Z' },
+    { id: 2, nim: '2', nama: 'Budi', form: 'fpi', peran: null, perlu_pdf: true, diajukan: '2026-11-11T03:00:00Z' },
+    { id: 3, nim: '3', nama: 'Cici', form: 'fpi', peran: null, perlu_pdf: false },
+  ];
+  const t = tugasSaya({ saya: SAYA, formYudisium }, KINI).filter(x => x.jenis === 'yudisium_form');
+  assert.equal(t.length, 1);
+  assert.equal(t[0].judul, 'Setujui 2 form yudisium');
+  assert.equal(t[0].rinci, 'Ani (penghapusan MK), Budi (draft publikasi)');
+  assert.equal(t[0].href, 'persetujuan-yudisium.html');
+  assert.equal(t[0].hari, 7 - Math.floor((+KINI - Date.parse('2026-11-10T03:00:00Z')) / 864e5));
+  assert.deepEqual(tugasSaya({ saya: SAYA, formYudisium: [] }, KINI).filter(x => x.jenis === 'yudisium_form'), []);
 });

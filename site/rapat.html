@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -52,6 +52,30 @@
   .qr img{width:180px;height:180px;border:1px solid var(--line);background:#fff}
   .qr code{word-break:break-all;font-size:12px}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="rapat.js?v=553c35ce">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="pustaka-dokumen.js?v=e123ad65">
+<link rel="modulepreload" href="cari-waktu.js?v=35fd65b4">
+<link rel="modulepreload" href="hari-libur.js?v=8a476f40">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="masa-berlaku.js?v=427e7f42">
+<link rel="modulepreload" href="docx-dasar.js?v=d9254d42">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="tautan-privat.js?v=33709f7b">
+<link rel="modulepreload" href="sidik-berkas.js?v=d46cd1c6">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -60,7 +84,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -80,13 +105,13 @@ addEventListener('error', function (e) {
 // masuk Pengingat dan Monitoring. Notulen Word disusun di peramban; admin mengunggah notulen
 // bertanda tangan ke pustaka dan menautkannya sebagai bukti butir/unsur.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
 import { JENIS_RAPAT, jenisRapat, STATUS_TINDAK, tanggalPanjang, waktuRapat, tokenBaru, tindakTerbuka, saranBukti, buatNotulen,
-  namaBerkasNotulen, tglID } from './rapat.js?v=2026-11-25-65047c';
-import { UNSUR_BUTIR } from './unsur-butir.js?v=2026-11-25-65047c';
-import { unggahKePustaka } from './pustaka-dokumen.js?v=2026-11-25-65047c';
-import { durasiDari, usulanWaktu } from './cari-waktu.js?v=2026-11-25-65047c';
-import { petaLibur } from './hari-libur.js?v=2026-11-25-65047c';
+  namaBerkasNotulen, tglID } from './rapat.js?v=553c35ce';
+import { UNSUR_BUTIR } from './unsur-butir.js?v=caeae63e';
+import { unggahKePustaka } from './pustaka-dokumen.js?v=e123ad65';
+import { durasiDari, usulanWaktu } from './cari-waktu.js?v=35fd65b4';
+import { petaLibur } from './hari-libur.js?v=8a476f40';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -360,8 +385,8 @@ function htmlBukti(){
       : `<p class="ket">Unggah notulen yang sudah ditandatangani (PDF/scan; boleh beserta daftar hadir dalam satu berkas). Berkas masuk pustaka dokumen jenis "Notulen rapat".</p>
         ${UNGGAH ? `<p><input type="file" id="f_berkas" accept="${esc(UNGGAH.accept)}"> <button type="button" class="b" id="f_unggah">Unggah ke pustaka</button></p>`
           : '<p class="ket">Apps Script belum disiapkan (UPLOAD_URL di config.js).</p>'}`}
-    <div id="f_unsur">${saran.map(s => `<label class="ket" style="display:block"><input type="checkbox" data-bu="${s.butir}|${s.unsur}" checked>
-        Butir ${s.butir} unsur ${s.unsur}: ${esc(s.label)}</label>`).join('')}
+    <div id="f_unsur">${saran.map(s => `<label class="ket" style="display:block"><input type="checkbox" data-bu="${s.butir}|${s.unsur}"${s.centang ? ' checked' : ''}>
+        Butir ${s.butir} unsur ${s.unsur}: ${esc(s.label)}${s.centang ? '' : ' <i>(centang bila ada peserta pemangku dari luar prodi)</i>'}</label>`).join('')}
       <p class="ket">Unsur lain: <input type="text" id="f_unsur_lain" placeholder="mis. 2-1, 53-4" size="16"></p></div>
     ${r.dokumen_id ? '<p><button type="button" class="b utama" id="f_tautkan">Tautkan sebagai bukti</button></p>' : ''}
     <span class="msg" id="f_bmsg"></span>`;

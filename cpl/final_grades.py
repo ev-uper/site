@@ -93,7 +93,7 @@ def load_reference(folder):
     """ref_mata_kuliah, ref_mk_cpl from the backup CSVs (cadangan/). Returns (mk, peta) DataFrames."""
     folder = Path(folder)
     out = []
-    for name, cols in (("ref_mata_kuliah", ["kurikulum", "kode", "nama", "sks", "semester", "sifat"]),
+    for name, cols in (("ref_mata_kuliah", ["kurikulum", "kode", "nama", "sks", "semester", "sifat", "aktif"]),
                        ("ref_mk_cpl", ["kurikulum", "kode_mk", "cpl", "bobot"])):
         p = folder / f"{name}.csv"
         df = pd.read_csv(p, dtype=str, keep_default_na=False) if p.is_file() and p.stat().st_size > 2 else pd.DataFrame()
@@ -430,20 +430,29 @@ def coverage(files, mk, peta):
 
 
 def prepare_final(cfg, root, template_files=()):
-    """Read the final-grade folder (paths.final_grades_dir) for build_report. None when not configured."""
+    """Read the final-grade folder (paths.final_grades_dir) and the TA sidang assessments (181) for build_report.
+    None when neither is available (no final-grade folder and no sidang akhir with a fixed berita acara)."""
     folder = (cfg.get("paths") or {}).get("final_grades_dir")
-    if not folder:
-        return None
     fg = cfg["final_grades"]
     ref = Path(fg["reference_dir"])
-    mk, peta = load_reference(ref if ref.is_absolute() else Path(root) / ref)
-    keys = [tuple(f.identity.get(k, "") for k in ("curriculum", "course_code", "academic_year", "semester", "class_name"))
-            for f in template_files if f.ok]
-    files = load_final_folder(folder, cfg, mk, keys)
-    no_cpl_problem(files, peta)
+    ref = ref if ref.is_absolute() else Path(root) / ref
+    mk, peta = load_reference(ref)
+    # 181 (pemilik 2026-11-25): capaian CPL dari penilaian sidang akhir TA menggantikan estimasi nilai akhir MK Tugas Akhir;
+    # dibaca juga bila belum ada berkas nilai akhir (folder tidak diisi).
+    from .ta_sidang import gabung, sidang_scores
+    ta_rows, ganti, ta_catatan = sidang_scores(ref, cfg, mk, peta)
+    if not folder and ta_rows.empty:
+        return None
+    files = []
+    if folder:
+        keys = [tuple(f.identity.get(k, "") for k in ("curriculum", "course_code", "academic_year", "semester", "class_name"))
+                for f in template_files if f.ok]
+        files = load_final_folder(folder, cfg, mk, keys)
+        no_cpl_problem(files, peta)
     cpl_tab, course_tab = coverage(files, mk, peta)
     th = cfg["thresholds"]
-    return {"files": files, "scores": final_scores(files, peta),
+    return {"files": files, "scores": gabung(final_scores(files, peta), ta_rows, ganti),
+            "ta_sidang": {"mahasiswa": len(ganti), "baris": len(ta_rows), "catatan": ta_catatan},
             "class_rows": final_class_rows(files, peta, th["student"], th["class_pct"]),
             "coverage_cpl": cpl_tab, "coverage_courses": course_tab,
             "reference": {"mk": len(mk), "peta": len(peta)}}

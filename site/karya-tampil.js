@@ -7,10 +7,10 @@
 // ikut tampil pada publikasi/luaran/integrasi turunannya tanpa disalin.
 // st = { KB: karya_id -> [karya_bukti], INDUK: id -> karya } dari muatBuktiKarya.
 
-import { namaJenisBukti } from './rencana-bukti.js?v=2026-11-25-65047c';
-import { buangBerkas, PESAN_SAMPAH } from './hapus-berkas.js?v=2026-11-25-65047c';
-import { htmlTautanButir, butirKarya, tsBaris } from './tautan-butir.js?v=2026-11-25-65047c';
-import { urlPublikasi, aTautan, doiBaku } from './tautan-publikasi.js?v=2026-11-25-65047c';
+import { namaJenisBukti } from './rencana-bukti.js?v=77125d79';
+import { buangBerkas, PESAN_SAMPAH } from './hapus-berkas.js?v=675a4c30';
+import { htmlTautanButir, butirKarya, tsBaris } from './tautan-butir.js?v=2d720051';
+import { urlPublikasi, aTautan, doiBaku } from './tautan-publikasi.js?v=f518b06a';
 
 /** Baris tautan publikasi (DOI atau URL) yang bisa diklik; '' bila bukan publikasi atau tanpa tautan (pemilik 2026-11-24). */
 export function tautanPublikasiKarya(k){
@@ -46,15 +46,17 @@ export const daftarPenulis = kp => (kp || []).map(p => {
 
 // namaSkema: kode skema dana -> nama (dari ref_skema_dana halaman pemanggil).
 export function barisKarya(k, aksi = '', ekstra = '', namaSkema = () => ''){
-  const nama = daftarPenulis(k.karya_penulis);
+  // 247: penulis dari luar prodi (diketik) menyusul penulis dosen prodi.
+  const nama = [...daftarPenulis(k.karya_penulis), ...(k.penulis_luar || []).map(n => `${n} (luar prodi)`)];
   const nMhs = (k.karya_mahasiswa || []).length;
+  const nBukan = (k.karya_mahasiswa || []).filter(m => m.sipil === false).length;   // 247
   // Negara selain Indonesia ikut ditulis (pemilik 2026-11-17: ejaan negara mudah diperiksa, mis. Japan vs Jepang).
   const mitra = (k.karya_mitra || []).filter(m => m.institusi).map(m =>
     m.institusi + (m.negara && m.negara.trim().toLowerCase() !== 'indonesia' ? ` (${m.negara.trim()})` : ''));
   const meta = [k.tahun, rapi(k.kategori), rapi(k.tingkat),
                 k.nama_terbitan, namaSkema(k.skema_kode),
                 mitra.length ? 'mitra: ' + mitra.join(', ') : null,
-                nMhs ? `${nMhs} mahasiswa` : null].filter(Boolean);
+                nMhs ? `${nMhs} mahasiswa` + (nBukan ? ` (${nBukan} bukan mahasiswa Sipil, tidak dihitung di LKPS)` : '') : null].filter(Boolean);
   return `<div class="rec" data-s="${k.status}">
     <div class="spine"></div>
     <div class="rec-b">

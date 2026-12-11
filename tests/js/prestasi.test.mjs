@@ -26,9 +26,10 @@ test('students: split and join keep name and NIM paired', () => {
 
 const isi = { nama_kegiatan: 'Lomba', bidang: 'akademik', tingkat: 'nasional', tahun: 2026, pembimbing: ['1'] };
 const mhs = [{ nama: 'Ani', nim: '101' }];
-test('periksaIsian: certificate required for new entries only', () => {
+test('periksaIsian: certificate optional (owner 2026-12-08), other fields still required', () => {
   assert.deepEqual(periksaIsian(isi, mhs, [{ jenis: 'sertifikat' }], true), []);
-  assert.match(periksaIsian(isi, mhs, [{ jenis: 'foto' }], true).join(), /sertifikat/);
+  assert.deepEqual(periksaIsian(isi, mhs, [{ jenis: 'foto' }], true), []);
+  assert.deepEqual(periksaIsian(isi, mhs, [], true), []);
   assert.deepEqual(periksaIsian(isi, mhs, [], false), []);
   assert.match(periksaIsian({ ...isi, pembimbing: [] }, mhs, [], false).join(), /pembimbing/);
   assert.match(periksaIsian(isi, [{ nama: 'Ani', nim: '' }], [], false).join(), /NIM/);

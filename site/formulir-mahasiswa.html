@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Formulir layanan akademik — Program Studi</title>
+<meta name="description" content="Formulir cuti akademik dan surat pernyataan pengunduran diri mahasiswa, disetujui program studi secara elektronik; halaman ini juga memverifikasi kode QR-nya.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:820px;margin:0 auto;padding:0 20px 90px}
+  a{color:var(--biru-2)}
+  .hero{background:var(--biru);color:#fff;border-bottom:4px solid var(--merah)}
+  .hero-in{max-width:820px;margin:0 auto;padding:30px 20px 28px}
+  .balik{display:inline-flex;gap:7px;align-items:center;text-decoration:none;font-family:var(--mono);font-size:11px;
+         letter-spacing:.1em;text-transform:uppercase;color:var(--biru-m2);margin-bottom:20px}
+  h1{font-family:var(--serif);font-size:clamp(24px,4.2vw,34px);font-weight:600;letter-spacing:-.018em;margin:0;line-height:1.14}
+  .hasil{background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--line);padding:16px 20px;margin:26px 0 14px}
+  .hasil.ok{border-left-color:var(--hijau)} .hasil.tidak{border-left-color:var(--merah)}
+  .hasil h2{font-family:var(--serif);font-size:20px;margin:0 0 6px;color:var(--biru)}
+  .ket{color:var(--muted);font-size:13px}
+  .alat{margin:0 0 14px} .alat button{font:inherit;padding:7px 14px;border:1px solid var(--biru);background:var(--biru);color:#fff;cursor:pointer}
+  /* Surat: tampil seperti kertas, dicetak tanpa kepala halaman. */
+  .kertas{background:#fff;color:#000;border:1px solid var(--line);padding:36px 44px;font-family:'Times New Roman',Times,serif;font-size:12pt;line-height:1.5}
+  .kertas h3{text-align:center;font-size:13pt;margin:0 0 18px;text-decoration:underline}
+  .kertas table.data{border-collapse:collapse;margin:6px 0 10px} .kertas table.data td{padding:1px 8px 1px 0;vertical-align:top}
+  .kertas .alasan{border-bottom:1px dotted #000;min-height:3em;white-space:pre-wrap}
+  .ttd3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-top:22px} .ttd3 .ruang{height:80px}
+  .ttd3 img{width:96px;height:96px;display:block;margin:4px 0} .materai{font-size:9pt;color:#555}
+  .kode{font-size:9pt;text-align:right;margin-top:16px}
+  .ttd{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:22px} .ttd .ruang{height:80px} .ruang.qr{height:100px}
+  .ttd img{width:96px;height:96px;display:block;margin:4px 0}
+  .tembusan{margin-top:20px;font-size:11pt}
+  @media print{ .hero,.hasil,.alat,#galat-muat{display:none!important} body{background:#fff} .wrap{max-width:none;padding:0} .kertas{border:0;padding:0} }
+  @media (max-width:600px){ .kertas{padding:20px 16px} .ttd,.ttd3{grid-template-columns:1fr} }
+</style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="dispensasi-kp.js?v=cabb28be">
+<link rel="modulepreload" href="sidik-pdf.js?v=18055785">
+<!-- /muat-awal -->
+</head>
+<body>
+<div class="hero" role="region" aria-label="Pembuka halaman">
+  <div class="hero-in">
+    <a class="balik" href="index.html">&larr; Beranda</a>
+    <h1>Formulir Layanan Akademik</h1>
+  </div>
+</div>
+<main class="wrap" id="isi"><p class="ket">Memeriksa…</p></main>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
+<script>
+// Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
+addEventListener('error', function (e) {
+  if (document.getElementById('galat-muat')) return;
+  var d = document.createElement('div');
+  d.id = 'galat-muat';
+  d.style.cssText = 'margin:16px;padding:12px 14px;border:1px solid var(--merah);background:var(--merah-m3);color:var(--ink);font:14px/1.5 system-ui,sans-serif';
+  d.textContent = 'Halaman gagal dimuat: ' + (e.message || 'galat skrip') + '. Tekan Ctrl+Shift+R untuk memuat ulang tanpa cache.';
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
+<script type="module">
+// Formulir cuti akademik (UP-SPMI/FR034/R00) dan surat pernyataan pengunduran diri (231, pemilik 2026-12-01), dari
+// formulir_mhs_verifikasi(kode); kode QR di formulir membuka halaman ini (?k=<kode>), jadi halaman ini sekaligus verifikasi.
+// Dosen wali dan Kaprodi menyetujui secara elektronik (QR); mahasiswa dan orang tua/wali menandatangani basah di atas materai.
+// 253 (pemilik 2026-12-03): #t=<token> = formulir untuk dicetak mahasiswa SEBELUM dikirim (mhs_formulir_draf): nama dan NIP
+// dosen wali/Kaprodi tercetak dengan ruang kosong di atasnya; formulir ditandatangani basah, dipindai, diunggah sebagai PDF,
+// lalu dosen wali/Kaprodi membubuhkan QR di ruang itu (stempel-pdf.js). ?k=<kode> tetap halaman verifikasi QR.
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
+import { tglPanjangDisp } from './dispensasi-kp.js?v=cabb28be';
+import { pasangPeriksaBerkas } from './sidik-pdf.js?v=18055785';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const waktu = w => (w ? new Date(w).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }) + ' WIB' : '');
+const tglWIB = w => (w ? new Date(+new Date(w) + 7 * 3600e3).toISOString().slice(0, 10) : '');
+const $ = id => document.getElementById(id);
+
+async function qrDataUrl(teks){
+  const { default: qrcode } = await import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm');
+  const q = qrcode(0, 'M'); q.addData(teks); q.make();
+  return q.createDataURL(6, 2);
+}
+// Kolom tanda tangan elektronik (QR) dan kolom tanda tangan basah (materai untuk mahasiswa).
+const ttdQR = (judul, s, qr) => `<div>${judul}<img src="${qr}" alt="Kode QR verifikasi"><b>${esc(s?.nama || '')}</b>${s?.nip ? `<br>NIP. ${esc(s.nip)}` : ''}
+  <div style="font-size:9pt">Ditandatangani secara elektronik${s?.waktu ? ' ' + esc(waktu(s.waktu)) : ''}; pindai QR untuk memeriksa keaslian.</div></div>`;
+// 253: ruang kosong untuk QR yang dibubuhkan pada PDF pindaian; nama dan NIP penyetuju sudah tercetak.
+const ttdRuang = (judul, nama, nip) => `<div>${judul}<div class="ruang qr"></div><b>${esc(nama || '................................')}</b>${nip ? `<br>NIP. ${esc(nip)}` : ''}</div>`;
+const ttdBasah = (judul, nama, bawah, materai) => `<div>${judul}<div class="ruang"${materai ? ' id="ttdMhs"' : ''}>${materai ? `<span class="materai">${esc(materai)}</span>` : ''}</div>
+  <b>(${esc(nama || '................................')})</b>${bawah ? `<br>${esc(bawah)}` : ''}</div>`;
+
+// Teks mengikuti formulir kampus (berkas pemilik 2026-11-30).
+function cuti(v, prodi, qr, draf){
+  const d = v.data || {};
+  return `<h3>FORMULIR PENGAJUAN CUTI AKADEMIK</h3>
+    <p>Tanggal pengajuan: ${esc(tglPanjangDisp(tglWIB(v.diajukan)))}</p>
+    <p>Dengan Hormat,<br>Saya yang bertanda tangan di bawah ini:</p>
+    <table class="data">
+      <tr><td>Nama Mahasiswa</td><td>:</td><td>${esc(v.nama)}</td></tr>
+      <tr><td>Nomor Induk Mahasiswa</td><td>:</td><td>${esc(v.nim)}</td></tr>
+      <tr><td>Program Studi</td><td>:</td><td>${esc(prodi)}</td></tr>
+      <tr><td>Angkatan</td><td>:</td><td>${esc(d.angkatan || '')}</td></tr>
+      <tr><td>Dosen Wali</td><td>:</td><td>${esc(v.wali || '')}</td></tr>
+      <tr><td>NIP Dosen Wali</td><td>:</td><td>${esc(v.wali_nip || '')}</td></tr>
+    </table>
+    <p>Mengajukan permohonan cuti akademik pada semester <b>${esc(d.semester_cuti)}</b> Tahun Ajaran <b>${esc(d.ta_cuti)}</b> dengan alasan:</p>
+    <div class="alasan">${esc(d.alasan)}</div>
+    <p>Saya menyatakan dengan sungguh-sungguh bahwa permohonan ini dibuat dalam keadaan sadar dan disetujui oleh orangtua/wali saya
+      dan saya bertanggung jawab atas segala konsekuensi yang ditimbulkan di kemudian hari.</p>
+    <div class="ttd">
+      ${ttdBasah('Mengetahui,<br>Orang Tua/Wali Mahasiswa', '', '', '')}
+      ${ttdBasah('Hormat Saya,<br>Mahasiswa,', v.nama, 'NIM. ' + v.nim, 'Materai Rp. 6000')}
+    </div>
+    <p style="margin:18px 0 0">Menyetujui,</p>
+    <div class="ttd" style="margin-top:4px">${draf ? ttdRuang('Dosen Wali,', v.wali, v.wali_nip) + ttdRuang('Koordinator/Ketua Prodi,', v.kaprodi, v.kaprodi_nip)
+      : ttdQR('Dosen Wali,', d.sah_wali, qr) + ttdQR('Koordinator/Ketua Prodi,', d.sah_kaprodi, qr)}</div>
+    <p style="font-size:10pt;margin-top:16px">*Mahasiswa yang mengajukan cuti akademik wajib melampirkan segala dokumen pendukung alasan pengajuan cuti</p>
+    <div class="kode">UP-SPMI/FR034/R00</div>`;
+}
+
+function undur(v, prodi, qr, draf){
+  const d = v.data || {};
+  return `<h3 style="text-decoration:none">SURAT PERNYATAAN PENGUNDURAN DIRI<br>SEBAGAI MAHASISWA UNIVERSITAS PERTAMINA</h3>
+    <p>Kepada Yth.<br>Wakil Rektor I – Bidang Akademik dan Kemahasiswaan<br>Universitas Pertamina</p>
+    <p>Saya yang bertanda tangan di bawah ini :</p>
+    <table class="data">
+      <tr><td>Nama</td><td>:</td><td>${esc(v.nama)}</td></tr>
+      <tr><td>NIM</td><td>:</td><td>${esc(v.nim)}</td></tr>
+      <tr><td>Program Studi</td><td>:</td><td>${esc(prodi)}</td></tr>
+    </table>
+    <p>Melalui surat ini secara resmi menyampaikan pengunduran diri sebagai mahasiswa Universitas Pertamina terhitung Semester
+      <b>${esc(d.semester_mulai)}</b> Tahun Akademik <b>${esc(d.ta_mulai)}</b>. Hal ini dikarenakan :</p>
+    <div class="alasan">${esc(d.alasan)}</div>
+    <p>Demikian surat pengunduran diri ini dibuat untuk dipergunakan sebagaimana mestinya.</p>
+    <p>Jakarta, ${esc(tglPanjangDisp(tglWIB(draf ? new Date() : d.sah_kaprodi?.waktu)))}</p>
+    <div class="ttd3">
+      ${ttdBasah('Saya,', v.nama, 'NIM. ' + v.nim, 'Materai 10.000')}
+      ${ttdBasah('Menyetujui,<br>Orang Tua/Wali', '', '', '')}
+      ${draf ? ttdRuang('Mengetahui,<br>Ketua Program Studi', v.kaprodi, v.kaprodi_nip) : ttdQR('Mengetahui,<br>Ketua Program Studi', d.sah_kaprodi, qr)}
+    </div>`;
+}
+
+// 253: formulir untuk dicetak mahasiswa (token pengajuan di #t=, sama dengan pengajuan.html).
+async function draf(token){
+  const sb = createClient(window.SB_URL, window.SB_KEY);
+  const [{ data: v, error }, dj] = await Promise.all([sb.rpc('mhs_formulir_draf', { p_token: token }),
+    fetch('data.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).catch(() => ({}))]);
+  if (error) { $('isi').innerHTML = `<div class="hasil tidak"><h2>Formulir tidak bisa dibuat</h2><p>${esc(error.message)}</p></div>`; return; }
+  const isCuti = v.jenis === 'cuti', nama = isCuti ? 'formulir cuti akademik' : 'surat pernyataan pengunduran diri';
+  document.title = (isCuti ? 'Formulir cuti akademik' : 'Surat pernyataan pengunduran diri') + ' — Program Studi';
+  const kurang = [isCuti && !v.wali && 'dosen wali Anda belum tercatat di situs prodi (hubungi admin prodi)',
+    !v.kaprodi && 'Kaprodi belum tercatat di situs prodi'].filter(Boolean);
+  $('isi').innerHTML = `<div class="hasil"><h2>Unduh dan cetak ${nama}</h2>
+      <p>Isian di bawah diambil dari pengajuan Anda. Tekan <b>Cetak atau simpan PDF</b>, cetak, lalu tanda tangani di atas materai bersama
+      orang tua/wali. Pindai (scan) menjadi PDF dan unggah di halaman pengajuan Anda (jenis berkas <b>Formulir bertanda tangan (PDF)</b>).
+      Ruang di atas nama ${isCuti ? 'dosen wali dan Kaprodi' : 'Kaprodi'} dibiarkan kosong: QR tanda tangan elektronik dibubuhkan di sana
+      setelah Anda mengirim pengajuan.</p>
+      ${kurang.length ? `<p><b>Perhatian:</b> ${esc(kurang.join('; '))}.</p>` : ''}
+      <p class="ket">Isian salah? Perbaiki di halaman pengajuan, simpan, lalu unduh formulir ini lagi.</p></div>
+    <div class="alat"><button type="button" id="cetak">Cetak atau simpan PDF</button></div>
+    <div class="kertas">${isCuti ? cuti(v, dj.prodi || '', '', true) : undur(v, dj.prodi || '', '', true)}</div>`;
+  $('cetak').onclick = () => print();
+}
+
+async function mulai(){
+  const token = (new URLSearchParams(location.hash.slice(1)).get('t') || '').trim();
+  if (token) return draf(token);
+  const kode = new URLSearchParams(location.search).get('k') || '';
+  if (!/^[0-9a-f-]{36}$/i.test(kode)) {
+    $('isi').innerHTML = '<div class="hasil tidak"><h2>Kode tidak dikenali</h2><p>Pindai kode QR di formulir, atau buka tautan dari halaman pengajuan mahasiswa.</p></div>';
+    return;
+  }
+  const sb = createClient(window.SB_URL, window.SB_KEY);
+  const [{ data: v, error }, dj] = await Promise.all([sb.rpc('formulir_mhs_verifikasi', { p_kode: kode }),
+    fetch('data.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).catch(() => ({}))]);
+  if (error) { $('isi').innerHTML = `<div class="hasil tidak"><h2>Gagal memeriksa</h2><p>${esc(error.message)}</p></div>`; return; }
+  if (!v) {
+    $('isi').innerHTML = `<div class="hasil tidak"><h2>Tidak ditemukan</h2><p>Kode <code>${esc(kode)}</code> tidak cocok dengan formulir cuti akademik
+      atau pengunduran diri yang disetujui program studi. Dokumen dengan kode ini <b>bukan</b> formulir resmi.</p></div>`;
+    return;
+  }
+  const d = v.data || {}, qr = await qrDataUrl(location.href.split('#')[0]), prodi = dj.prodi || '';
+  const isCuti = v.jenis === 'cuti';
+  document.title = (isCuti ? 'Cuti akademik' : 'Pengunduran diri') + ' — Program Studi';
+  // 253: formulir berupa PDF pindaian yang dibubuhi QR; halaman ini hanya mencocokkan isinya (tidak mencetak salinan).
+  if (v.pindai) {
+    const sah = v.status === 'disetujui', ttd = x => x ? `${esc(x.nama || '')} (${esc(waktu(x.waktu))})` : 'belum';
+    const baris = isCuti ? [['Semester cuti', esc(`${d.semester_cuti || ''} ${d.ta_cuti || ''}`)], ['Angkatan', esc(d.angkatan || '')],
+        ['QR dosen wali', ttd(d.stempel_wali)], ['QR Kaprodi', ttd(d.stempel_kaprodi)]]
+      : [['Terhitung', esc(`${d.semester_mulai || ''} ${d.ta_mulai || ''}`)], ['QR Kaprodi (mengetahui)', ttd(d.stempel_kaprodi)]];
+    $('isi').innerHTML = `<div class="hasil${sah ? ' ok' : ''}"><h2>${sah ? (isCuti ? 'Formulir cuti akademik sah' : 'Surat pernyataan pengunduran diri sah')
+        : (isCuti ? 'Formulir cuti akademik sedang diproses' : 'Surat pernyataan pengunduran diri sedang diproses')}</h2>
+      <p>${sah ? (isCuti ? 'Disetujui dosen wali dan Kaprodi' : 'Diketahui Kaprodi') + '; QR pada formulir dibubuhkan secara elektronik.'
+        : 'Persetujuan program studi belum lengkap; QR yang sudah dibubuhkan tercatat di bawah.'}
+      Cocokkan nama, NIM, dan semester dengan formulir yang Anda terima.</p>
+      <table style="margin-top:8px;border-collapse:collapse">${[['Nama', esc(v.nama)], ['NIM', esc(v.nim)], ...baris]
+        .map(([k, x]) => `<tr><td style="padding:1px 10px 1px 0">${esc(k)}</td><td>${x}</td></tr>`).join('')}</table></div>`;
+    // 273: berkas PDF yang diterima dicocokkan dengan sidiknya; versi QR wali sudah digantikan versi QR Kaprodi bila ada.
+    pasangPeriksaBerkas($('isi'), sb, kode, r => (r.ket === 'wali' && d.stempel_kaprodi
+      ? 'Ini versi sebelum QR Kaprodi; versi akhir (dengan QR Kaprodi) ada di program studi.' : ''));
+    return;
+  }
+  $('isi').innerHTML = `<div class="hasil ok"><h2>${isCuti ? 'Formulir cuti akademik sah' : 'Surat pernyataan pengunduran diri sah'}</h2>
+      <p>${isCuti ? `Disetujui dosen wali ${esc(d.sah_wali?.nama || '')} (${esc(waktu(d.sah_wali?.waktu))}) dan Kaprodi ${esc(d.sah_kaprodi?.nama || '')}
+        (${esc(waktu(d.sah_kaprodi?.waktu))}) secara elektronik.` : `Diketahui Kaprodi ${esc(d.sah_kaprodi?.nama || '')} secara elektronik pada ${esc(waktu(d.sah_kaprodi?.waktu))}.`}
+      Cocokkan nama, NIM, dan semester dengan dokumen yang Anda terima.</p></div>
+    <div class="alat"><button type="button" id="cetak">Cetak atau simpan PDF</button>
+      <label class="ket" style="margin-left:10px">Tempel tanda tangan Anda (PNG/JPG):
+        <input type="file" id="ttdBerkas" accept="image/png,image/jpeg"></label>
+      <button type="button" id="ttdHapus" hidden style="background:#fff;color:var(--biru)">Hapus tanda tangan</button>
+      <div class="ket">Gambar tanda tangan hanya ditempel di formulir pada peramban Anda; <b>tidak diunggah atau disimpan</b> di sistem.
+        Formulir yang diserahkan ke Direktorat Akademik tetap ditandatangani di atas materai bersama orang tua/wali.</div></div>
+    <div class="kertas">${isCuti ? cuti(v, prodi, qr) : undur(v, prodi, qr)}</div>`;
+  $('cetak').onclick = () => print();
+  // Tanda tangan mahasiswa: dibaca di peramban (FileReader), tidak dikirim ke server mana pun dan tidak disimpan.
+  $('ttdBerkas').onchange = () => {
+    const f = $('ttdBerkas').files[0];
+    if (!f) return;
+    if (!/^image\/(png|jpeg)$/.test(f.type)) { alert('Pilih gambar PNG atau JPG.'); $('ttdBerkas').value = ''; return; }
+    if (f.size > 2 * 1024 * 1024) { alert('Gambar paling besar 2 MB.'); $('ttdBerkas').value = ''; return; }
+    const r = new FileReader();
+    r.onload = () => {
+      const img = Object.assign(document.createElement('img'), { src: r.result, alt: 'Tanda tangan mahasiswa' });
+      img.style.cssText = 'max-height:80px;max-width:220px;width:auto;height:auto;display:block';
+      $('ttdMhs').replaceChildren(img);
+      $('ttdHapus').hidden = false;
+    };
+    r.readAsDataURL(f);
+  };
+  $('ttdHapus').onclick = () => { $('ttdMhs').replaceChildren(); $('ttdBerkas').value = ''; $('ttdHapus').hidden = true; };
+}
+mulai().catch(e => { $('isi').innerHTML = `<div class="hasil tidak"><h2>Gagal memeriksa</h2><p>${esc(e.message)}</p></div>`; });
+</script>
+</body>
+</html>

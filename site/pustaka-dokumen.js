@@ -7,9 +7,9 @@
    MENGGANTI berkasnya (versi lama ke _arsip Drive), tidak menambah salinan.
    Dipakai data-prodi.html (tab Dokumen dan bukti baris) dan input-butir.html.
    ===================================================================== */
-import { JENIS_DOKUMEN, infoJenis } from './rencana-bukti.js?v=2026-11-25-65047c';
-import { tautanBerkas, temuanPakai } from './tautan-privat.js?v=2026-11-25-65047c';
-import { periksaBerkas, kolomSidik, teksTemuan } from './sidik-berkas.js?v=2026-11-25-65047c';
+import { JENIS_DOKUMEN, infoJenis } from './rencana-bukti.js?v=77125d79';
+import { tautanBerkas, temuanPakai } from './tautan-privat.js?v=33709f7b';
+import { periksaBerkas, kolomSidik, teksTemuan } from './sidik-berkas.js?v=d46cd1c6';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -68,12 +68,27 @@ export function opsiPustaka(dok, saran = []){
 }
 
 // <option> jenis dokumen untuk unggah: saran tab dulu.
-export function opsiJenis(saran = [], pilih){
+// Kelompok pilihan jenis (pemilik 2026-12-01: susunan dirapikan). Urutan = urutan tampil.
+export const KELOMPOK_JENIS = [['sk', 'SK'], ['kebijakan', 'Kebijakan, pedoman, dan peraturan'],
+  ['laporan', 'Laporan dan survei'], ['lain', 'Dokumen lain']];
+export function kelompokJenis(id){
+  const s = String(id || '');
+  if (/^sk(_|$)/.test(s)) return 'sk';
+  if (/^(laporan|survei|monev|rekap|evaluasi|analisis)/.test(s)) return 'laporan';
+  if (/^(statuta|renstra|otk|kode_etik|pedoman|kebijakan|peraturan|manual|standar|tata_cara|panduan|peta_jalan|kurikulum|dokumen_iku)/.test(s)) return 'kebijakan';
+  return 'lain';
+}
+// awalSk: <option> tambahan di awal kelompok SK (mis. "SK untuk dosen" di tab Dokumen).
+export function opsiJenis(saran = [], pilih, awalSk = ''){
   const s = saran.map(id => infoJenis(id));
   const lain = JENIS_DOKUMEN.filter(j => !saran.includes(j.id));
   const opt = j => `<option value="${esc(j.id)}"${j.id === pilih ? ' selected' : ''}>${esc(j.nama)}${j.privat ? ' (privat)' : ''}${j.tunggal ? '' : ' (banyak)'}</option>`;
   return (s.length ? `<optgroup label="Disarankan">${s.map(opt).join('')}</optgroup>` : '') +
-    `<optgroup label="Jenis lain">${lain.map(opt).join('')}</optgroup>`;
+    KELOMPOK_JENIS.map(([k, l]) => {
+      const xs = lain.filter(j => kelompokJenis(j.id) === k);
+      const awal = k === 'sk' ? awalSk : '';
+      return xs.length || awal ? `<optgroup label="${esc(l)}">${awal}${xs.map(opt).join('')}</optgroup>` : '';
+    }).join('');
 }
 
 export const keBase64 = f => new Promise((ok, gagal) => {

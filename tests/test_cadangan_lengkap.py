@@ -19,7 +19,28 @@ SENGAJA_TIDAK = {"ref_kategori_publikasi",
                  "layanan_kunci",
                  # instal-lengkap.sql: log kunjungan halaman per pengguna, dipangkas 180 hari di Supabase;
                  # tidak perlu dipulihkan dan tidak perlu ikut repo cadangan (pemilik 2026-11-20).
-                 "pemakaian_halaman"}
+                 "pemakaian_halaman",
+                 # instal-lengkap.sql: kunci pembuka sementara (hash) untuk pindah pengajuan, dicabut saat tautan
+                 # email diperbarui; tidak perlu dipulihkan (mahasiswa cukup membuka lagi dari tautan emailnya).
+                 "pengajuan_token_lain",
+                 # instal-lengkap.sql: catatan pengingat email yang sudah terkirim (hanya mencegah kirim
+                 # ganda); setelah pemulihan paling banyak satu pengingat terkirim ulang.
+                 "ta_pengingat_terkirim",
+                 # instal-lengkap.sql: sama, untuk ajakan draf/nilai; setelah pemulihan paling banyak dua
+                 # pengingat draf dan satu ajakan nilai terkirim ulang per pengajuan.
+                 "mhs_ajakan_terkirim",
+                 # instal-lengkap.sql: catatan galat JavaScript dari peramban (diagnosis saja, dipangkas 90 hari);
+                 # tidak perlu dipulihkan.
+                 "galat_halaman",
+                 # instal-lengkap.sql: susunan pintasan per pengguna (preferensi tampilan); setelah pemulihan
+                 # pintasan kembali ke bawaan per peran.
+                 "pintasan_saya",
+                 # instal-lengkap.sql: antrean sementara; setelah pemulihan paling banyak beberapa berkas
+                 # lama tetap di Drive prodi dan satu email ringkasan yudisium tidak terkirim.
+                 "berkas_buang_antre", "yudisium_kabar",
+                 # instal-lengkap.sql: antrean email kabar mahasiswa (isi email, dibuang 30 hari); setelah
+                 # pemulihan kabar yang masih antre tidak terkirim, statusnya tetap terlihat di tautan mahasiswa.
+                 "mhs_kabar_antre"}
 
 
 def test_every_created_table_is_backed_up():

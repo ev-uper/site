@@ -92,3 +92,23 @@ test('dosen tanpa nama dengan gelar dan bidang di luar daftar baku (pemilik 2026
   assert.deepEqual(cari('dosen_bidang_tidak_baku'), ['Ani Contoh: "Rekayasa Trasnportasi" — mungkin "Rekayasa Transportasi"']);
   assert.deepEqual(periksaMutu({ dosen }).find(x => x.id === 'dosen_bidang_tidak_baku').temuan, []);   // tanpa daftar baku: tidak dinilai
 });
+
+// Prestasi dan skema "Lainnya" (owner 2026-11-27, from the public annual report).
+test('prestasi: tanpa mahasiswa, tingkat meragukan, tanpa bulan; karya skema Lainnya', () => {
+  const h = periksaMutu({
+    karya: [{ id: 'p1', kategori: 'pkm', judul: 'SMART-WASTE', tahun: 2026, status: 'terverifikasi', skema_kode: 'lainnya' },
+      { id: 'p2', kategori: 'penelitian', judul: 'Banjir', tahun: 2026, status: 'terverifikasi', skema_kode: 'uperesearch' }],
+    skema: [{ kode: 'lainnya', nama: 'Lainnya — sebutkan di keterangan' }, { kode: 'uperesearch', nama: 'UPERESEARCH' }],
+    prestasi: [
+      { nama_kegiatan: 'Kejurcab 3 Taekwondo', penyelenggara: 'Pengurus Cabang Taekwondo', tingkat: 'nasional', tahun: 2026, bulan: 3, nim: '1' },
+      { nama_kegiatan: 'Civil National Expo', penyelenggara: 'Universitas Tarumanegara', tingkat: 'nasional', tahun: 2026, bulan: 5, nama_mahasiswa: 'A' },
+      { nama_kegiatan: 'Lomba Beton', tingkat: 'nasional', tahun: 2025 },
+      { nama_kegiatan: 'Lomba Kota', penyelenggara: 'Pemkot', tingkat: 'wilayah_lokal', tahun: 2025, bulan: 1, nim: '2' }],
+  }, KINI);
+  const t = id => h.find(x => x.id === id).temuan.map(x => x.teks);
+  assert.deepEqual(t('prestasi_tanpa_mahasiswa'), ['2025 · Lomba Beton']);
+  assert.deepEqual(t('prestasi_tingkat'), ['2026/03 · Kejurcab 3 Taekwondo — Pengurus Cabang Taekwondo (tercatat nasional)']);
+  assert.deepEqual(t('prestasi_tanpa_bulan'), ['2025 · Lomba Beton']);
+  assert.equal(t('karya_skema_lainnya').length, 1);
+  assert.match(t('karya_skema_lainnya')[0], /SMART-WASTE/);
+});

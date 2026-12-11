@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   /* Pemakaian ruang kerja (instal-lengkap.sql, pemilik 2026-11-20) */
   *{box-sizing:border-box}
@@ -39,6 +39,21 @@
   .angka-st.aktif{border-color:var(--ink);box-shadow:inset 0 -3px 0 var(--merah)}
   @media(max-width:700px){.wrap{padding-left:16px;padding-right:16px}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="waktu-layanan.js?v=f9874b1c">
+<link rel="modulepreload" href="pemakaian.js?v=476b66e1">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -47,7 +62,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -65,8 +81,9 @@ addEventListener('error', function (e) {
 // Pemakaian ruang kerja (instal-lengkap.sql, pemilik 2026-11-20): rekap tanpa data per orang; halaman menu yang
 // tidak pernah dibuka tampil paling atas sebagai calon dibuang. Logika: pemakaian.js.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang, MODUL } from './menu.js?v=2026-11-25-65047c';
-import { gabungPemakaian, STATUS_PAKAI } from './pemakaian.js?v=2026-11-25-65047c';
+import { gerbang, MODUL } from './menu.js?v=58d7d84a';
+import { episodeTerbuka, targetUntuk, TARGET_BAWAAN } from './waktu-layanan.js?v=f9874b1c';
+import { gabungPemakaian, STATUS_PAKAI, keterlibatanDosen } from './pemakaian.js?v=476b66e1';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sb = createClient(window.SB_URL, window.SB_KEY);
@@ -74,6 +91,60 @@ const tgl = s => String(s || '').split('-').reverse().join('/');
 const LABEL_JABATAN = { kaprodi: 'Kaprodi', dekan: 'Dekan', gkm: 'GKM', koordinator_ta: 'Koord. TA', koordinator_kp: 'Koord. KP',
   kepala_lab: 'Kepala lab', pembina_kemahasiswaan: 'Pembina kemahasiswaan' };
 let HARI = 60, REKAP = null, GALAT = '', F = '';
+let LIBAT = null, LIBAT_GALAT = '', SEMKINI = null;   // 236: keterlibatan dosen
+
+// Semester berjalan (WIB): Ganjil September-Februari, Genap Maret-Agustus; ts = tahun akhir tahun akademik (perwalian, 186).
+function semesterKini(){
+  const d = new Date(Date.now() + 7 * 3600e3), y = d.getUTCFullYear(), m = d.getUTCMonth() + 1;
+  return m >= 9 ? { ta: `${y}/${y + 1}`, sm: 'Ganjil', ts: y + 1 } : m <= 2 ? { ta: `${y - 1}/${y}`, sm: 'Ganjil', ts: y } : { ta: `${y - 1}/${y}`, sm: 'Genap', ts: y };
+}
+// Keterlibatan dosen (236, pemilik 2026-12-01; butir 4 dan 56): aktivitas, konfirmasi jadwal berhalangan, perwalian, dan pengajuan yang
+// menunggu dosen itu. Hanya admin atau Kaprodi aktif (pemakaian_dosen); selain itu kartu tidak tampil.
+async function muatLibat(){
+  SEMKINI = semesterKini();
+  const { data: akt, error } = await sb.rpc('pemakaian_dosen');
+  if (error) { LIBAT = null; LIBAT_GALAT = /pemakaian_dosen|schema cache/.test(error.message) ? 'Jalankan supabase/instal-lengkap.sql.' : error.message; return; }
+  if (!akt?.length) { LIBAT = null; LIBAT_GALAT = ''; return; }
+  const ids = akt.map(a => a.dosen_id);
+  const [dq, kq, wq, pq, lb, tg] = await Promise.all([
+    sb.from('dosen').select('id,nama').in('id', ids),
+    sb.from('berhalangan_konfirmasi').select('dosen_id').eq('tahun_akademik', SEMKINI.ta).eq('semester', SEMKINI.sm),
+    sb.rpc('perwalian_daftar', { p_ts: SEMKINI.ts, p_sm: SEMKINI.sm }),
+    sb.from('pengajuan_mahasiswa').select('id,jenis,pembimbing_id').eq('status', 'pembimbing').not('pembimbing_id', 'is', null),
+    sb.from('hari_libur').select('tanggal').then(r => r.data || [], () => []),
+    sb.from('pengaturan').select('nilai').eq('kunci', 'layanan_target_hari').maybeSingle().then(r => r.data?.nilai ?? null, () => null)]);
+  let menunggu = [];
+  const pj = pq.error ? [] : pq.data || [];
+  if (pj.length) {
+    const rw = await sb.from('pengajuan_riwayat').select('pengajuan_id,status,tahap,waktu').in('pengajuan_id', pj.map(p => p.id));
+    let target = tg; try { if (typeof tg === 'string' && tg.trim().startsWith('{')) target = JSON.parse(tg); } catch { target = null; }
+    const libur = new Set(lb.map(x => String(x.tanggal).slice(0, 10))), pb = new Map(pj.map(p => [p.id, p.pembimbing_id]));
+    menunggu = episodeTerbuka(pj, rw.data || [], libur).map(e => ({ dosen_id: pb.get(e.pengajuan_id), lewat: e.hari > targetUntuk(target ?? TARGET_BAWAAN, e.jenis) }));
+  }
+  LIBAT = keterlibatanDosen({ aktivitas: akt, dosen: dq.data || [], konfirmasi: kq.error ? null : new Set((kq.data || []).map(x => x.dosen_id)),
+    wali: wq.error ? [] : wq.data || [], menunggu });
+  LIBAT_GALAT = '';
+}
+function htmlLibat(){
+  if (!LIBAT && !LIBAT_GALAT) return '';
+  if (!LIBAT) return `<div class="kartu"><h2>Keterlibatan dosen</h2><p class="kosong">${esc(LIBAT_GALAT)}</p></div>`;
+  const n = LIBAT.length, pernah = LIBAT.filter(x => x.pernah).length, aktif = LIBAT.filter(x => x.hari30 > 0).length, perlu = LIBAT.filter(x => x.perhatian.length).length;
+  const ya = b => b === null ? '<span class="ket">—</span>' : b ? 'sudah' : '<b>belum</b>';
+  return `<div class="kartu" id="keterlibatan"><h2>Keterlibatan dosen semester ini (${esc(SEMKINI.sm)} ${esc(SEMKINI.ta)})</h2>
+    <p class="ket">Dosen aktif (peran dosen dan admin). Bukti butir 4 (tugas dijalankan efektif) dan 56 (indikator diukur dan ditindaklanjuti)
+      LAM Teknik. RPS dan jurnal per kelas: <a href="pantauan-semester.html">Pantauan semester</a> (saring per dosen). Kirim undangan atau
+      pengingat: <a href="pengingat.html">Pengingat</a>.</p>
+    <div class="kemajuan"><div class="angka-st"><b>${n}</b><span>dosen aktif</span></div><div class="angka-st"><b>${pernah}</b><span>pernah masuk</span></div>
+      <div class="angka-st"><b>${aktif}</b><span>aktif 30 hari terakhir</span></div><div class="angka-st"><b>${perlu}</b><span>perlu perhatian</span></div></div>
+    <div class="gulir"><table class="ds"><thead><tr><th>Dosen</th><th>Terakhir aktif</th><th>Hari aktif (30 hari)</th><th>Jadwal berhalangan</th>
+      <th>Perwalian</th><th>Pengajuan menunggu</th><th>Perlu perhatian</th></tr></thead><tbody>
+      ${LIBAT.map(x => `<tr><td>${esc(x.nama)}</td><td>${x.terakhir ? tgl(x.terakhir) : x.pernah ? '<span class="ket">sebelum pencatatan</span>' : '<b>belum pernah</b>'}</td>
+        <td class="n">${x.hari30}</td><td>${ya(x.konfirmasi)}</td>
+        <td>${x.wali ? `${x.wali - x.waliBelum} dari ${x.wali} cukup` : '<span class="ket">—</span>'}</td>
+        <td>${x.menunggu ? `${x.menunggu}${x.lewat ? ` (<b>${x.lewat} lewat target</b>)` : ''}` : '<span class="ket">—</span>'}</td>
+        <td>${x.perhatian.length ? x.perhatian.map(esc).join('; ') : '<span class="ket">—</span>'}</td></tr>`).join('')}
+    </tbody></table></div></div>`;
+}
 
 async function muat(){
   const { data, error } = await sb.rpc('pemakaian_rekap', { p_hari: HARI });
@@ -85,7 +156,7 @@ const daftar = o => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([k,
 function gambar(){
   const g = gabungPemakaian(MODUL, REKAP), nama = Object.fromEntries(STATUS_PAKAI);
   const xs = g.menu.filter(b => !F || b.status === F);
-  $('isi').innerHTML = `<div class="kartu"><h2>Halaman di menu ruang kerja</h2>
+  $('isi').innerHTML = htmlLibat() + `<div class="kartu"><h2>Halaman di menu ruang kerja</h2>
     <p class="ket">Dicatat sejak ${REKAP?.mulai_catat ? tgl(REKAP.mulai_catat) : '(belum ada catatan)'}: satu baris per hari, per halaman, per pengguna yang masuk.
       Hanya rekap yang tampil; isi halaman dan tindakan pengguna tidak dicatat. Catatan lebih tua dari 180 hari dihapus otomatis.
       Kesimpulan baru bermakna setelah 1–2 bulan pencatatan; halaman musiman (mis. tracer, AMI, akreditasi) bisa jarang dibuka tetapi tetap perlu.</p>
@@ -113,7 +184,7 @@ async function mulai(){
   const saya = await gerbang(sb);
   if (!saya) return;
   $('hSub').textContent = `Masuk sebagai ${saya.nama}`;
-  await muat();
+  await Promise.all([muat(), muatLibat().catch(e => { LIBAT = null; LIBAT_GALAT = e.message || String(e); })]);
   gambar();
 }
 mulai().catch(e => { $('isi').innerHTML = `<p class="kosong">Gagal memuat: ${esc(e.message)}</p>`; });

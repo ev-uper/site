@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Verifikasi form yudisium — Program Studi</title>
+<meta name="description" content="Periksa keaslian form penghapusan mata kuliah dan form pengumpulan draft publikasi yudisium dari kode QR di dokumen.">
+<meta name="robots" content="noindex, follow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:780px;margin:0 auto;padding:0 20px 90px}
+  a{color:var(--biru-2)}
+  .hero{background:var(--biru);color:#fff;border-bottom:4px solid var(--merah)}
+  .hero-in{max-width:780px;margin:0 auto;padding:30px 20px 28px}
+  .balik{display:inline-flex;gap:7px;align-items:center;text-decoration:none;font-family:var(--mono);font-size:11px;
+         letter-spacing:.1em;text-transform:uppercase;color:var(--biru-m2);margin-bottom:20px}
+  h1{font-family:var(--serif);font-size:clamp(24px,4.2vw,34px);font-weight:600;letter-spacing:-.018em;margin:0;line-height:1.14}
+  .prodi{color:var(--biru-m4);font-size:14.5px;margin-top:7px}
+  .hasil{background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--line);padding:16px 20px;margin:26px 0 10px}
+  .hasil.ok{border-left-color:var(--hijau)} .hasil.tidak{border-left-color:var(--merah)}
+  .hasil h2{font-family:var(--serif);font-size:20px;margin:0 0 6px;color:var(--biru)}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+  th{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);text-align:left;font-weight:400;
+     padding:8px 10px 6px 0;border-bottom:1px solid var(--line);width:34%;vertical-align:top}
+  td{padding:8px 10px 8px 0;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  .ket{color:var(--muted);font-size:13px}
+  code{font-family:var(--mono);font-size:12.5px;word-break:break-all}
+</style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="sidik-pdf.js?v=18055785">
+<!-- /muat-awal -->
+</head>
+<body>
+<div class="hero" role="region" aria-label="Pembuka halaman">
+  <div class="hero-in">
+    <a class="balik" href="index.html">&larr; Beranda</a>
+    <h1>Verifikasi form yudisium</h1>
+    <div class="prodi" id="hProdi">Form penghapusan mata kuliah dan form pengumpulan draft publikasi bertanda tangan QR</div>
+  </div>
+</div>
+<main class="wrap" id="isi"><p class="ket">Memeriksa…</p></main>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
+<script>
+// Galat saat memuat skrip (mis. modul lama dari cache bercampur dengan
+// halaman baru) ditampilkan sebagai pesan, bukan halaman kosong.
+addEventListener('error', function (e) {
+  if (document.getElementById('galat-muat')) return;
+  var d = document.createElement('div');
+  d.id = 'galat-muat';
+  d.style.cssText = 'margin:16px;padding:12px 14px;border:1px solid var(--merah);' +
+    'background:var(--merah-m3);color:var(--ink);font:14px/1.5 system-ui,sans-serif';
+  d.textContent = 'Halaman gagal dimuat: ' + (e.message || 'galat skrip') +
+    '. Tekan Ctrl+Shift+R untuk memuat ulang tanpa cache; bila tetap muncul, kirim pesan ini ke admin.';
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
+<script type="module">
+// Verifikasi form yudisium (instal-lengkap.sql, pemilik 2026-12-04): kode QR di PDF form penghapusan MK / draft
+// publikasi membuka halaman ini (?k=<kode>). Data dari yudisium_form_verifikasi (fungsi publik, hanya form yang sudah disetujui
+// lengkap): nama, NIM, penyetuju dan waktunya, serta MK yang dihapus atau judul publikasi untuk dicocokkan. IPK tidak ditampilkan.
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
+import { pasangPeriksaBerkas } from './sidik-pdf.js?v=18055785';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const waktu = w => (w ? new Date(w).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }) + ' WIB' : '');
+const $ = id => document.getElementById(id);
+const JUDUL = { hapus_mk: 'Form Penghapusan Mata Kuliah pada Transkrip Nilai', fpi: 'Form Pengumpulan Draft Publikasi' };
+const PERAN = { hapus_mk: [['sah_wali', 'Dosen Wali'], ['sah_kaprodi', 'Ketua Program Studi']],
+  fpi: [['sah_pb1', 'Dosen Pembimbing I'], ['sah_pb2', 'Dosen Pembimbing II']] };
+
+async function mulai(){
+  const kode = new URLSearchParams(location.search).get('k') || '';
+  if (!/^[0-9a-f-]{36}$/i.test(kode)) {
+    $('isi').innerHTML = '<div class="hasil tidak"><h2>Kode tidak dikenali</h2><p>Pindai kode QR di bagian tanda tangan form, atau buka alamat lengkap yang tertulis di bawahnya.</p></div>';
+    return;
+  }
+  const sb = createClient(window.SB_URL, window.SB_KEY);
+  const { data: v, error } = await sb.rpc('yudisium_form_verifikasi', { p_kode: kode.toLowerCase() });
+  if (error) { $('isi').innerHTML = `<div class="hasil tidak"><h2>Gagal memeriksa</h2><p>${esc(error.message)}</p></div>`; return; }
+  if (!v?.form) {
+    $('isi').innerHTML = `<div class="hasil tidak"><h2>Tidak ditemukan</h2><p>Kode <code>${esc(kode)}</code> tidak cocok dengan form yudisium
+      mana pun yang disetujui lengkap. Dokumen dengan kode ini <b>bukan</b> form resmi program studi.</p></div>`;
+    return;
+  }
+  const h = v.isi || {};
+  const penyetuju = PERAN[v.form].filter(([k]) => h[k]).map(([k, l]) => `<tr><th>${esc(l)}</th><td>${esc(h[k].nama || '')}
+      ${h[k].nip ? `<div class="ket">NIP. ${esc(h[k].nip)}</div>` : ''}<div class="ket">Disetujui: ${esc(waktu(h[k].waktu))}</div></td></tr>`).join('');
+  const rinci = v.form === 'hapus_mk'
+    ? `<tr><th>Mata kuliah dihapus</th><td>${(h.mk || []).map(m => `${esc(m.kode)} ${esc(m.nama)} (${esc(m.sks)} sks)`).join('<br>') || '-'}</td></tr>`
+    : `<tr><th>Judul publikasi</th><td>${esc(h.judul_publikasi || '')}</td></tr>`;
+  $('isi').innerHTML = `<div class="hasil ok"><h2>${esc(JUDUL[v.form])} sah</h2>
+    <p>Form dengan kode ini disetujui lengkap melalui sistem program studi. Cocokkan nama, NIM, dan isinya dengan dokumen yang Anda terima.</p>
+    <table>
+      <tr><th>Nama</th><td><b>${esc(v.nama)}</b></td></tr>
+      <tr><th>NIM</th><td>${esc(v.nim)}</td></tr>
+      ${rinci}
+      ${penyetuju}
+    </table>
+    <p class="ket">Kode: <code>${esc(kode)}</code></p></div>`;
+  pasangPeriksaBerkas($('isi'), sb, kode);   // 273
+}
+mulai().catch(e => { $('isi').innerHTML = `<div class="hasil tidak"><h2>Gagal memeriksa</h2><p>${esc(e.message)}</p></div>`; });
+</script>
+</body>
+</html>

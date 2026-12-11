@@ -19,7 +19,25 @@ export const JENIS = {
   // Kabar kegiatan dari mahasiswa (instal-lengkap.sql, pemilik 2026-11-21): dosen pendamping opsional; satu
   // persetujuan (pendamping, pembina kemahasiswaan, atau admin) lalu terbit di kabar.html dan beranda. Foto maks. 6 tampil.
   kabar: { label: 'Kabar kegiatan', singkat: 'Kabar', wajib: 'foto', pembimbingOpsional: true, berkas: ['foto', 'lainnya'] },
+  // Cuti akademik dan pengunduran diri (231, pemilik 2026-12-01): dicatat lewat situs; dosen wali ditentukan sistem saat dikirim
+  // (data perwalian). Cuti: dosen wali lalu Kaprodi menyetujui; undur diri: Kaprodi mengetahui. Formulir cetak ber-QR.
+  // 253: formulir dicetak dari situs, ditandatangani basah + materai, diunggah sebagai PDF (formulir_ttd, wajib); dosen wali
+  // dan Kaprodi membubuhkan QR pada PDF itu (stempel-pdf.js).
+  cuti: { label: 'Cuti akademik', singkat: 'Cuti', wajib: 'dokumen_pendukung', tanpaPembimbing: true, berkas: ['formulir_ttd', 'dokumen_pendukung', 'lainnya'] },
+  undur_diri: { label: 'Pengunduran diri', singkat: 'Undur diri', wajib: null, tanpaPembimbing: true, berkas: ['formulir_ttd', 'lainnya'] },
 };
+export const LAYANAN_AKADEMIK = ['cuti', 'undur_diri'];
+/** 253: berkas formulir bertanda tangan (PDF pindaian) sebuah pengajuan cuti/undur diri, atau null. */
+export const formulirTtd = p => (p?.berkas || p?.pengajuan_berkas || []).find(b => b.jenis === 'formulir_ttd') || null;
+export const SEMESTER_GG = [['Ganjil', 'Ganjil'], ['Genap', 'Genap']];
+/** Pilihan tahun akademik 'YYYY/YYYY' (sama dengan pola mhs_rapikan 231): tahun lalu, kini, dan dua berikutnya. */
+export function opsiTahunAkademik(kini = new Date()){
+  const y = kini.getUTCFullYear(), m = kini.getUTCMonth() + 1, a = m >= 8 ? y : y - 1;   // TA baru mulai Agustus
+  return [a - 1, a, a + 1, a + 2].map(t => [`${t}/${t + 1}`, `${t}/${t + 1}`]);
+}
+// 253: formulir bertanda tangan diunggah sebelum dikirim; QR dibubuhkan prodi pada PDF itu.
+export const NAMA_TAHAP_CUTI = ['Isi permohonan, unggah formulir bertanda tangan dan dokumen pendukung', 'Disetujui dosen wali', 'Disetujui Kaprodi', 'Disetujui; formulir ber-QR siap'];
+export const NAMA_TAHAP_UNDUR = ['Isi pernyataan dan unggah surat bertanda tangan', 'Dikirim ke prodi', 'Diketahui Kaprodi', 'Diketahui; surat ber-QR siap'];
 
 // Jenis kegiatan kabar = kabar_kegiatan_jenis_check (patch 81), tanpa 'penelitian' (khusus kabar dosen, patch 92).
 export const JENIS_KEGIATAN = [['kuliah_tamu', 'Kuliah tamu'], ['kunjungan_lapangan', 'Kunjungan lapangan'], ['seminar', 'Seminar'],
@@ -29,21 +47,48 @@ export const NAMA_TAHAP_KABAR = ['Isi kabar dan unggah foto', 'Diperiksa dosen p
                                  'Disahkan (satu persetujuan)', 'Terbit di situs prodi'];
 
 // Daftar bawaan = isi awal tabel yudisium_berkas (patch 122); dipakai bila RPC belum ada (situs coba, contoh).
+// 258 (pemilik 2026-12-04): label dan urutan menurut daftar format nama berkas prodi; 3a Form Penghapusan MK opsional.
 export const BERKAS_YUDISIUM_BAWAAN = [
-  ['yud_form_pendaftaran', 'Form pendaftaran yudisium'], ['yud_laporan_ta', 'Laporan Tugas Akhir'], ['yud_transkrip', 'Transkrip'],
-  ['yud_pem', 'PEM'], ['yud_toefl', 'TOEFL'], ['yud_bebas_pustaka', 'SKET bebas pustaka'], ['yud_repository', 'SKET repository'],
-  ['yud_bebas_alat_lab', 'Bebas pinjam alat laboratorium'], ['yud_foto_warna', 'Foto warna'], ['yud_foto_bw', 'Foto BW'],
-  ['yud_bebas_fasilitas', 'Bebas pinjam fasilitas universitas'], ['yud_bebas_plagiasi', 'Bebas plagiasi'],
-  ['yud_form_fpi', 'Form FPI pengumpulan draft publikasi'], ['yud_artikel', 'Artikel ilmiah'],
-].map(([kode, label]) => ({ kode, label, keterangan: '', wajib: true })).concat([{ kode: 'yud_bukti_tambahan', label: 'Bukti tambahan', keterangan: '', wajib: false }]);
-export const NAMA_TAHAP_YUDISIUM = ['Unggah berkas yudisium', 'Dikirim ke admin prodi', 'Diperiksa admin prodi', 'Berkas lengkap (disahkan)'];
+  ['yud_form_pendaftaran', 'Form Pendaftaran Yudisium'], ['yud_laporan_ta', 'Laporan TA'], ['yud_transkrip', 'Transkrip Nilai'],
+  ['yud_hapus_mk', 'Form Penghapusan Mata Kuliah', false, 'Jika ada mata kuliah pilihan yang dihapus dari transkrip.'],
+  ['yud_pem', 'PEM'], ['yud_toefl', 'TOEFL'], ['yud_bebas_pustaka', 'SKET BEBAS PUSTAKA'], ['yud_repository', 'SKET REPOSITORY'],
+  ['yud_bebas_alat_lab', 'Bebas Pinjam Alat Laboratorium'], ['yud_foto_warna', 'Foto Warna'], ['yud_foto_bw', 'Foto BW'],
+  ['yud_bebas_fasilitas', 'Bebas Pinjam Fasilitas Universitas'], ['yud_bebas_plagiasi', 'Bebas Plagiasi'],
+  ['yud_form_fpi', 'Form Pengumpulan Draft Publikasi'], ['yud_artikel', 'Artikel Ilmiah'],
+  ['yud_spp', 'Bukti Lunas SPP'],   // 260
+].map(([kode, label, wajib = true, keterangan = ''], i) => ({ kode, label, keterangan, wajib, urut: i + 1, info_url: null, templat_url: null }))
+  .concat([{ kode: 'yud_bukti_tambahan', label: 'Bukti tambahan', keterangan: '', wajib: false, urut: 99, info_url: null, templat_url: null }]);
 
-/** Kelengkapan berkas yudisium: tiap butir daftar dengan berkasnya; kurang = label butir wajib yang belum ada. */
+/** Nama berkas yudisium (258, pemilik 2026-12-04): <Label>_<Nama Lengkap>_<NIM>.<ext>; Bukti tambahan ke-n: "Bukti tambahan n".
+ *  Sama dengan Apps Script namaBerkasYud_ (saat diunggah dan saat disalin ke folder fakultas). */
+export function namaBerkasYudisium(label, nama, nim, ext = '', nomor = 0){
+  const aman = s => String(s ?? '').replace(/[\\/:*?"<>|\r\n\t]+/g, '_').replace(/\s+/g, ' ').trim();
+  const dasar = `${aman(label || 'Berkas')}${nomor ? ' ' + nomor : ''}_${aman(nama)}_${aman(nim)}`;
+  return dasar.slice(0, 180) + (ext ? '.' + String(ext).toLowerCase() : '');
+}
+// 257: tanpa tombol Kirim; berkas pertama masuk antrean admin, tiap berkas diperiksa, lengkap otomatis.
+export const NAMA_TAHAP_YUDISIUM = ['Unggah berkas yudisium', 'Berkas masuk antrean admin prodi', 'Diperiksa admin prodi per berkas',
+  'Semua berkas wajib benar (lengkap)'];
+
+/** Status periksa satu butir (257): benar bila ada berkas benar; menunggu bila ada berkas belum diperiksa; ditolak bila
+ *  semua berkasnya ditolak; belum bila kosong. */
+export function statusButirYudisium(berkas = []){
+  if (berkas.some(f => f.periksa === 'benar')) return 'benar';
+  if (berkas.some(f => !f.periksa)) return 'menunggu';
+  return berkas.length ? 'ditolak' : 'belum';
+}
+
+/** Kelengkapan berkas yudisium: tiap butir daftar dengan berkasnya; kurang = label butir wajib yang belum ada.
+ *  257: status tiap butir (statusButirYudisium), benar = butir wajib yang sudah benar, menunggu = berkas belum diperiksa,
+ *  ditolak = label butir yang berkasnya ditolak semua. */
 export function kelengkapanYudisium(daftar = BERKAS_YUDISIUM_BAWAAN, berkas = []){
-  const butir = daftar.map(d => ({ ...d, berkas: berkas.filter(b => b.jenis === d.kode) }));
+  const butir = daftar.map(d => { const bs = berkas.filter(b => b.jenis === d.kode); return { ...d, berkas: bs, status: statusButirYudisium(bs) }; });
   const wajib = butir.filter(b => b.wajib);
   return { butir, wajib: wajib.length, ada: wajib.filter(b => b.berkas.length).length,
-           kurang: wajib.filter(b => !b.berkas.length).map(b => b.label) };
+           kurang: wajib.filter(b => !b.berkas.length).map(b => b.label),
+           benar: wajib.filter(b => b.status === 'benar').length,
+           menunggu: berkas.filter(f => !f.periksa && daftar.some(d => d.kode === f.jenis)).length,
+           ditolak: butir.filter(b => b.status === 'ditolak').map(b => b.label) };
 }
 /** Label jenis berkas; kode yud_ dan ta_ dari daftar yudisium atau berkas TA. */
 export const labelBerkas = (kode, daftar = BERKAS_YUDISIUM_BAWAAN) => LABEL_BERKAS[kode] || daftar.find(d => d.kode === kode)?.label || kode;
@@ -58,6 +103,7 @@ export const BERKAS_TA_BAWAAN = [
   ['sidang_akhir', 'naskah_ta', 'Laporan akhir TA', 'PDF laporan akhir yang akan disidangkan.'],
   ['sidang_akhir', 'ta_transkrip', 'Transkrip atau KHS', 'Transkrip atau KHS terakhir dari SIUP.'],
   ['sidang_akhir', 'ta_artikel', 'Draf artikel atau bukti publikasi', 'Draf artikel ilmiah dari TA, atau LoA/bukti terbit bila sudah dipublikasikan.'],
+  ['sidang_akhir', 'ta_kemiripan', 'Laporan cek kemiripan', 'Laporan hasil cek kemiripan (mis. Turnitin) atas laporan akhir yang akan disidangkan.'],   // 185
 ].map(([tahap, kode, label, keterangan]) => ({ tahap, kode, label, keterangan, wajib: true }));
 /** Daftar berkas satu tahap TA (urut daftar) + 'Lainnya' opsional; bentuknya sama dengan daftar yudisium (kelengkapanYudisium). */
 export const berkasTahapTA = (daftar = BERKAS_TA_BAWAAN, tahap) => daftar.filter(d => d.tahap === tahap)
@@ -74,7 +120,19 @@ export const JENIS_LUARAN = [['paten', 'Paten'], ['paten_sederhana', 'Paten sede
   ['buku_isbn', 'Buku ber-ISBN'], ['book_chapter', 'Book chapter']];
 
 export const TAHAP_TA = [['seminar_proposal', 'Seminar proposal'], ['seminar_kemajuan', 'Seminar kemajuan'], ['sidang_akhir', 'Sidang akhir']];
-export const NAMA_TAHAP_TA = ['Isi dan unggah naskah', 'Diperiksa pembimbing 1', 'Dijadwalkan admin prodi', 'Terjadwal'];
+// 249 (pemilik 2026-12-03): pembimbing menyatakan layak maju; Koordinator TA menetapkan penguji, admin prodi mengisi jadwal dan ruang.
+export const NAMA_TAHAP_TA = ['Isi dan unggah naskah', 'Diperiksa pembimbing 1 (layak maju)', 'Penguji (Koordinator TA) dan jadwal (admin prodi)', 'Terjadwal'];
+// Penguji seminar/sidang (249): ta_penguji = NIDN berurutan, ta_penguji_luar = penguji 2 dari luar prodi. Dua penguji wajib.
+// Penguji 1 = ketua sidang, hanya pada sidang akhir (pemilik 2026-12-03). p.penguji_siap: dari mhs_lihat (halaman mahasiswa).
+export const pengujiLengkap = p => p?.penguji_siap === true || (p?.ta_penguji || []).length >= 2
+  || ((p?.ta_penguji || []).length === 1 && !!String(p?.ta_penguji_luar || '').trim());
+export const labelPenguji = (tahap, i) => i === 0 ? (tahap === 'sidang_akhir' ? 'Penguji 1 (ketua sidang)' : 'Penguji 1') : `Penguji ${i + 1}`;
+/** [{label, nama}] berurutan: NIDN (nama lewat `nama`) lalu nama luar prodi. */
+export function daftarPenguji(tahap, penguji = [], luar = null, nama = x => x){
+  const xs = [...(penguji || []).map(nama), ...(String(luar || '').trim() ? [String(luar).trim()] : [])].filter(Boolean);
+  return xs.map((n, i) => ({ label: labelPenguji(tahap, i), nama: n }));
+}
+export const teksPenguji = (tahap, penguji, luar, nama) => daftarPenguji(tahap, penguji, luar, nama).map(x => `${x.label}: ${x.nama}`).join('; ');
 // Pengajuan pembimbing TA (110, pemilik 2026-11-18): sekali di awal; koordinator TA menetapkan pembimbing menurut
 // kelompok keahlian (KK) dan kuota. Pembimbing 1 harus KK sama atau berdekatan; seminar/sidang memakai penetapan ini.
 export const TAHAP_PEMBIMBING_TA = 'penetapan_pembimbing';
@@ -82,8 +140,27 @@ export const TAHAP_TA_AJU = [[TAHAP_PEMBIMBING_TA, 'Pengajuan pembimbing TA'], .
 export const NAMA_TAHAP_PEMBIMBING_TA = ['Isi KK, judul awal, dan usulan pembimbing', 'Dikirim ke koordinator TA',
                                          'Diperiksa koordinator TA; pembimbing ditetapkan', 'Pembimbing TA ditetapkan'];
 export const penetapanTA = p => p?.jenis === 'ta' && p?.data?.tahap_ta === TAHAP_PEMBIMBING_TA;
+// Syarat TA K26 (196-197, pemilik 2026-11-27): 2 MK pilihan sesuai KK topik TA (peminatan MK = kode KK) yang telah, sedang,
+// atau akan diambil; koordinator TA memeriksa transkrip/KRS/rencana studi. K21 belum.
+/** MK pilihan K26 dari data.json: [{kode, nama, sks, peminatan}]. */
+export const mkPilihanK26 = D => ((D?.kurikulum || []).find(k => k.kode === 'K26')?.mk || [])
+  .filter(m => m.sifat === 'pilihan').map(m => ({ kode: m.kode, nama: m.nama, sks: m.sks, peminatan: m.peminatan }));
+/** MK pilihan untuk satu KK, urut nama. */
+export const mkPilihanBidang = (xs, kk) => (xs || []).filter(m => !!kk && m.peminatan === kk)
+  .sort((a, b) => String(a.nama).localeCompare(String(b.nama), 'id'));
+/** Teks status verifikasi transkrip (data.mk_pilihan_cek). */
+export const teksCekMK = c => !c ? 'belum diverifikasi koordinator TA'
+  : c.sesuai ? `sesuai (${c.oleh || 'koordinator TA'})` : `TIDAK sesuai${c.catatan ? ': ' + c.catatan : ''}`;
 // Dosen yang boleh jadi pembimbing 1 untuk KK topik TA (pembimbing_pilihan_ta(): kk_cocok = KK sendiri + berdekatan).
 export const pembimbingCocok = (dosen, kk) => (dosen || []).filter(d => !!kk && (d.kk_cocok || []).includes(kk));
+// 224 (pemilik 2026-12-01): pembimbing 1 boleh lintas KK. Semua dosen tampil: KK sama dulu, lalu berdekatan, lalu KK lain
+// (abjad di tiap kelompok); ket = '' | 'berdekatan' | 'KK lain'.
+export function pembimbingUrutKK(dosen, kk){
+  const ket = d => !kk || d.kk === kk ? '' : (d.kk_cocok || []).includes(kk) ? 'berdekatan' : 'KK lain';
+  const urut = { '': 0, berdekatan: 1, 'KK lain': 2 };
+  return (dosen || []).map(d => ({ ...d, ket: ket(d) }))
+    .sort((a, b) => (urut[a.ket] - urut[b.ket]) || String(a.nama).localeCompare(String(b.nama), 'id'));
+}
 // Sama dengan public.ta_kk_cocok (110): KK sama, atau pasangan ta_kk_dekat {kk_a, kk_b} (dua arah).
 export const kkCocok = (kkTa, kkDosen, dekat = []) => !!kkTa && !!kkDosen && (kkTa === kkDosen
   || dekat.some(k => (k.kk_a === kkTa && k.kk_b === kkDosen) || (k.kk_b === kkTa && k.kk_a === kkDosen)));
@@ -114,7 +191,9 @@ export function pilihanPembimbingTA(rows = [], kkTa = '', dekat = []){
   }).sort((a, b) => (b.cocok - a.cocok) || String(a.nama).localeCompare(String(b.nama), 'id'));
 }
 
-export const JENIS_SURAT = [['aktif_kuliah', 'Surat keterangan aktif kuliah'], ['izin_penelitian', 'Surat izin penelitian/survei'],
+// Pemilik 2026-12-01: surat keterangan aktif kuliah TIDAK diterbitkan prodi -> bukan pilihan lagi; labelnya tetap untuk data lama.
+export const JENIS_SURAT_LAMA = [['aktif_kuliah', 'Surat keterangan aktif kuliah']];
+export const JENIS_SURAT = [['izin_penelitian', 'Surat izin penelitian/survei'],
                             ['rekomendasi', 'Surat rekomendasi']];
 export const NAMA_TAHAP_SURAT = ['Isi permohonan', 'Dikirim ke prodi', 'Diproses admin prodi', 'Surat terbit'];
 
@@ -125,7 +204,10 @@ export const LABEL_BERKAS = {
   lainnya: 'Lainnya', surat_pengantar: 'Surat pengantar dari prodi', surat_jadi: 'Surat dari prodi (bertanda tangan)',
   naskah_ta: 'Naskah TA (proposal / laporan kemajuan / laporan akhir)',
   ta_bukti_bimbingan: 'Bukti bimbingan SIUP', ta_terdaftar_siup: 'Bukti terdaftar TA di SIUP', ta_transkrip: 'Transkrip atau KHS', ta_artikel: 'Draf artikel atau bukti publikasi',   // 174
+  ta_kemiripan: 'Laporan cek kemiripan',   // 185
   bukti_luaran: 'Bukti publikasi/luaran (naskah, LoA, sertifikat HKI, halaman ISBN)',
+  dokumen_pendukung: 'Dokumen pendukung alasan cuti',   // 231
+  formulir_ttd: 'Formulir bertanda tangan (PDF)',   // 253
 };
 
 export const LABEL_STATUS = {
@@ -163,12 +245,17 @@ export const labelProgram = v => (PROGRAM_KP.find(x => x[0] === (v || 'kp')) || 
 
 // Status untuk dibaca manusia, dengan tahap KP.
 export function labelStatus(p){
+  if (p.jenis === 'cuti') return { pembimbing: 'Menunggu persetujuan dosen wali', admin: 'Menunggu persetujuan Kaprodi',
+    disetujui: 'Disetujui; formulir ber-QR siap' }[p.status] || LABEL_STATUS[p.status] || p.status;
+  if (p.jenis === 'undur_diri') return { admin: 'Menunggu Kaprodi', disetujui: 'Diketahui Kaprodi; surat ber-QR siap' }[p.status]
+    || LABEL_STATUS[p.status] || p.status;
   if (p.jenis === 'surat') return { admin: 'Diproses admin prodi', disetujui: 'Surat terbit' }[p.status] || LABEL_STATUS[p.status] || p.status;
   if (p.jenis === 'yudisium') return { admin: 'Diperiksa admin prodi', disetujui: 'Berkas lengkap; disahkan admin prodi' }[p.status]
     || LABEL_STATUS[p.status] || p.status;
   if (penetapanTA(p)) return { pembimbing: 'Diperiksa koordinator TA', admin: 'Diperiksa koordinator TA',
     disetujui: 'Pembimbing TA ditetapkan' }[p.status] || LABEL_STATUS[p.status] || p.status;
-  if (p.jenis === 'ta') return { pembimbing: 'Diperiksa pembimbing 1', admin: 'Menunggu jadwal dari admin prodi', disetujui: 'Terjadwal' }[p.status]
+  if (p.jenis === 'ta') return { pembimbing: 'Diperiksa pembimbing 1',
+    admin: pengujiLengkap(p) ? 'Layak maju; menunggu jadwal dari admin prodi' : 'Layak maju; menunggu penguji dari Koordinator TA', disetujui: 'Terjadwal' }[p.status]
     || LABEL_STATUS[p.status] || p.status;
   if (p.jenis === 'lomba') return { pembimbing: 'Diperiksa dosen pembimbing atau pembina kemahasiswaan', admin: 'Diperiksa pembina kemahasiswaan/admin',
     disetujui: 'Disahkan; tercatat sebagai prestasi' }[p.status] || LABEL_STATUS[p.status] || p.status;
@@ -189,7 +276,8 @@ export function labelStatus(p){
 // Jalur satu tahap KP (atau lomba): status dan riwayat tahap itu saja. Riwayat tanpa tahap = pengajuan (patch 90).
 export function jalurTahap(p, tahap = 'pengajuan'){
   const r = (p.riwayat || p.pengajuan_riwayat || []).filter(x => (x.tahap || 'pengajuan') === tahap);
-  if (tahap === 'pengajuan') return jalur(p.tahap === 'selesai' ? 'disetujui' : p.status, r, p.jenis === 'surat' ? NAMA_TAHAP_SURAT : p.jenis === 'ta' ? (penetapanTA(p) ? NAMA_TAHAP_PEMBIMBING_TA : NAMA_TAHAP_TA) : p.jenis === 'kp' ? NAMA_TAHAP_KP : p.jenis === 'lomba' ? NAMA_TAHAP_LOMBA : p.jenis === 'yudisium' ? NAMA_TAHAP_YUDISIUM : p.jenis === 'kabar' ? NAMA_TAHAP_KABAR : null);
+  if (tahap === 'pengajuan') return jalur(p.tahap === 'selesai' ? 'disetujui' : p.status, r, p.jenis === 'surat' ? NAMA_TAHAP_SURAT : p.jenis === 'ta' ? (penetapanTA(p) ? NAMA_TAHAP_PEMBIMBING_TA : NAMA_TAHAP_TA) : p.jenis === 'kp' ? NAMA_TAHAP_KP : p.jenis === 'lomba' ? NAMA_TAHAP_LOMBA : p.jenis === 'yudisium' ? NAMA_TAHAP_YUDISIUM : p.jenis === 'kabar' ? NAMA_TAHAP_KABAR
+    : p.jenis === 'cuti' ? NAMA_TAHAP_CUTI : p.jenis === 'undur_diri' ? NAMA_TAHAP_UNDUR : null);
   return jalur(p.tahap === 'selesai' ? p.status : 'draf', r, NAMA_TAHAP_SELESAI);
 }
 
@@ -234,12 +322,55 @@ export function bacaAnggota(teks){
 }
 export const teksAnggota = xs => (xs || []).map(a => a.nim ? `${a.nim} - ${a.nama}` : a.nama).join('\n');
 
+// 250 (pemilik 2026-12-03): lomba dan luaran: hanya mahasiswa prodi ini (NIM ada di data mahasiswa prodi) yang dicatat di
+// tabel LKPS saat disetujui. Tidak diblokir; hanya ditandai. data.bukan_sipil = [{nim, nama}] dihitung server saat disimpan.
+export const SIPIL_DICEK = ['lomba', 'luaran'];
+export const nimBaku = s => String(s ?? '').replace(/\D/g, '');
+/** Pengaju lalu anggota (anggota dengan NIM sama dengan pengaju dilewati), seperti urutan baris LKPS. [{nim, nama}] */
+export function orangPengajuan(p){
+  const nb = nimBaku(p?.nim), xs = Array.isArray(p?.data?.anggota) ? p.data.anggota : [];
+  return [{ nim: p?.nim || '', nama: p?.nama || '' },
+    ...xs.filter(a => !nimBaku(a.nim) || nimBaku(a.nim) !== nb).map(a => ({ nim: a.nim || '', nama: a.nama || '' }))];
+}
+/** Yang bukan mahasiswa Sipil. kenal = Set NIM baku yang dikenal (pencocokan terkini, cek_nim_sipil); null = tanda tersimpan. */
+export function bukanSipil(p, kenal = null){
+  if (!SIPIL_DICEK.includes(p?.jenis)) return [];
+  if (!kenal) return Array.isArray(p?.data?.bukan_sipil) ? p.data.bukan_sipil : [];
+  return orangPengajuan(p).filter(a => !nimBaku(a.nim) || !kenal.has(nimBaku(a.nim)));
+}
+export const teksBukanSipil = xs => (xs || []).map(a => `${a.nama}${a.nim ? ` (${a.nim})` : ' (tanpa NIM)'}`).join(', ');
+/** Keterangan untuk pemeriksa dan mahasiswa; '' bila semua mahasiswa Sipil. */
+export function catatanSipil(p, kenal = null){
+  const bs = bukanSipil(p, kenal);
+  if (!bs.length) return '';
+  const t = teksBukanSipil(bs);
+  if (p.jenis === 'luaran' && p.data?.bersama_dosen) return `${t}: tidak terdaftar sebagai mahasiswa prodi ini.`;
+  return bs.length >= orangPengajuan(p).length
+    ? `${t}: tidak ada yang terdaftar sebagai mahasiswa prodi ini. Bila disetujui tetap dicatat apa adanya di data prodi; periksa NIM-nya.`
+    : `${t}: tidak terdaftar sebagai mahasiswa prodi ini, sehingga tidak dicatat di data prodi (LKPS) saat disetujui.`;
+}
+
+// 217 (pemilik 2026-11-29): pembimbing KP dan TA dipilih dari daftar DTPS (kolom dtps dari pembimbing_pilihan); dosen yang
+// sudah tersimpan pada pengajuan (mis. ditetapkan koordinator) tetap tampil. Tanpa kolom dtps (patch 217 belum jalan): semua.
+// PB_LAIN = pilihan "Pembimbing lain" (nama diketik: data.pembimbing_lain untuk KP, data.pembimbing_2_lain untuk TA).
+export const PB_LAIN = '__lain';
+export const pembimbingDTPS = (dosen, terpilih = '') => (dosen || []).filter(d => d.dtps !== false || (!!terpilih && d.id === terpilih));
+export const teksPbLain = s => String(s || '').trim() ? `${String(s).trim()} (di luar daftar)` : '';
+// 218: pembimbing 2 di luar daftar dengan jabatan dan instansinya.
+export const teksPb2Luar = d => String(d?.pembimbing_2_lain || '').trim()
+  ? teksPbLain([d.pembimbing_2_lain, d.pembimbing_2_jabatan, d.pembimbing_2_instansi].map(x => String(x || '').trim()).filter(Boolean).join(', ')) : '';
+// Nama pembimbing untuk ringkasan: dosen dari daftar, atau nama yang diketik mahasiswa.
+export const namaPembimbing = p => [p?.pembimbing || teksPbLain(p?.data?.pembimbing_lain),
+  p?.pembimbing_2 || teksPb2Luar(p?.data)].filter(Boolean).join(', ');
+
 // Pemeriksaan isian di peramban (basis data memeriksa lagi). Hasil: daftar pesan; kosong = lengkap.
 export function periksaIsian(jenis, { nim, nama, pembimbing, data = {} }){
   const g = [];
   if (nim !== undefined && !/^\d{6,15}$/.test(String(nim).trim())) g.push('NIM harus angka 6–15 digit.');
   if (String(nama || '').trim().length < 2) g.push('Isi nama lengkap.');
-  if (!pembimbing && !JENIS[jenis]?.tanpaPembimbing && !JENIS[jenis]?.pembimbingOpsional) g.push('Pilih dosen pembimbing.');
+  const lainKP = (jenis === 'kp' || jenis === 'lomba') && String(data.pembimbing_lain || '').trim().length >= 3;   // 217, lomba 270
+  if (!pembimbing && !lainKP && !JENIS[jenis]?.tanpaPembimbing && !JENIS[jenis]?.pembimbingOpsional)
+    g.push(jenis === 'kp' || jenis === 'lomba' ? 'Pilih dosen pembimbing, atau pilih "Pembimbing lain" dan tulis namanya (minimal 3 huruf).' : 'Pilih dosen pembimbing.');
   if (jenis === 'kp' && !String(data.instansi || '').trim()) g.push('Isi nama instansi tujuan KP.');
   if (jenis === 'lomba') {
     if (!String(data.nama_kegiatan || '').trim()) g.push('Isi nama kegiatan/lomba.');
@@ -258,8 +389,18 @@ export function periksaIsian(jenis, { nim, nama, pembimbing, data = {} }){
   if (jenis === 'ta') {
     if (!data.tahap_ta) g.push('Pilih tahap TA.');
     if (data.tahap_ta === TAHAP_PEMBIMBING_TA && !data.kk_ta) g.push('Pilih kelompok keahlian topik TA.');
+    if (data.tahap_ta === TAHAP_PEMBIMBING_TA && !data.kurikulum_ta) g.push('Pilih kurikulum Anda (K21 atau K26).');   // 196
+    if (data.tahap_ta === TAHAP_PEMBIMBING_TA && data.kurikulum_ta === 'K26'
+        && new Set((data.mk_pilihan_ta || []).filter(Boolean)).size !== 2) g.push('Pilih 2 mata kuliah pilihan sesuai bidang TA yang telah, sedang, atau akan Anda ambil.');
     if (String(data.judul || '').trim().length < 3) g.push(data.tahap_ta === TAHAP_PEMBIMBING_TA ? 'Tulis judul awal TA.' : 'Tulis judul TA.');
     if (data.pembimbing_2 && data.pembimbing_2 === pembimbing) g.push('Pembimbing 2 harus berbeda dari pembimbing 1.');
+    if (data.pembimbing_2_lain !== undefined && !data.pembimbing_2 && String(data.pembimbing_2_lain).trim().length < 3)   // 217
+      g.push('Tulis nama pembimbing 2 lain (minimal 3 huruf), atau pilih "(tidak ada)".');
+    if (data.tahap_ta === TAHAP_PEMBIMBING_TA && String(data.pembimbing_2_lain || '').trim() && !data.pembimbing_2
+        && String(data.pembimbing_2_instansi || '').trim().length < 2) g.push('Tulis instansi pembimbing 2 di luar daftar.');   // 218
+    // 185: persen kemiripan laporan akhir (sama dengan mhs_rapikan); batasnya diperiksa saat dikirim.
+    if (data.tahap_ta === 'sidang_akhir' && String(data.kemiripan_persen ?? '').trim() !== '' && persenKemiripan(data.kemiripan_persen) == null)
+      g.push('Persen kemiripan harus angka 0 sampai 100.');
   }
   if (jenis === 'kabar') {   // 144: batas kabar_kegiatan (judul 3-200, ringkasan 20-1200)
     if (String(data.judul || '').trim().length < 3) g.push('Tulis judul kegiatan.');
@@ -268,8 +409,17 @@ export function periksaIsian(jenis, { nim, nama, pembimbing, data = {} }){
     if (n < 20 || n > 1200) g.push('Tulis ringkasan kegiatan (20–1200 huruf).');
     if (data.tautan && !/^https?:\/\/\S+$/i.test(data.tautan)) g.push('Tautan harus diawali https://');
   }
+  // 231: sama dengan mhs_rapikan/mhs_kirim (alasan minimal 10 huruf; tahun akademik YYYY/YYYY).
+  if (jenis === 'cuti' || jenis === 'undur_diri') {
+    const [sm, ta] = jenis === 'cuti' ? [data.semester_cuti, data.ta_cuti] : [data.semester_mulai, data.ta_mulai];
+    if (!['Ganjil', 'Genap'].includes(sm)) g.push(jenis === 'cuti' ? 'Pilih semester cuti.' : 'Pilih semester mulai mengundurkan diri.');
+    if (!/^\d{4}\/\d{4}$/.test(String(ta || ''))) g.push('Pilih tahun akademik.');
+    if (String(data.alasan || '').trim().length < 10) g.push(jenis === 'cuti' ? 'Tulis alasan cuti (minimal 10 huruf).' : 'Tulis alasan pengunduran diri (minimal 10 huruf).');
+    if (jenis === 'cuti' && data.angkatan && !/^\d{4}$/.test(String(data.angkatan))) g.push('Angkatan ditulis 4 angka tahun, mis. 2023.');
+  }
   if (jenis === 'surat') {
     if (!data.jenis_surat) g.push('Pilih jenis surat.');
+    else if (data.jenis_surat === 'aktif_kuliah') g.push('Surat keterangan aktif kuliah tidak diterbitkan prodi.');
     if (String(data.keperluan || '').trim().length < 5) g.push('Tulis keperluan surat.');
     if (['izin_penelitian', 'rekomendasi'].includes(data.jenis_surat) && !String(data.tujuan_surat || '').trim()) g.push('Tulis tujuan surat (kepada siapa).');
     if (data.jenis_surat === 'izin_penelitian' && !String(data.judul_penelitian || '').trim()) g.push('Tulis judul penelitian.');
@@ -280,7 +430,9 @@ export function periksaIsian(jenis, { nim, nama, pembimbing, data = {} }){
 export const judulPengajuan = p => p.jenis === 'kp' ? (p.data?.instansi || 'KP') : p.jenis === 'ta' ? (p.data?.judul || 'Tugas Akhir')
   : p.jenis === 'luaran' ? (p.data?.judul || 'Publikasi/luaran') : p.jenis === 'yudisium' ? 'Berkas yudisium'
   : p.jenis === 'kabar' ? (p.data?.judul || 'Kabar kegiatan')
-  : p.jenis === 'surat' ? ((JENIS_SURAT.find(x => x[0] === p.data?.jenis_surat) || [, 'Surat'])[1]) : (p.data?.nama_kegiatan || 'Lomba');
+  : p.jenis === 'cuti' ? ['Cuti akademik', p.data?.semester_cuti, p.data?.ta_cuti].filter(Boolean).join(' ')
+  : p.jenis === 'undur_diri' ? ['Pengunduran diri', p.data?.semester_mulai && `mulai ${p.data.semester_mulai}`, p.data?.ta_mulai].filter(Boolean).join(' ')
+  : p.jenis === 'surat' ? (([...JENIS_SURAT, ...JENIS_SURAT_LAMA].find(x => x[0] === p.data?.jenis_surat) || [, 'Surat'])[1]) : (p.data?.nama_kegiatan || 'Lomba');
 
 export const keB64 = f => new Promise((ok, gagal) => {
   const r = new FileReader();
@@ -300,7 +452,105 @@ export function bukaIsi(out){
   setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
 
+// Buka berkas privat lewat Apps Script (pemilik 2026-12-01, "kenapa lama yang bukanya"): tab dibuka SAAT diklik dengan tulisan
+// "Memuat berkas…" (tidak dianggap pop-up, dan terlihat bahwa sedang memuat), lalu diisi saat berkas tiba; berkas yang sudah
+// dibuka disimpan selama halaman terbuka (paling banyak 8) sehingga membuka ulang langsung tampil. Panggil TANPA await sebelumnya
+// di penangan klik. kunci: pengenal berkas (mis. 'mhs_buka_prodi:12'); ambil: () => appsScript({...}).
+const SIMPAN_BERKAS = new Map();
+const tampilDiTab = mime => /^(application\/pdf|image\/)/.test(mime || '');
+// Tampilan menunggu di tab baru (pemilik 2026-12-02: "tampilan menarik ketika membuka file menunggu"): kartu di tengah, putaran,
+// penghitung detik (diperbarui dari halaman asal), pesan setelah 15 detik; bila gagal, pesan galat dan tombol Tutup (tab tidak
+// ditutup diam-diam). Warna dari tema.css situs (variabel), dimuat di tab itu.
+const escT = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export function htmlTungguBerkas(judul = '', tema = 'tema.css'){
+  return `<link rel="stylesheet" href="${escT(tema)}">
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);
+       font:15px/1.55 var(--sans, system-ui, sans-serif);color:var(--ink)}
+  .k{background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--biru);border-radius:8px;padding:32px 36px;max-width:420px;
+     width:calc(100% - 32px);text-align:center;box-sizing:border-box}
+  .p{width:44px;height:44px;margin:0 auto 18px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--biru);animation:p 0.9s linear infinite}
+  @keyframes p{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.p{animation-duration:2.5s}}
+  h1{font-size:19px;margin:0 0 4px;color:var(--biru);font-weight:600}
+  .n{font-size:14px;word-break:break-word;margin:0 0 10px}
+  .ket{font-size:13.5px;color:var(--muted);margin:0}
+  .d{font:12.5px var(--mono, monospace);color:var(--muted);margin-top:14px}
+  .lama{display:none;margin-top:12px;font-size:13px;color:#8A5A00;background:#FFF8E5;border:1px solid #E8D9A8;border-radius:4px;padding:8px 10px}
+  .k.galat{border-top-color:var(--merah)} .k.galat h1{color:var(--merah)} .k.galat .p{display:none}
+  button{margin-top:16px;font:inherit;font-weight:600;background:var(--biru);color:#fff;border:0;border-radius:4px;padding:8px 18px;cursor:pointer}
+</style>
+<div class="k" id="k" role="status" aria-live="polite">
+  <div class="p" aria-hidden="true"></div>
+  <h1 id="j">Membuka berkas</h1>
+  ${judul ? `<p class="n">${escT(judul)}</p>` : ''}
+  <p class="ket" id="ket">Berkas diambil dengan aman dari penyimpanan prodi. Berkas besar bisa perlu beberapa detik.</p>
+  <div class="d" id="d">0 detik</div>
+  <div class="lama" id="lama">Masih memuat. Koneksi atau berkas mungkin besar; jangan tutup tab ini.</div>
+</div>`;
+}
+export async function bukaBerkas(kunci, ambil, judul = ''){
+  const ada = SIMPAN_BERKAS.get(kunci);
+  let w = null, jam = null;
+  if (!ada || tampilDiTab(ada.mime)) { try { w = window.open('', '_blank'); } catch { w = null; } }
+  if (w && !ada) {
+    try {
+      w.document.title = 'Membuka berkas…';
+      w.document.body.innerHTML = htmlTungguBerkas(judul, new URL('tema.css', location.href).href);   // tab kosong: alamat lengkap
+      const mulai = Date.now();
+      jam = setInterval(() => {
+        try {
+          if (w.closed) return clearInterval(jam);
+          const n = Math.round((Date.now() - mulai) / 1000), d = w.document.getElementById('d');
+          if (d) d.textContent = `${n} detik`;
+          if (n >= 15) { const l = w.document.getElementById('lama'); if (l) l.style.display = 'block'; }
+        } catch { clearInterval(jam); }
+      }, 1000);
+    } catch { /* tab tetap dipakai */ }
+  }
+  const henti = () => { if (jam) clearInterval(jam); };
+  try {
+    const x = ada || await ambil().then(out => {
+      const b = Uint8Array.from(atob(out.data), c => c.charCodeAt(0));
+      return { url: URL.createObjectURL(new Blob([b], { type: out.mime || 'application/octet-stream' })), mime: out.mime || '', name: out.name || 'berkas' };
+    });
+    if (!ada) {
+      SIMPAN_BERKAS.set(kunci, x);
+      if (SIMPAN_BERKAS.size > 8) { const [k, lama] = SIMPAN_BERKAS.entries().next().value; URL.revokeObjectURL(lama.url); SIMPAN_BERKAS.delete(k); }
+    }
+    henti();
+    if (tampilDiTab(x.mime) && w) { try { w.opener = null; } catch { /* abaikan */ } w.location.href = x.url; return; }
+    if (w) w.close();
+    const a = document.createElement('a');
+    a.href = x.url;
+    if (tampilDiTab(x.mime)) { a.target = '_blank'; a.rel = 'noopener'; } else a.download = x.name;
+    a.click();
+  } catch (e) {
+    henti();
+    // Gagal: tampilkan alasannya di tab yang sudah terbuka (bukan menutupnya diam-diam), lalu teruskan galat ke halaman asal.
+    try {
+      if (w && !w.closed) {
+        w.document.title = 'Berkas gagal dibuka';
+        const k = w.document.getElementById('k');
+        if (k) {
+          k.classList.add('galat');
+          w.document.getElementById('j').textContent = 'Berkas gagal dibuka';
+          w.document.getElementById('ket').textContent = (e && e.message) || String(e);
+          w.document.getElementById('d').textContent = 'Coba lagi dari halaman sebelumnya; bila tetap gagal, hubungi admin prodi.';
+          w.document.getElementById('lama').style.display = 'none';
+          const b = w.document.createElement('button'); b.textContent = 'Tutup tab ini'; b.onclick = () => w.close(); k.appendChild(b);
+        } else w.close();
+      }
+    } catch { try { w?.close(); } catch { /* abaikan */ } }
+    throw e;
+  }
+}
+
 // Panggil Apps Script (UPLOAD_URL di config.js).
+// 263 (pemilik 2026-12-04): kabar status ke mahasiswa diantre 4 jam dan dilewati bila tautannya sudah dibuka. Hasil mhs_kabari -> teks.
+export const teksKabarMhs = r => r?.antre ? ' Mahasiswa dikabari lewat email dalam 4 jam bila belum membuka tautannya.'
+  : r?.terkirim ? ' Mahasiswa dikabari lewat email.' : '';
+
 export async function appsScript(isi){
   const res = await fetch(window.UPLOAD_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                                body: JSON.stringify(isi) });
@@ -312,9 +562,22 @@ export async function appsScript(isi){
 // ---------- Rekap dan unduhan per periode (pemilik 2026-11-17) ----------
 // Waktu satu pengajuan untuk saringan TS/tahun (sdgs-unduh.js cocokPeriode memakai {tahun, bulan}):
 // KP = tanggal mulai di laporan selesai, lalu tanggal mulai dari jawaban instansi (107), lalu rencana mulai, lalu tanggal dibuat; lomba = tanggal lomba, lalu dibuat.
+// 223 (pemilik 2026-11-30): semester pengambilan SKS KP (diatur admin/koordinator KP) menentukan periode bila diisi:
+// Ganjil = 1 September tahun pertama, Genap = 1 Maret tahun kedua (TS berganti bulan 9). '' bila tidak diisi.
+export function acuanSemesterKP(d){
+  const m = String(d?.sks_ta || '').match(/^(\d{4})\/(\d{4})$/);
+  return !m ? '' : d.sks_semester === 'Ganjil' ? `${m[1]}-09-01` : d.sks_semester === 'Genap' ? `${m[2]}-03-01` : '';   // 225: Genap = 1 Maret
+}
+// 225 (pemilik 2026-12-01): KP biasanya saat libur; mulai Juni-Agustus dihitung Ganjil (1 September), Januari-Februari
+// dihitung Genap (1 Maret); bulan lain apa adanya. Sama dengan public.kp_geser_libur.
+export function geserLiburKP(t){
+  const m = String(t || '').match(/^(\d{4})-(\d{2})/); if (!m) return String(t || '');
+  return +m[2] >= 6 && +m[2] <= 8 ? `${m[1]}-09-01` : +m[2] <= 2 ? `${m[1]}-03-01` : String(t);
+}
+export const teksSemesterKP = d => acuanSemesterKP(d) ? `${d.sks_semester} ${d.sks_ta}` : '';
 export function waktuPengajuan(p){
   const d = p.data || {}, s = p.data_selesai || {};
-  const t = String((p.jenis === 'kp' ? s.tanggal_mulai || d.tanggal_mulai || d.rencana_mulai : d.tanggal) || p.dibuat || '');
+  const t = String((p.jenis === 'kp' ? acuanSemesterKP(d) || geserLiburKP(s.tanggal_mulai || d.tanggal_mulai || d.rencana_mulai || '') : d.tanggal) || p.dibuat || '');
   const m = t.match(/^(\d{4})-(\d{2})/);
   return m ? { tahun: +m[1], bulan: +m[2] } : { tahun: 0, bulan: 0 };
 }
@@ -390,4 +653,165 @@ export function lembarPengajuan(xs, tsTeks = () => '', daftarYud = BERKAS_YUDISI
   [...kp, ...lomba, ...yud].forEach(p => (p.pengajuan_berkas || []).forEach(b => L.Berkas.push([p.nim, p.nama, JENIS[p.jenis]?.singkat || p.jenis,
     labelBerkas(b.jenis, daftarYud), b.nama || '', b.url ? { t: b.url, l: b.url } : ''])));
   return L;
+}
+
+// ---------- Kemajuan TA (182, pemilik 2026-11-26) ----------
+// Langkah TA satu mahasiswa dari mhs_kemajuan_ta(token) = { pengajuan, jadwal, syarat }. Hasil [{kode, label, keadaan, ket, id}]
+// dengan keadaan seperti htmlJalur: selesai | kini (langkah pertama yang belum selesai) | kembali (kini, pengajuannya
+// dikembalikan) | nanti. id = pengajuan yang bisa dibuka dari langkah itu (atau null).
+export const HASIL_TA = { lulus: 'Lulus', lulus_revisi: 'Lulus dengan revisi', mengulang: 'Mengulang' };
+const LULUS_TA = h => h === 'lulus' || h === 'lulus_revisi';
+export const tglIndo = s => s ? new Date(String(s).slice(0, 10) + 'T00:00:00Z')
+  .toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+
+export function kemajuanTA(k){
+  if (!k) return [];
+  const ta = (k.pengajuan || []).filter(x => x.jenis === 'ta' && x.status !== 'dibatalkan');
+  // 185: pembimbing 1 atau judul diganti (ganti_pada) = seminar diulang; seminar dan pendaftaran sebelum tanggal itu diabaikan.
+  const ganti = k.ganti_pada || '', baru = (x, t) => !ganti || x.tahap_ta === TAHAP_PEMBIMBING_TA || String(t || '').slice(0, 10) >= ganti;
+  const terbaru = t => ta.filter(x => x.tahap_ta === t && baru(x, x.dibuat)).sort((a, b) => String(b.dibuat).localeCompare(String(a.dibuat)))[0] || null;
+  const jadwal = t => (k.jadwal || []).filter(j => j.tahap === t && baru(j, j.tanggal)).slice(-1)[0] || null;   // urut tanggal: terakhir
+  const syarat = t => (k.syarat || []).find(s => s?.tahap === t) || null;
+  const label = x => labelStatus({ ...x, data: { tahap_ta: x.tahap_ta } });
+  const L = [];
+
+  const pen = terbaru(TAHAP_PEMBIMBING_TA);
+  const adaSeminar = TAHAP_TA.some(([t]) => terbaru(t) || jadwal(t));
+  L.push({ kode: 'pembimbing', label: 'Pembimbing ditetapkan', id: pen?.id ?? null, kembali: pen?.status === 'dikembalikan',
+    selesai: pen?.status === 'disetujui' || (!pen && adaSeminar),
+    ket: pen ? (pen.status !== 'disetujui' ? label(pen) : ganti ? `Diganti ${tglIndo(ganti)}; seminar proposal diulang` : tglIndo(pen.diperbarui))
+      : adaSeminar ? 'tidak tercatat di situs' : 'Ajukan pembimbing TA' });
+
+  const seminar = TAHAP_TA.map(([t, nama]) => {
+    const j = jadwal(t), a = terbaru(t);
+    const lulus = j?.status === 'selesai' && LULUS_TA(j.hasil);
+    let ket;
+    if (lulus) ket = `${HASIL_TA[j.hasil]} · ${tglIndo(j.tanggal)}`;
+    else if (j?.status === 'selesai' && j.hasil === 'mengulang')
+      ket = a && String(a.dibuat).slice(0, 10) > String(j.tanggal) ? label(a) : `Mengulang (${tglIndo(j.tanggal)}): daftar lagi`;
+    else if (j?.status === 'terjadwal') ket = `Dijadwalkan ${tglIndo(j.tanggal)}`;
+    else if (j?.status === 'ditunda') ket = 'Ditunda; tunggu jadwal baru';
+    else if (j?.status === 'selesai') ket = 'Menunggu hasil';
+    else if (a && a.status !== 'ditolak') ket = label(a);
+    else ket = 'Belum mendaftar';
+    // 229: boleh didaftarkan dari tautan ini bila belum ada pendaftaran yang berjalan (atau hasilnya mengulang tanpa daftar ulang).
+    const mengulangBelum = j?.status === 'selesai' && j.hasil === 'mengulang' && !(a && String(a.dibuat).slice(0, 10) > String(j.tanggal));
+    const bolehDaftar = !lulus && ((!j && (!a || a.status === 'ditolak')) || mengulangBelum);
+    return { kode: t, label: nama, id: a?.id ?? j?.pengajuan_id ?? null, selesai: lulus, kembali: !j && a?.status === 'dikembalikan', ket,
+      ada: !!j || (!!a && a.status !== 'ditolak'), dikirim: !!j || ['pembimbing', 'admin', 'disetujui'].includes(a?.status), bolehDaftar };
+  });
+  // Tahap tanpa catatan di situs (mis. seminar sebelum situs dipakai) padahal tahap sesudahnya sudah berjalan: dianggap selesai.
+  for (let i = seminar.length - 2; i >= 0; i--)
+    if ((seminar[i + 1].selesai || seminar[i + 1].ada) && !seminar[i].selesai && !seminar[i].ada)
+      Object.assign(seminar[i], { selesai: true, ket: 'tidak tercatat di situs' });
+
+  // 229 (pemilik 2026-12-01): tombol "Daftar …" pada tahap berikutnya sesudah penetapan pembimbing disetujui dan tahap sebelumnya lulus.
+  seminar.forEach((s, i) => { s.daftar = pen?.status === 'disetujui' && s.bolehDaftar && (i === 0 || seminar[i - 1].selesai); delete s.bolehDaftar; });
+
+  // Bimbingan: syarat jumlah untuk tahap seminar/sidang yang sedang dituju, diletakkan tepat sebelum tahap itu.
+  const sasaran = seminar.find(s => !s.selesai), sy = sasaran && syarat(sasaran.kode);
+  const bimb = { kode: 'bimbingan', label: sasaran ? `Bimbingan untuk ${sasaran.label.toLowerCase()}` : 'Bimbingan', id: null, kembali: false,
+    selesai: !sasaran || !sy || !sy.minimal || !!sy.cukup || sasaran.dikirim,   // dikirim: syarat sudah diperiksa saat mendaftar
+    ket: !sasaran ? 'Semua tahap selesai' : !sy ? '' : !sy.minimal ? 'Tanpa syarat jumlah'
+      : `${sy.terhitung} dari ${sy.minimal} terkonfirmasi${sy.sejak ? ' sejak ' + tglIndo(sy.sejak) : ''}` };
+  const ke = sasaran ? seminar.indexOf(sasaran) : seminar.length;
+  L.push(...seminar.slice(0, ke), bimb, ...seminar.slice(ke));
+
+  const js = jadwal('sidang_akhir'), lulusAkhir = js?.status === 'selesai' && LULUS_TA(js.hasil);
+  L.push({ kode: 'revisi', label: 'Revisi sidang akhir', id: null, kembali: false,
+    selesai: lulusAkhir && (js.hasil === 'lulus' || !!js.revisi_selesai),
+    ket: !lulusAkhir ? '' : js.hasil === 'lulus' ? 'Tanpa revisi' : js.revisi_selesai ? `Selesai ${tglIndo(js.revisi_selesai)}`
+      : `Batas ${js.batas_revisi ? tglIndo(js.batas_revisi) : '(belum ditetapkan)'}` });
+  L.push({ kode: 'siup', label: 'Nilai di SIUP', id: null, kembali: false, selesai: !!js?.siup_diunggah,
+    ket: js?.siup_diunggah ? tglIndo(js.siup_diunggah) : lulusAkhir ? 'Menunggu nilai diunggah ke SIUP' : '' });
+
+  let kini = false;
+  return L.map(({ selesai, kembali, ada, dikirim, ...x }) => {
+    const keadaan = selesai ? 'selesai' : kini ? 'nanti' : (kini = true, kembali ? 'kembali' : 'kini');
+    return { ...x, keadaan };
+  });
+}
+
+// ---------- Cek kemiripan sebelum sidang akhir (185, pemilik 2026-11-26) ----------
+export const BATAS_KEMIRIPAN = 25;   // bawaan; nilai berlaku dari ta_kemiripan_batas()
+/** '12,5' -> 12.5; bukan angka 0-100 (maks. 2 desimal) -> null. Sama dengan mhs_rapikan (185). */
+export function persenKemiripan(v){
+  const s = String(v ?? '').trim().replace(',', '.');
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return null;
+  const n = Number(s);
+  return n <= 100 ? n : null;
+}
+/** Sidang akhir yang sedang diperiksa dan belum dicatat pemeriksaan kemiripannya (pembimbing 1, koordinator TA, admin). */
+export const perluCekKemiripan = p => p?.jenis === 'ta' && p?.data?.tahap_ta === 'sidang_akhir'
+  && ['pembimbing', 'admin'].includes(p?.status) && !p?.data?.kemiripan_cek;
+/** "12.5 % menurut mahasiswa · diperiksa 12.5 % oleh Nama, 26-11-2026 (batas 25 %)". */
+export function teksKemiripan(d = {}, batas = BATAS_KEMIRIPAN){
+  const c = d.kemiripan_cek, b = c?.batas ?? batas;
+  const mhs = d.kemiripan_persen != null && d.kemiripan_persen !== '' ? `${d.kemiripan_persen} % menurut mahasiswa` : 'belum diisi mahasiswa';
+  return `${mhs} · ${c ? `diperiksa ${c.persen} % oleh ${c.oleh || 'prodi'}${c.waktu ? ', ' + tglIndo(c.waktu) : ''}` : 'belum diperiksa'} (batas ${b} %)`;
+}
+
+// ---------- Peringatan dini TA (183, pemilik 2026-11-26) ----------
+// Baris ta_peringatan_dini(): tahap = tahap yang sedang dituju; sinyal = bimbingan_berhenti | tahap_lama | revisi_lewat.
+export const TAHAP_PERINGATAN = { seminar_proposal: 'Menuju seminar proposal', seminar_kemajuan: 'Menuju seminar kemajuan',
+  sidang_akhir: 'Menuju sidang akhir', revisi: 'Revisi sidang akhir' };
+export function teksPeringatanTA(r){
+  return (r?.sinyal || []).map(s => ({
+    bimbingan_berhenti: `${r.hari_bimbingan} hari tanpa catatan bimbingan (ambang ${r.ambang_bimbingan})`,
+    tahap_lama: `${r.hari_tahap} hari sejak tahap terakhir (ambang ${r.ambang_tahap})`,
+    revisi_lewat: `Revisi lewat batas ${tglIndo(r.batas_revisi)}`,
+  }[s] || s));
+}
+
+// Pengajuan KP/TA aktif yang pembimbingnya bukan DTPS (pemilik 2026-11-29, sesudah patch 217): baca saja, untuk diputuskan
+// dibiarkan atau diganti (KP: Tetapkan pembimbing; TA: Ganti pembimbing). rows = pengajuan_mahasiswa; dosen = [{id, nama, dtps}];
+// jadwal = jadwal_ta [{nim, tahap, status, hasil}]. KP: belum selesai disahkan. TA: penetapan terbaru per NIM, belum lulus sidang akhir.
+export function pembimbingBukanDTPS(rows, dosen, jadwal = []){
+  const D = new Map((dosen || []).map(d => [d.id, d]));
+  const bukan = id => !!id && D.has(id) && !D.get(id).dtps;
+  const nimK = s => String(s || '').trim().toUpperCase();
+  const lulus = new Set((jadwal || []).filter(j => j.tahap === 'sidang_akhir' && j.status === 'selesai' && ['lulus', 'lulus_revisi'].includes(j.hasil))
+    .map(j => nimK(j.nim)));
+  const mati = p => ['draf', 'ditolak', 'dibatalkan'].includes(p.status);
+  const out = [];
+  const tambah = (p, peran, id, keadaan) => out.push({ id: p.id, jenis: p.jenis, nim: p.nim, nama: p.nama, peran, dosen: D.get(id).nama, keadaan });
+  for (const p of rows || []) {
+    if (p.jenis !== 'kp' || mati(p) || (p.tahap === 'selesai' && p.status === 'disetujui') || !bukan(p.pembimbing_id)) continue;
+    tambah(p, 'Pembimbing KP', p.pembimbing_id, p.tahap === 'selesai' ? 'Laporan selesai diperiksa' : p.status === 'disetujui' ? 'KP berjalan' : 'Pengajuan diperiksa');
+  }
+  const ta = new Map();
+  for (const p of rows || []) {
+    if (!penetapanTA(p) || mati(p)) continue;
+    const l = ta.get(nimK(p.nim)); if (!l || String(p.diperbarui) > String(l.diperbarui)) ta.set(nimK(p.nim), p);
+  }
+  for (const [nim, p] of ta) {
+    if (lulus.has(nim)) continue;
+    const k = p.status === 'disetujui' ? 'Pembimbing ditetapkan' : 'Penetapan diperiksa';
+    if (bukan(p.pembimbing_id)) tambah(p, 'Pembimbing 1 TA', p.pembimbing_id, k);
+    if (bukan(p.data?.pembimbing_2)) tambah(p, 'Pembimbing 2 TA', p.data.pembimbing_2, k);
+  }
+  return out.sort((a, b) => a.dosen.localeCompare(b.dosen) || a.jenis.localeCompare(b.jenis) || String(a.nama).localeCompare(String(b.nama)));
+}
+
+// 219: dosen pembimbing KP sudah ditetapkan koordinator KP/admin (catatan riwayat kp_tetapkan_pembimbing, patch 107);
+// mahasiswa tidak bisa menggantinya dari formulir (mhs_ubah menolak).
+export const pbDitetapkanKP = p => p?.jenis === 'kp' && !!p?.pembimbing_id
+  && (p.riwayat || []).some(r => String(r.catatan || '').startsWith('Dosen pembimbing ditetapkan:'));
+
+// Pembeda jenis di daftar Pengajuan mahasiswa (pemilik 2026-11-30: "dibedakan jenisnya, mana TA dan KP"): label kartu berwarna
+// per jenis (TA dengan tahapnya, KP dengan tahap lapor selesai) dan pengelompokan per jenis dengan urutan tetap.
+export const URUT_JENIS = [['ta', 'Tugas Akhir'], ['kp', 'Kerja Praktik'], ['lomba', 'Lomba'], ['luaran', 'Publikasi dan luaran'],
+  ['kabar', 'Kabar kegiatan'], ['surat', 'Surat'], ['yudisium', 'Yudisium'], ['cuti', 'Cuti akademik'], ['undur_diri', 'Pengunduran diri']];
+const TAHAP_SINGKAT = { penetapan_pembimbing: 'Pembimbing', seminar_proposal: 'Proposal', seminar_kemajuan: 'Kemajuan', sidang_akhir: 'Sidang akhir' };
+export function labelJenisKartu(p){
+  const dasar = JENIS[p?.jenis]?.singkat || p?.jenis || '';
+  if (p?.jenis === 'ta' && TAHAP_SINGKAT[p.data?.tahap_ta]) return `${dasar} · ${TAHAP_SINGKAT[p.data.tahap_ta]}`;
+  if (p?.jenis === 'kp' && p.tahap === 'selesai') return `${dasar} · Lapor selesai`;
+  return dasar;
+}
+/** [{jenis, nama, xs}] menurut URUT_JENIS (jenis lain di akhir); kelompok kosong tidak ikut; urutan di dalam kelompok dipertahankan. */
+export function kelompokJenis(xs){
+  const urut = [...URUT_JENIS.map(([k]) => k), ...new Set((xs || []).map(p => p.jenis).filter(j => !URUT_JENIS.some(([k]) => k === j)))];
+  return urut.map(j => ({ jenis: j, nama: (URUT_JENIS.find(([k]) => k === j) || [, JENIS[j]?.label || j])[1], xs: (xs || []).filter(p => p.jenis === j) }))
+    .filter(g => g.xs.length);
 }

@@ -46,3 +46,13 @@ test('check at a chosen time: who clashes and why', () => {
     sibukRapat: [{ tanggal: '2027-03-02', slot_id: 4, n: 2 }] });
   assert.equal(anonim.tanpaNama, 2);
 });
+
+test('belumIsiBerhalangan: hanya dosen tanpa isian apa pun dan tanpa tanda lengkap (pemilik 2026-12-02)', async () => {
+  const { belumIsiBerhalangan } = await import('../../site/jadwal-sidang.js');
+  const x = belumIsiBerhalangan({ peserta: ['a', 'b', 'c', 'd', 'e', 'a'], tanggal: '2026-12-09', ta: '2026/2027', sm: 'Ganjil',
+    mingguan: [{ dosen_id: 'a', tahun_akademik: '2026/2027', semester: 'Ganjil' }, { dosen_id: 'e', tahun_akademik: '2025/2026', semester: 'Genap' }],
+    tanggalan: [{ dosen_id: 'b', tanggal: '2026-12-09' }],
+    rentang: [{ dosen_id: 'c', mulai: '2026-12-01', selesai: '2026-12-31' }, { dosen_id: 'e', mulai: '2026-11-01', selesai: '2026-11-30' }],
+    konfirmasi: [{ dosen_id: 'd', tahun_akademik: '2026/2027', semester: 'Ganjil' }] });
+  assert.deepEqual(x, ['e']);   // e: isian semester lain dan blok yang sudah lewat tidak dihitung
+});

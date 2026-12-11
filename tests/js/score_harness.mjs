@@ -90,7 +90,7 @@ const CONSTS = ['esc', 'f2', 'taDari', 'JENIS_BOP'];
 
 // Stubs keep only the number; the HTML of the cards is not under test.
 const STUBS = `
-  function kartuButir(no, judul, isi, skor) { return skor; }
+  function kartuButir(no, judul, isi, skor) { KARTU = isi; return skor; }   // KARTU: isi kartu terakhir (uji teks)
   function kartuManualKosong() { return null; }
   function rincianButir() { return ''; }
   function tabelNA() { return ''; }
@@ -110,7 +110,7 @@ export function loadFormulas() {
   // P_DATA: rows for the card data lists (data-butir.js); null = not loaded, as before login.
   // KARYA_SITASI: publikasi + sitasi per tahun (butir 36); null = not loaded, as before login.
   // MK_DATA, DANA_PRODI, MHS_TA: Data prodi for butir 9, 18, 19; null = not loaded.
-  const ctx = vm.createContext({ D: null, TS: null, PENG: {}, DANA: [], P_DATA: null, KARYA_SITASI: null,
+  const ctx = vm.createContext({ KARTU: null, HARI: null, D: null, TS: null, PENG: {}, DANA: [], P_DATA: null, KARYA_SITASI: null,
     MK_DATA: null, DANA_PRODI: null, MHS_TA: null, DOSEN_KAT: null, PETA_JALAN: null, UNSUR_BUKTI: null, TINJAU: null,
     AMPU: new Map(), hitungTS, ampuPerTA,   // 154: mengampu per TA (kosong = syarat mengampu tidak diterapkan)
     tkKepuasan, cekPitaWT, adaTingkat, sesuaiTracer, karya4i, tautanPengutip, UNSUR, hitungUnsur, skorKunci, KUNCI_UNSUR, UNSUR_BUTIR, unsurAda, BUTIR_MANUAL, bobotButir });
@@ -122,13 +122,15 @@ export function loadFormulas() {
     keadaan: () => ({ D: ctx.D, TS: ctx.TS, DANA: ctx.DANA, KARYA_SITASI: ctx.KARYA_SITASI, P_DATA: ctx.P_DATA }),
     ...Object.fromEntries(lokal.map(n => [n, (...a) => ctx[n](...a)])),
     ...IMPOR_RUMUS,
+    // Tanggal hari ini untuk rumus yang membutuhkannya (butir 45); state HARI menimpa tanggal sebenarnya.
+    hariIni: () => ctx.HARI || new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10),
   });
   Object.assign(ctx, rumus.fungsi);
   ctx.daftarRumus = rumus.daftar;
   // run(fn, {D, TS, PENG, DANA}, ...args) sets the page globals, then calls
   // fn(...args) (args as in render() of skor.html, e.g. butirDana(9, ...)).
   ctx.run = (name, state, ...args) => {
-    Object.assign(ctx, { PENG: {}, DANA: [], KARYA_SITASI: null, MK_DATA: null, DANA_PRODI: null, MHS_TA: null,
+    Object.assign(ctx, { KARTU: null, HARI: null, PENG: {}, DANA: [], KARYA_SITASI: null, MK_DATA: null, DANA_PRODI: null, MHS_TA: null,
       DOSEN_KAT: null, PETA_JALAN: null, UNSUR_BUKTI: null, TINJAU: null, AMPU: new Map(), ...state });
     return ctx[name](...args);
   };

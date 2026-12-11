@@ -82,6 +82,10 @@
 // Jenis dokumen dan tabel Data prodi yang disimpan tanpa tautan publik (pemilik
 // 2026-11-06). Sama dengan JENIS_DOKUMEN (privat: true) dan TABEL_PRIVAT di
 // site/rencana-bukti.js; tests/js/tautan_privat.test.mjs memeriksa keduanya.
+// Versi kode ini (pemilik 2026-11-26): sidik isi Code.gs, diisi stamp_versions.py (jangan disunting tangan). Dikirim di
+// laporan kesehatan per jam; Dasbor membandingkannya dengan site/versi-apps-script.js untuk mengingatkan tempel ulang.
+var KODE_VERSI = '74d2bbe6';
+
 var JENIS_PRIVAT = ['rekap_bkd', 'laporan_keuangan', 'laporan_audit_keuangan', 'dokumen_kerjasama', 'laporan_ami',
   'laporan_rtm', 'notulen', 'berkas_pribadi', 'data_mahasiswa', 'data_survei_mentah', 'daftar_hadir', 'kontrak_hibah',
   'lkps_mahasiswa_ta', 'lkps_kohort_lulusan', 'lkps_tendik', 'lkps_penggunaan_dana', 'lkps_kerjasama', 'jadwal_ta'];
@@ -120,6 +124,8 @@ function doPost(e) {
     // login; tautan pribadi dikirim ke email kampus, token tautan membuka pengajuannya sendiri.
     if (req.kind === 'mhs_ajukan') return json_(mhsAjukan_(cfg, req));
     if (req.kind === 'mhs_tautan_ulang') return json_(mhsTautanUlang_(cfg, req));
+    // 251: tanda terima pengiriman TA (token tautan; basis data membatasi sekali per pengiriman).
+    if (req.kind === 'mhs_terima') return json_(mhsTerima_(cfg, req));
     // Email alternatif mahasiswa (104, pemilik 2026-11-18): diminta, lalu dikonfirmasi lewat email kampus.
     if (req.kind === 'mhs_email_alt') return json_(mhsEmailAlt_(cfg, req));
     if (req.kind === 'mhs_email_alt_konfirmasi') return json_(mhsEmailAltKonfirmasi_(cfg, req));
@@ -146,14 +152,32 @@ function doPost(e) {
     if (req.kind === 'portofolio_buka') {
       return json_(bukaPortofolio_(cfg, rpc_(cfg, 'portofolio_url', { p_id: Number(req.id) }, req.token)));
     }
+    // 265: lampiran memo insentif publikasi; insentif_lampiran_url (token login) menentukan boleh dan tautannya.
+    if (req.kind === 'insentif_lampiran') return json_(insentifLampiran_(cfg, rpc_(cfg, 'insentif_lampiran_url', { p_id: Number(req.id) }, req.token)));
     // Pembimbing/admin: berkas pengajuan mahasiswa dibaca dengan token login mereka (RLS menentukan boleh).
     if (req.kind === 'mhs_buka_prodi') return json_(mhsBukaProdi_(cfg, req));
     if (req.kind === 'mhs_unggah_prodi') return json_(mhsUnggahProdi_(cfg, lecturer, req));
+    // 253: dosen wali/Kaprodi membubuhkan QR pada formulir cuti/undur diri (PDF dibubuhi di peramban); hak diperiksa SQL.
+    if (req.kind === 'mhs_stempel') return json_(mhsStempel_(cfg, lecturer, req));
+    // 254: tanda tangan dokumen PDF dari admin oleh Kaprodi (spesimen privat milik sendiri); hak diperiksa SQL dengan token login.
+    if (req.kind === 'ttd_spesimen_unggah') return json_(ttdSpesimenUnggah_(cfg, lecturer, req));
+    if (req.kind === 'ttd_spesimen_buka') return json_(ttdSpesimenBuka_(cfg, req));
+    if (req.kind === 'ttd_ajukan') return json_(ttdAjukan_(cfg, lecturer, req));
+    if (req.kind === 'ttd_buka') return json_(ttdBuka_(cfg, req));
+    if (req.kind === 'ttd_simpan') return json_(ttdSimpan_(cfg, lecturer, req));
+    if (req.kind === 'ttd_kembalikan') return json_(ttdKembalikan_(cfg, lecturer, req));
+    if (req.kind === 'ttd_hapus') return json_(ttdHapus_(cfg, req));   // 255
+    // 257: salin berkas yudisium yang sudah benar ke folder Drive fakultas (hak admin diperiksa SQL dengan token login).
+    if (req.kind === 'yud_salin') return json_(yudSalin_(cfg, req));
+    // 259: PDF form yudisium (pendaftaran, penghapusan MK, draft publikasi) dibuat di peramban penyetuju/admin; hak diperiksa SQL.
+    if (req.kind === 'yud_form_simpan') return json_(yudFormSimpan_(cfg, req));
     // 178: arsip TA mahasiswa lulus (PDF di Drive prodi); hak diperiksa basis data dengan token login.
     if (req.kind === 'ta_arsip_simpan') return json_(taArsipSimpan_(cfg, lecturer, req));
     if (req.kind === 'ta_arsip_buka') return json_(taArsipBuka_(cfg, req));
     if (req.kind === 'ta_bimbingan_buka') return json_(taBimbinganBuka_(cfg, req));   // 179
     if (req.kind === 'mhs_kabari') return json_(mhsKabari_(cfg, lecturer, req));
+    // 251: email koordinasi jadwal seminar/sidang TA (Koordinator TA atau admin; hak diperiksa ta_koordinasi_siapkan).
+    if (req.kind === 'ta_koordinasi') return json_(taKoordinasi_(cfg, lecturer, req));
     var kind = req.kind || 'karya';
     // Pengingat email (pemilik 2026-11-11): admin mengirim dari akun Google prodi.
     if (kind === 'kirim_pengingat') {
@@ -627,6 +651,27 @@ function bangunSitus_(lecturer) {
 }
 
 // Berkas portofolio MK (103): hanya dari berkas-privat/portofolio/, sesudah izin diperiksa basis data.
+// 265: isi berkas bukti insentif untuk zip lampiran memo. Hanya berkas di dalam folder Drive prodi yang dikirim isinya;
+// tautan lain (situs jurnal, Drive pribadi) dikembalikan sebagai tautan saja. Batas total isi 30 MB per permintaan.
+var LAMPIRAN_MAKS_BYTE = 30 * 1024 * 1024;
+function insentifLampiran_(cfg, baris) {
+  var total = 0, keluar = [];
+  (baris || []).forEach(function (b) {
+    var x = { jenis: b.jenis, judul: b.judul || '', url: b.url }, id = idBerkas_(b.url);
+    if (!id) { x.alasan = 'bukan berkas Drive prodi'; keluar.push(x); return; }
+    var file = null;
+    try { file = DriveApp.getFileById(id); } catch (e) { file = null; }
+    if (!file || !diDalamFolder_(file, cfg.folderId) || nilaiCpl_(cfg, file)) { x.alasan = 'bukan berkas Drive prodi'; keluar.push(x); return; }
+    var ukuran = file.getSize();
+    if (total + ukuran > LAMPIRAN_MAKS_BYTE) { x.alasan = 'melebihi batas ukuran zip'; keluar.push(x); return; }
+    total += ukuran;
+    var isi = isiBerkas_(file);
+    x.name = isi.name; x.mime = isi.mime; x.data = isi.data;
+    keluar.push(x);
+  });
+  return { ok: true, berkas: keluar };
+}
+
 function bukaPortofolio_(cfg, url) {
   var id = idBerkas_(url);
   if (!id) throw new Error('Tautan berkas tidak dikenali.');
@@ -1256,7 +1301,9 @@ var MHS_BERKAS = { kp: ['surat_permohonan', 'surat_balasan', 'laporan_kp', 'sura
                    surat: ['lainnya'],   // 93: lampiran pendukung (mis. proposal)
                    ta: ['naskah_ta', 'lainnya'],   // 94: seminar/sidang TA
                    luaran: ['bukti_luaran', 'lainnya'],   // 96: publikasi/luaran mahasiswa
-                   kabar: ['foto', 'lainnya'] };   // 144: kabar kegiatan dari mahasiswa (foto tampil di situs publik)
+                   kabar: ['foto', 'lainnya'],   // 144: kabar kegiatan dari mahasiswa (foto tampil di situs publik)
+                   cuti: ['formulir_ttd', 'dokumen_pendukung', 'lainnya'],   // 231: dokumen pendukung alasan cuti (wajib; folder privat)
+                   undur_diri: ['formulir_ttd', 'lainnya'] };   // 231: pengunduran diri; 253: formulir_ttd = formulir bertanda tangan (PDF, wajib)
 // 122: berkas yudisium berkode yud_* dari tabel yudisium_berkas (admin bisa mengubah daftarnya); kodenya diperiksa SQL.
 var MHS_BERKAS_YUDISIUM = /^yud_[a-z0-9_]{2,40}$/;
 // 174: berkas pendaftaran seminar/sidang TA berkode ta_* dari tabel ta_berkas (koordinator TA bisa mengubah); diperiksa SQL.
@@ -1265,7 +1312,7 @@ var MHS_BERKAS_TA = /^ta_[a-z0-9_]{2,40}$/;
 // pemeriksa. Berlaku untuk semua jenis pengajuan; berkas dari prodi (surat pengantar, dll.) tetap mengikuti ALLOWED_EXT.
 var MHS_EXT = ['pdf', 'jpg', 'jpeg', 'png'];
 var MHS_JENIS = { kp: 'Kerja Praktik', lomba: 'laporan lomba', surat: 'surat', ta: 'seminar/sidang TA', luaran: 'laporan publikasi/luaran',
-                  yudisium: 'berkas yudisium', kabar: 'kabar kegiatan' };
+                  yudisium: 'berkas yudisium', kabar: 'kabar kegiatan', cuti: 'cuti akademik', undur_diri: 'pengunduran diri' };   // 231
 var MHS_STATUS_TEKS = { dikembalikan: 'dikembalikan untuk diperbaiki', ditolak: 'ditolak', disetujui: 'disetujui',
                         admin: 'disetujui dosen pembimbing dan sedang diperiksa admin' };
 
@@ -1299,7 +1346,8 @@ function mhsNim_(v) {
   return nim;
 }
 
-function mhsTautanTeks_(m, t) { return m.situs + 'pengajuan.html#t=' + t; }
+// 258: pengajuan yudisium punya halaman sendiri (pemilik 2026-12-04: "halaman yudisium jangan di pengajuan").
+function mhsTautanTeks_(m, t, jenis) { return m.situs + (jenis === 'yudisium' ? 'yudisium-mahasiswa.html' : 'pengajuan.html') + '#t=' + t; }
 
 // Email alternatif (104): alamat tersamar untuk layar, mis. an***@gmail.com.
 function mhsSamar_(email) {
@@ -1352,8 +1400,10 @@ function mhsAjukan_(cfg, req) {
   var tj = mhsTujuan_(cfg, m, nim, email);
   MailApp.sendEmail({ to: tj.to, name: 'Program Studi', subject: 'Tautan pengajuan ' + (MHS_JENIS[req.jenis] || '') + ' Anda',
     body: 'Halo ' + String(req.nama || '').trim() + ',\n\nPengajuan ' + (MHS_JENIS[req.jenis] || '') + ' Anda sudah dibuat '
-      + 'sebagai draf. Buka tautan pribadi berikut untuk mengunggah berkas, memeriksa isian, lalu menekan "Kirim untuk diperiksa":\n\n'
-      + mhsTautanTeks_(m, token) + '\n\nSimpan email ini; tautan yang sama dipakai untuk melihat proses pemeriksaan. '
+      + 'sebagai draf. Buka tautan pribadi berikut untuk mengunggah berkas' + (req.jenis === 'yudisium'   // 257: tanpa Kirim
+        ? ' satu per satu; tiap berkas langsung diperiksa admin prodi (tidak perlu dikirim):\n\n'
+        : ', memeriksa isian, lalu menekan "Kirim untuk diperiksa":\n\n')
+      + mhsTautanTeks_(m, token, req.jenis) + '\n\nSimpan email ini; tautan yang sama dipakai untuk melihat proses pemeriksaan. '
       + 'Jangan teruskan tautan ini ke orang lain.\n\nBila Anda tidak merasa mengajukan, abaikan email ini.' });
   return { ok: true, email: mhsTeksTujuan_(email, tj.alt) };
 }
@@ -1369,7 +1419,7 @@ function mhsTautanUlang_(cfg, req) {
   if (xs.length) {
     MailApp.sendEmail({ to: mhsTujuan_(cfg, m, nim, xs[0].email).to, name: 'Program Studi', subject: 'Tautan baru pengajuan Anda',
       body: 'Tautan baru pengajuan Anda (tautan lama tidak berlaku lagi):\n\n' + xs.map(function (x) {
-        return '- ' + (MHS_JENIS[x.jenis] || x.jenis) + (x.judul ? ' (' + x.judul + ')' : '') + ':\n  ' + mhsTautanTeks_(m, x.token);
+        return '- ' + (MHS_JENIS[x.jenis] || x.jenis) + (x.judul ? ' (' + x.judul + ')' : '') + ':\n  ' + mhsTautanTeks_(m, x.token, x.jenis);
       }).join('\n') + '\n\nJangan teruskan tautan ini ke orang lain.' });
   }
   return { ok: true, email: kampusU + ' (dan email alternatif, bila sudah aktif)' };
@@ -1399,7 +1449,7 @@ function mhsSimpan_(cfg, p, jenisBerkas, req, keterangan) {
 function mhsUnggah_(cfg, req) {
   var m = mhsConfig_();
   var p = rpc_(cfg, 'mhs_cek', { p_kunci: m.kunci, p_token: String(req.t || '') });
-  if (!p.boleh_ubah) throw new Error('Pengajuan sedang diperiksa; berkas tidak bisa ditambah.');
+  if (!p.boleh_ubah) throw new Error(p.pesan_tutup || 'Pengajuan sedang diperiksa; berkas tidak bisa ditambah.');   // 257
   var jb = String(req.jenis_berkas || '');
   var sah = p.jenis === 'yudisium' ? MHS_BERKAS_YUDISIUM.test(jb)
     : (MHS_BERKAS[p.jenis] || []).indexOf(jb) >= 0 || (p.jenis === 'ta' && MHS_BERKAS_TA.test(jb));
@@ -1408,6 +1458,10 @@ function mhsUnggah_(cfg, req) {
   if (p.berkas >= maks) throw new Error('Paling banyak ' + maks + ' berkas per pengajuan.');
   var ext = (String(req.filename || '').match(/\.([A-Za-z0-9]+)$/) || [, ''])[1].toLowerCase();
   if (MHS_EXT.indexOf(ext) < 0) throw new Error('Mahasiswa hanya bisa mengunggah PDF, JPG, atau PNG. Simpan berkas Word/Excel sebagai PDF dulu.');
+  // 253: formulir bertanda tangan dibubuhi QR oleh prodi pada PDF-nya, jadi harus PDF.
+  if (jb === 'formulir_ttd' && ext !== 'pdf') throw new Error('Formulir bertanda tangan diunggah sebagai PDF (hasil pindai/scan disimpan sebagai PDF).');
+  // 258 (pemilik 2026-12-04): berkas yudisium dinamai otomatis <Label>_<Nama Lengkap>_<NIM>.<ext>.
+  if (p.jenis === 'yudisium') req.filename = namaBerkasYud_(labelYud_(cfg, jb), p.nama, p.nim, ext);
   var file = mhsSimpan_(cfg, p, jb, req, 'Pengajuan mahasiswa #' + p.id + ' (' + jb + '), diunggah mahasiswa ' + p.nim);
   try {
     var id = rpc_(cfg, 'mhs_catat_berkas', { p_kunci: m.kunci, p_token: String(req.t), p_jenis: jb,
@@ -1425,6 +1479,7 @@ function mhsBerkas_(cfg, req, buang) {
   var url = rpc_(cfg, 'mhs_berkas', { p_kunci: m.kunci, p_token: String(req.t || ''), p_berkas: Number(req.berkas),
                                       p_buang: !!buang });
   if (buang) return buangBerkas_(cfg, url);
+  if (!url) throw new Error(BERKAS_DIHAPUS_TEKS);   // 234
   var file = DriveApp.getFileById(idBerkas_(url));
   if (!diDalamFolder_(file, cfg.folderId)) throw new Error('Berkas di luar folder prodi.');
   return isiBerkas_(file);
@@ -1535,11 +1590,458 @@ function hapusLampiranBimbingan_() {
   if (xs.length) Logger.log('Lampiran bimbingan TA dihapus (30 hari setelah lulus): ' + xs.length);
 }
 
+// Retensi berkas (instal-lengkap.sql, pemilik 2026-12-01): berkas pribadi mahasiswa dibuang dari Drive prodi 2 tahun
+// setelah lulus (pengecualian di berkas_kedaluwarsa: laporan KP, naskah TA, surat selesai KP, berkas dari prodi, lomba, luaran,
+// kabar, bukti LKPS). Tautan Drive milik mahasiswa hanya dilepas. Sekali sehari; tanpa patch 234: diam.
+var RETENSI_BERKAS_HARI = 'RETENSI_BERKAS_TERAKHIR';   // Script Property: tanggal WIB putaran terakhir
+function hapusBerkasKedaluwarsa_() {
+  var props = PropertiesService.getScriptProperties(), hari = tanggalWib_(new Date());
+  if (props.getProperty(RETENSI_BERKAS_HARI) === hari) return;
+  var cfg = readConfig_(), m = mhsConfig_(), xs;
+  try { xs = rpc_(cfg, 'mhs_berkas_kedaluwarsa', { p_kunci: m.kunci }) || []; }
+  catch (e) { if (/mhs_berkas_kedaluwarsa|schema cache/.test(e.message)) return; throw e; }
+  xs.forEach(function (x) {
+    if (!x.tautan) buangBerkasLama_(cfg, x.url, null);   // hanya berkas di folder prodi yang dibuang
+    rpc_(cfg, 'mhs_berkas_dihapus', { p_kunci: m.kunci, p_id: x.id });
+  });
+  if (xs.length < 200) props.setProperty(RETENSI_BERKAS_HARI, hari);   // 200 = batas sekali jalan: lanjut jam berikutnya
+  if (xs.length) Logger.log('Berkas mahasiswa dihapus (2 tahun setelah lulus): ' + xs.length);
+}
+var BERKAS_DIHAPUS_TEKS = 'Berkas ini sudah dihapus: berkas pribadi mahasiswa disimpan 2 tahun setelah lulus.';
+
 function mhsBukaProdi_(cfg, req) {
   var b = mhsBaca_(cfg, req.token, 'pengajuan_berkas', 'url', req.berkas);
+  if (!b.url) throw new Error(BERKAS_DIHAPUS_TEKS);   // 234
   var file = DriveApp.getFileById(idBerkas_(b.url));
   if (!diDalamFolder_(file, cfg.folderId)) throw new Error('Berkas di luar folder prodi.');
   return isiBerkas_(file);
+}
+
+// 253 (pemilik 2026-12-03): formulir cuti/undur diri yang sudah dibubuhi QR di peramban menggantikan pindaian mahasiswa
+// ("timpa scan asli"): berkas baru di folder yang sama, baris berkasnya diarahkan ke berkas baru oleh formulir_stempel_catat
+// (token login penyetuju; SQL memeriksa dosen wali/Kaprodi aktif dan tahapnya), lalu berkas lama dibuang ke Sampah Drive.
+function mhsStempel_(cfg, lecturer, req) {
+  var b = mhsBaca_(cfg, req.token, 'pengajuan_berkas', 'id,jenis,url', req.berkas);
+  if (b.jenis !== 'formulir_ttd' || !b.url) throw new Error('Bukan formulir bertanda tangan.');
+  var lama = DriveApp.getFileById(idBerkas_(b.url));
+  if (!diDalamFolder_(lama, cfg.folderId)) throw new Error('Berkas di luar folder prodi.');
+  var bytes = Utilities.base64Decode(String(req.data || ''));
+  if (bytes.length > 25 * 1024 * 1024) throw new Error('Formulir terlalu besar (> 25 MB).');
+  if (bytes.length < 8 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46) {
+    throw new Error('Hasil pembubuhan bukan PDF.');
+  }
+  var nama = lama.getName();
+  var baru = lama.getParents().next().createFile(Utilities.newBlob(bytes, 'application/pdf', nama));
+  baru.setDescription((lama.getDescription() || '') + '; dibubuhi QR oleh ' + lecturer.email);
+  var urlLama;
+  try {
+    urlLama = rpc_(cfg, 'formulir_stempel_catat', { p_berkas: Number(req.berkas), p_url: baru.getUrl(), p_nama: nama }, req.token);
+  } catch (e) {
+    baru.setTrashed(true);   // tidak tercatat: jangan tinggalkan berkas tak terpakai
+    throw e;
+  }
+  try { DriveApp.getFileById(idBerkas_(urlLama)).setTrashed(true); } catch (e) { /* berkas lama sudah tidak ada */ }
+  return { ok: true, name: nama };
+}
+
+// ---------- Tanda tangan dokumen (instal-lengkap.sql, pemilik 2026-12-03) ----------
+// Admin mengunggah PDF; Kaprodi aktif membubuhkan gambar tanda tangan dan paraf (spesimen miliknya, di Drive privat prodi) di
+// peramban; hasilnya menimpa PDF ajuan (berkas baru di folder yang sama, yang lama ke Sampah Drive). Email: ajuan baru ke
+// Kaprodi; ditandatangani/dikembalikan ke admin pengaju. Semua hak diperiksa SQL dengan token login pengirim.
+var TTD_PDF_MAKS = 25 * 1024 * 1024, TTD_GAMBAR_MAKS = 2 * 1024 * 1024;
+
+function ttdPdf_(data) {
+  var bytes = Utilities.base64Decode(String(data || ''));
+  if (bytes.length > TTD_PDF_MAKS) throw new Error('PDF terlalu besar (> 25 MB).');
+  if (bytes.length < 8 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46) throw new Error('Berkas bukan PDF.');
+  return bytes;
+}
+
+// Satu baris dengan token login (RLS menentukan boleh baca).
+function ttdBaca_(cfg, token, tabel, kolom, saring) {
+  var res = UrlFetchApp.fetch(cfg.url + '/rest/v1/' + tabel + '?select=' + kolom + (saring ? '&' + saring : ''),
+    { headers: { apikey: cfg.key, Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('Gagal membaca ' + tabel + ' (HTTP ' + res.getResponseCode() + ').');
+  return JSON.parse(res.getContentText())[0] || null;
+}
+
+function ttdKirim_(ke, subjek, isi) {
+  var e = ke && ke.email;
+  if (!e || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) || MailApp.getRemainingDailyQuota() < 1) return false;
+  MailApp.sendEmail({ to: e, name: 'Program Studi', subject: String(subjek).slice(0, 200), body: isi });
+  return true;
+}
+
+// Spesimen tanda tangan atau paraf (PNG/JPG, maks. 2 MB) di berkas-privat/tanda-tangan/spesimen/<email>; buang = paraf dihapus.
+function ttdSpesimenUnggah_(cfg, lecturer, req) {
+  var jenis = req.jenis === 'paraf' ? 'paraf' : 'ttd', baru = null;
+  if (!req.buang) {
+    var bytes = Utilities.base64Decode(String(req.data || ''));
+    if (bytes.length > TTD_GAMBAR_MAKS) throw new Error('Gambar spesimen terlalu besar (> 2 MB).');
+    var png = bytes.length > 8 && (bytes[0] & 0xff) === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+    var jpg = bytes.length > 3 && (bytes[0] & 0xff) === 0xff && (bytes[1] & 0xff) === 0xd8;
+    if (!png && !jpg) throw new Error('Spesimen harus gambar PNG (disarankan, latar transparan) atau JPG.');
+    var nama = jenis + '-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMdd-HHmmss') + (png ? '.png' : '.jpg');
+    baru = privatFolder_(cfg, ['tanda-tangan', 'spesimen', lecturer.email])
+      .createFile(Utilities.newBlob(bytes, png ? 'image/png' : 'image/jpeg', nama));
+    baru.setDescription('Spesimen ' + (jenis === 'ttd' ? 'tanda tangan' : 'paraf') + ' ' + lecturer.email + ' (254)');
+  }
+  var lama;
+  try {
+    lama = rpc_(cfg, 'ttd_spesimen_catat', { p_jenis: jenis, p_url: baru ? baru.getUrl() : null }, req.token);
+  } catch (e) {
+    if (baru) baru.setTrashed(true);
+    throw e;
+  }
+  buangBerkasLama_(cfg, lama, baru);
+  return { ok: true };
+}
+
+// Spesimen milik sendiri saja (RLS ttd_spesimen: dosen_id = me()).
+function ttdSpesimenBuka_(cfg, req) {
+  var r = ttdBaca_(cfg, req.token, 'ttd_spesimen', 'ttd_url,paraf_url', '');
+  var url = r && (req.jenis === 'paraf' ? r.paraf_url : r.ttd_url);
+  if (!url) throw new Error(req.jenis === 'paraf' ? 'Spesimen paraf belum diunggah.' : 'Spesimen tanda tangan belum diunggah.');
+  var file = DriveApp.getFileById(idBerkas_(url));
+  if (!diDalamFolder_(file, cfg.folderId)) throw new Error('Berkas di luar folder prodi.');
+  return isiBerkas_(file);
+}
+
+function ttdAjukan_(cfg, lecturer, req) {
+  var bytes = ttdPdf_(req.data), judul = String(req.judul || '').trim().slice(0, 200);
+  var nama = String(req.filename || 'dokumen.pdf').replace(/[\\\/:*?"<>|]+/g, ' ').trim().slice(0, 150) || 'dokumen.pdf';
+  if (!/\.pdf$/i.test(nama)) nama += '.pdf';
+  var tahun = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy');
+  var file = privatFolder_(cfg, ['tanda-tangan', 'dokumen', tahun]).createFile(Utilities.newBlob(bytes, 'application/pdf', nama));
+  file.setDescription('Ajuan tanda tangan: ' + judul + ', diunggah ' + lecturer.email + ' (254)');
+  var r;
+  try {
+    r = rpc_(cfg, 'ttd_dokumen_ajukan', { p_judul: judul, p_catatan: String(req.catatan || '').slice(0, 2000), p_nama: nama,
+                                          p_url: file.getUrl() }, req.token);
+  } catch (e) {
+    file.setTrashed(true);
+    throw e;
+  }
+  // 261: tidak ada email langsung; kabarTtd_ (pemicu per jam) mengirim sesudah 4 jam bila Kaprodi belum membuka ruang kerja.
+  // 262: dicentang Mendesak -> ditandai lalu email ke Kaprodi seketika (gagal karena kuota: antrean tanpa jeda).
+  if (req.mendesak) {
+    rpc_(cfg, 'ttd_dokumen_mendesak', { p_id: Number(r.id) }, req.token);
+    return { ok: true, id: r.id, kabar: ttdSeketika_(cfg, r.id) ? 'seketika' : 'antre' };
+  }
+  return { ok: true, id: r.id, kabar: 'antre' };
+}
+
+function ttdBuka_(cfg, req) {
+  var r = ttdBaca_(cfg, req.token, 'ttd_dokumen', 'id,url', 'id=eq.' + Number(req.id));
+  if (!r) throw new Error('Dokumen tidak ditemukan, atau Anda tidak berhak membukanya.');
+  if (!r.url) throw new Error('Berkas ini sudah dihapus dari Drive prodi.');
+  var file = DriveApp.getFileById(idBerkas_(r.url));
+  if (!diDalamFolder_(file, cfg.folderId)) throw new Error('Berkas di luar folder prodi.');
+  return isiBerkas_(file);
+}
+
+// "Timpa asli": berkas baru bernama sama di folder yang sama; dicatat ttd_dokumen_tandai (token Kaprodi); yang lama ke Sampah.
+function ttdSimpan_(cfg, lecturer, req) {
+  var r = ttdBaca_(cfg, req.token, 'ttd_dokumen', 'id,url,status', 'id=eq.' + Number(req.id));
+  if (!r || !r.url) throw new Error('Dokumen tidak ditemukan.');
+  if (r.status !== 'menunggu') throw new Error('Dokumen ini tidak sedang menunggu tanda tangan.');
+  var lama = DriveApp.getFileById(idBerkas_(r.url));
+  if (!diDalamFolder_(lama, cfg.folderId)) throw new Error('Berkas di luar folder prodi.');
+  var bytes = ttdPdf_(req.data), nama = lama.getName();
+  var baru = lama.getParents().next().createFile(Utilities.newBlob(bytes, 'application/pdf', nama));
+  baru.setDescription((lama.getDescription() || '') + '; ditandatangani ' + lecturer.email);
+  var x;
+  try {
+    x = rpc_(cfg, 'ttd_dokumen_tandai', { p_id: Number(req.id), p_url: baru.getUrl(), p_ttd: Number(req.ttd || 0),
+                                          p_paraf: Number(req.paraf || 0) }, req.token);
+  } catch (e) {
+    baru.setTrashed(true);
+    throw e;
+  }
+  buangBerkasLama_(cfg, x.url_lama, baru);
+  // 261: email ke pengaju lewat kabarTtd_; 262: dokumen mendesak seketika.
+  return { ok: true, name: nama, kabar: ttdSeketika_(cfg, req.id) ? 'seketika' : 'antre' };
+}
+
+function ttdKembalikan_(cfg, lecturer, req) {
+  rpc_(cfg, 'ttd_dokumen_kembalikan', { p_id: Number(req.id), p_catatan: String(req.catatan || '') }, req.token);
+  return { ok: true, kabar: ttdSeketika_(cfg, req.id) ? 'seketika' : 'antre' };   // 261 antrean; 262 mendesak seketika
+}
+
+// Subjek dan isi email tanda tangan dokumen (dipakai antrean 261 dan email seketika 262).
+function ttdEmail_(x, situs) {
+  var halaman = situs + 'tanda-tangan-dokumen.html', nama = (x.ke && x.ke.nama) || 'Bapak/Ibu';
+  var desak = x.mendesak ? 'MENDESAK: ' : '';
+  if (x.status === 'menunggu') {
+    return [desak + 'Dokumen menunggu tanda tangan Anda: ' + x.judul,
+      'Yth. ' + nama + ',\n\n' + ((x.pengaju && x.pengaju.nama) || 'Admin prodi') + ' mengajukan dokumen untuk ditandatangani'
+      + (x.mendesak ? ' dan menandainya MENDESAK' : '') + ':\n\n'
+      + '- Judul: ' + x.judul + '\n- Berkas: ' + x.nama_berkas + (x.catatan ? '\n- Catatan: ' + x.catatan : '') + '\n\n'
+      + 'Buka Ruang kerja > Tanda tangan dokumen untuk membubuhkan tanda tangan dan paraf:\n' + halaman
+      + '\n\nDokumen ini juga tampil di Tugas saya.'];
+  }
+  if (x.status === 'ditandatangani') {
+    return [desak + 'Dokumen sudah ditandatangani: ' + x.judul,
+      'Yth. ' + nama + ',\n\nDokumen "' + x.judul + '" sudah ditandatangani ' + ((x.pemutus && x.pemutus.nama) || 'Kaprodi') + '.\n\n'
+      + 'Unduh PDF bertanda tangan di Ruang kerja > Tanda tangan dokumen:\n' + halaman + '\n\n'
+      + 'Berkas disimpan ' + x.simpan_hari + ' hari, lalu dihapus otomatis dari Drive prodi.'];
+  }
+  return [desak + 'Dokumen dikembalikan: ' + x.judul,
+    'Yth. ' + nama + ',\n\nDokumen "' + x.judul + '" dikembalikan ' + ((x.pemutus && x.pemutus.nama) || 'Kaprodi')
+    + ' tanpa ditandatangani.\n\nCatatan:\n' + String(x.catatan_penanda || '').trim()
+    + '\n\nPerbaiki lalu ajukan lagi di Ruang kerja > Tanda tangan dokumen:\n' + halaman];
+}
+
+// 262 (pemilik 2026-12-04): dokumen mendesak dikabarkan seketika (juga di luar jam kerja). true = terkirim dan ditandai;
+// false = bukan mendesak, sudah dikabarkan, atau gagal (kuota habis: antrean per jam mengirimnya tanpa jeda).
+function ttdSeketika_(cfg, id) {
+  var m = mhsConfig_(), x;
+  try { x = rpc_(cfg, 'ttd_kabar_satu', { p_kunci: m.kunci, p_id: Number(id) }); }
+  catch (e) { if (/ttd_kabar_satu|schema cache/.test(e.message)) return false; throw e; }
+  if (!x || !x.perlu) return false;
+  var e = ttdEmail_(x, m.situs);
+  if (!ttdKirim_(x.ke, e[0], e[1])) return false;
+  rpc_(cfg, 'ttd_kabar_tandai', { p_kunci: m.kunci, p_id: x.id, p_status: x.status });
+  return true;
+}
+
+// 261 (pemilik 2026-12-04, hemat kuota): dari kirimKabarPemeriksa (jam kerja). Ajuan -> Kaprodi aktif; ditandatangani atau
+// dikembalikan -> pengaju. Dikirim paling cepat KABAR_JEDA_MENIT sesudah kejadian, sekali per status (ttd_kabar_tandai);
+// lewat (penerima sudah membuka ruang kerja sesudah kejadian, atau PDF sudah diunduh) ditandai tanpa email. Tanpa patch 261: diam.
+function kabarTtd_(cfg, m) {
+  var xs;
+  try { xs = rpc_(cfg, 'ttd_kabar_antrean', { p_kunci: m.kunci, p_menit: KABAR_JEDA_MENIT }) || []; }
+  catch (e) { if (/ttd_kabar_antrean|schema cache/.test(e.message)) return; throw e; }
+  var n = 0, lewat = 0;
+  for (var i = 0; i < xs.length; i++) {
+    var x = xs[i], tandai = function () { rpc_(cfg, 'ttd_kabar_tandai', { p_kunci: m.kunci, p_id: x.id, p_status: x.status }); };
+    if (x.lewat) { tandai(); lewat++; continue; }
+    if (MailApp.getRemainingDailyQuota() < 10) break;   // sisakan kuota untuk tautan pengajuan mahasiswa
+    var e = ttdEmail_(x, m.situs), terkirim = ttdKirim_(x.ke, e[0], e[1]);
+    if (!terkirim) {
+      if (MailApp.getRemainingDailyQuota() < 1) break;   // kuota habis: dicoba lagi pada putaran berikutnya
+      tandai(); lewat++; continue;                         // alamat tidak sah: tidak dicoba terus
+    }
+    tandai(); n++;
+  }
+  if (n || lewat) Logger.log('Tanda tangan dokumen: ' + n + ' email, ' + lewat + ' dilewati (sudah dibuka).');
+}
+
+// 255 (pemilik 2026-12-03): admin menghapus berkas sekarang. SQL (token admin) memeriksa hak dan mencatat dihapus; berkas
+// Drive lalu dibuang ke Sampah (hanya yang ada di folder prodi), sama dengan hapus otomatis.
+function ttdHapus_(cfg, req) {
+  var url = rpc_(cfg, 'ttd_dokumen_hapus', { p_id: Number(req.id) }, req.token);
+  buangBerkasLama_(cfg, url, null);
+  return { ok: true };
+}
+
+// ---------- Yudisium per berkas (instal-lengkap.sql, pemilik 2026-12-03) ----------
+// Berkas lama yang digantikan unggahan baru (berkas belum benar) dibuang ke Sampah tiap jam, hanya yang ada di folder prodi.
+// Tanpa patch 257: diam.
+function buangAntreBerkas_() {
+  var cfg = readConfig_(), m = mhsConfig_(), xs;
+  try { xs = rpc_(cfg, 'berkas_buang_ambil', { p_kunci: m.kunci }) || []; }
+  catch (e) { if (/berkas_buang_ambil|schema cache/.test(e.message)) return; throw e; }
+  xs.forEach(function (x) {
+    buangBerkasLama_(cfg, x.url, null);
+    rpc_(cfg, 'berkas_buang_selesai', { p_kunci: m.kunci, p_id: x.id });
+  });
+  if (xs.length) Logger.log('Berkas lama dibuang: ' + xs.length);
+}
+
+// Email ringkasan ke mahasiswa (jam kerja): berkas yang ditolak beserta alasannya, atau kabar lengkap. Paling sering sekali
+// sejam per mahasiswa (yudisium_kabar_antre). Tautan pengajuan TIDAK diperbarui (tautan lama tetap berlaku).
+function kabarYudisium_(cfg, m) {
+  var xs;
+  try { xs = rpc_(cfg, 'yudisium_kabar_antre', { p_kunci: m.kunci }) || []; }
+  catch (e) { if (/yudisium_kabar_antre|schema cache/.test(e.message)) return; throw e; }
+  var n = 0;
+  xs.forEach(function (x) {
+    if (MailApp.getRemainingDailyQuota() < 10) return;   // sisakan kuota untuk tautan pengajuan
+    var nim = String(x.nim || '').trim(), utama = String(x.email || '').trim() || (nim ? nim + '@' + m.domain : '');
+    if (!utama) return;
+    var tuju = nim ? mhsTujuan_(cfg, m, nim, utama) : { to: utama, alt: '' };
+    var per = x.periode ? ' (' + x.periode + ')' : '', subjek, isi;
+    if (x.lengkap && !(x.ditolak || []).length) {
+      subjek = 'Berkas yudisium lengkap' + per;
+      isi = 'Semua berkas wajib yudisium Anda sudah diperiksa admin prodi dan dinyatakan benar.\n\n'
+        + 'Tidak ada yang perlu diunggah lagi. Daftar mahasiswa yang lengkap diteruskan prodi ke fakultas.';
+    } else {
+      subjek = 'Berkas yudisium perlu diperbaiki' + per;
+      isi = 'Admin prodi sudah memeriksa berkas yudisium Anda. Berkas berikut ditolak:\n\n'
+        + (x.ditolak || []).map(function (d) { return '- ' + d.label + ': ' + (d.catatan || ''); }).join('\n')
+        + '\n\nBerkas benar: ' + x.benar + ' dari ' + x.wajib + ' berkas wajib.\n\n'
+        + 'Unggah berkas pengganti lewat tautan pengajuan yudisium dari email sebelumnya; berkas lama otomatis dihapus.\n'
+        + 'Tautan hilang? Minta tautan baru di ' + m.situs + 'yudisium-mahasiswa.html#tautan';
+    }
+    MailApp.sendEmail({ to: tuju.to, name: 'Program Studi', subject: subjek,
+      body: 'Yth. ' + x.nama + ' (' + nim + '),\n\n' + isi + '\n\nEmail ini dikirim otomatis; mohon tidak dibalas.' });
+    rpc_(cfg, 'yudisium_kabar_terkirim', { p_kunci: m.kunci, p_id: x.id });
+    n++;
+  });
+  if (n) Logger.log('Ringkasan yudisium terkirim: ' + n);
+}
+
+// Salin ke folder fakultas: <folder>/<NIM>_<Nama>/<urut dua angka>_<label>.<ext>. Hanya berkas benar yang belum tersalin
+// ke folder itu; salinan usang (berkasnya ditolak/diganti) dibuang dulu. Dibatasi ~4,5 menit; halaman memanggil lagi
+// selama sisa > 0. Folder fakultas harus bisa disunting akun prodi (dibagikan "siapa saja yang memiliki link: editor").
+function yudSalin_(cfg, req) {
+  var mulai = Date.now(), per = Number(req.periode);
+  var d = rpc_(cfg, 'yudisium_salin_daftar', { p_periode: per }, req.token);
+  var tujuan;
+  try { tujuan = DriveApp.getFolderById(d.folder_id); tujuan.getName(); }
+  catch (e) { throw new Error('Folder fakultas tidak bisa dibuka akun prodi. Pastikan tautannya "siapa saja yang memiliki link" sebagai Editor.'); }
+  var dibuang = 0, disalin = 0, gagal = [], sisa = 0;
+  (d.lama || []).forEach(function (s) {
+    try { DriveApp.getFileById(idBerkas_(s.url)).setTrashed(true); } catch (e) { /* sudah tidak ada atau bukan milik prodi */ }
+    rpc_(cfg, 'yudisium_salin_buang', { p_salinan: s.id }, req.token);
+    dibuang++;
+  });
+  var tambahan = d.tambahan || {}, folder = {};
+  (d.berkas || []).forEach(function (b) {
+    if (Date.now() - mulai > 270000) { sisa++; return; }
+    try {
+      var src = DriveApp.getFileById(idBerkas_(b.url));
+      var ext = (String(b.nama || src.getName()).match(/\.([A-Za-z0-9]{1,5})$/) || [, ''])[1].toLowerCase();
+      var nomor = 0;
+      if (b.jenis === 'yud_bukti_tambahan') {
+        tambahan[b.pengajuan_id] = (Number(tambahan[b.pengajuan_id]) || 0) + 1;
+        nomor = tambahan[b.pengajuan_id];
+      }
+      var nama = namaBerkasYud_(b.label, b.mahasiswa, b.nim, ext, nomor);   // 258: <Label>_<Nama Lengkap>_<NIM>.<ext>
+      var kunciF = b.nim + '_' + b.mahasiswa;
+      if (!folder[kunciF]) folder[kunciF] = childFolder_(tujuan, safeName_(kunciF));
+      var salin = src.makeCopy(nama, folder[kunciF]);
+      rpc_(cfg, 'yudisium_salin_catat', { p_periode: per, p_berkas: b.id, p_url: salin.getUrl() }, req.token);
+      disalin++;
+    } catch (e) {
+      gagal.push(b.nim + ' ' + b.label + ': ' + (b.tautan ? 'tautan Drive mahasiswa tidak bisa dibuka akun prodi' : e.message));
+    }
+  });
+  var rekap = null;
+  if (!sisa && Array.isArray(req.rekap) && req.rekap.length > 1 && req.rekap.length <= 3000) {
+    try { rekap = tulisRekapYud_(tujuan, req.rekap, String(req.periode_nama || '')); }
+    catch (e) { gagal.push('Rekap kelengkapan: ' + e.message); }
+  }
+  return { ok: true, disalin: disalin, dibuang: dibuang, gagal: gagal, sisa: sisa, rekap: rekap };
+}
+
+// Form yudisium (259, pemilik 2026-12-04): PDF dari peramban disimpan di folder mahasiswa (sama dengan unggahan mahasiswa,
+// mhsFolder_), dinamai <Label>_<Nama>_<NIM>.pdf, lalu dicatat yudisium_form_catat (token login: admin, Kaprodi, atau
+// pembimbing). Versi lama masuk berkas_buang_antre (dibuang pemicu jam). Gagal catat = berkas baru dibuang.
+function yudFormSimpan_(cfg, req) {
+  var s = rpc_(cfg, 'yudisium_form_siap', { p_id: Number(req.id), p_form: String(req.form || '') }, req.token);
+  var bytes = Utilities.base64Decode(String(req.data || ''));
+  if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Error('PDF form kosong atau terlalu besar.');
+  if (String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== '%PDF') throw new Error('Berkas bukan PDF.');
+  var nama = namaBerkasYud_(s.label, s.nama, s.nim, 'pdf');
+  var folder = privatFolder_(cfg, ['mahasiswa', 'yudisium', String(s.tahun), s.nim + ' ' + s.nama]);
+  var file = folder.createFile(Utilities.newBlob(bytes, 'application/pdf', nama));
+  file.setDescription('Pengajuan mahasiswa #' + s.id + ' (form ' + req.form + '), dibuat otomatis');
+  try {
+    var r = rpc_(cfg, 'yudisium_form_catat', { p_id: Number(req.id), p_form: String(req.form), p_url: file.getUrl(), p_nama: nama }, req.token);
+    return { ok: true, id: r.id, lengkap: r.lengkap, nama: nama };
+  } catch (e) {
+    file.setTrashed(true);
+    throw e;
+  }
+}
+
+// Nama berkas yudisium (258, pemilik 2026-12-04): <Label>_<Nama Lengkap>_<NIM>.<ext>; Bukti tambahan ke-n = "Bukti tambahan n".
+// Sama dengan namaBerkasYudisium di site/pengajuan-mhs.js.
+function namaBerkasYud_(label, nama, nim, ext, nomor) {
+  var aman = function (s) { return String(s == null ? '' : s).replace(/[\\\/:*?"<>|\r\n\t]+/g, '_').replace(/\s+/g, ' ').trim(); };
+  var dasar = aman(label || 'Berkas') + (nomor ? ' ' + nomor : '') + '_' + aman(nama) + '_' + aman(nim);
+  return dasar.slice(0, 180) + (ext ? '.' + String(ext).toLowerCase() : '');
+}
+function labelYud_(cfg, kode) {
+  var xs = rpc_(cfg, 'yudisium_berkas_daftar', {}) || [];
+  for (var i = 0; i < xs.length; i++) if (xs[i].kode === kode) return xs[i].label;
+  return 'Berkas';
+}
+
+// Rekap kelengkapan di folder induk fakultas (pemilik 2026-12-04: Google Spreadsheet, diganti list baru tiap Salin).
+// Satu spreadsheet di luar folder mahasiswa; isinya dikosongkan lalu ditulis ulang sehingga tautannya tetap.
+// Baris dari halaman (= "Unduh CSV" di yudisium.html; admin sudah dicek yudisium_salin_daftar), ditambah kolom Folder.
+var REKAP_YUD_NAMA = '00_Rekap kelengkapan yudisium';
+var REKAP_YUD_WARNA = { 'benar': '#d9ead3', 'Lengkap': '#d9ead3', 'ditolak': '#f4cccc', 'menunggu diperiksa': '#fff2cc' };
+function tulisRekapYud_(tujuan, rows, periodeNama) {
+  // Sel teks: tanpa rumus dari data mahasiswa (awalan = + - @ dipaksa jadi teks).
+  var sel = function (v) {
+    if (typeof v === 'number' && isFinite(v)) return v;
+    var s = String(v == null ? '' : v).slice(0, 500);
+    return /^[=+\-@]/.test(s) ? "'" + s : s;
+  };
+  var lebar = rows[0].length;
+  var data = rows.map(function (r) {
+    var x = (Array.isArray(r) ? r : []).slice(0, lebar).map(sel);
+    while (x.length < lebar) x.push('');
+    return x;
+  });
+  // Kolom Folder: tautan ke folder NIM_Nama bila sudah ada salinan (kolom 2 = NIM, 3 = Nama).
+  data[0].push('Folder');
+  for (var i = 1; i < data.length; i++) {
+    var it = tujuan.getFoldersByName(safeName_(String(rows[i][1]) + '_' + String(rows[i][2])));
+    data[i].push(it.hasNext() ? it.next().getUrl() : '');
+  }
+  var lama = tujuan.getFilesByName(REKAP_YUD_NAMA + '.csv');   // versi CSV sebelumnya (2026-12-04)
+  while (lama.hasNext()) lama.next().setTrashed(true);
+  var ss = null, status = 'diperbarui', ada = tujuan.getFilesByName(REKAP_YUD_NAMA);
+  while (ada.hasNext() && !ss) {
+    var f = ada.next();
+    if (f.getMimeType() === MimeType.GOOGLE_SHEETS) ss = SpreadsheetApp.openById(f.getId());
+  }
+  if (!ss) {
+    ss = SpreadsheetApp.create(REKAP_YUD_NAMA);
+    DriveApp.getFileById(ss.getId()).moveTo(tujuan);
+    status = 'dibuat';
+  }
+  var sh = ss.getSheetByName('Kelengkapan') || ss.getSheets()[0].setName('Kelengkapan');
+  sh.clear();
+  var n = data.length, m = data[0].length, folderKol = m;
+  sh.getRange(1, 2, n, 1).setNumberFormat('@');   // NIM tetap teks
+  sh.getRange(1, 1, n, m).setValues(data.map(function (r) {
+    return r.map(function (v, j) { return j === folderKol - 1 && v ? 'buka' : v; });
+  }));
+  for (var k = 1; k < n; k++) {
+    if (data[k][folderKol - 1]) sh.getRange(k + 1, folderKol).setRichTextValue(
+      SpreadsheetApp.newRichTextValue().setText('buka').setLinkUrl(data[k][folderKol - 1]).build());
+  }
+  sh.getRange(1, 1, n, m).setBackgrounds(data.map(function (r, a) {
+    return r.map(function (v) { return a === 0 ? '#e8eaed' : (REKAP_YUD_WARNA[v] || null); });
+  }));
+  sh.getRange(1, 1, 1, m).setFontWeight('bold').setWrap(true).setVerticalAlignment('top');
+  sh.setFrozenRows(1); sh.setFrozenColumns(3);
+  sh.autoResizeColumns(1, 4);
+  if (m > 6) sh.setColumnWidths(6, m - 5, 130);
+  var ket = ss.getSheetByName('Keterangan') || ss.insertSheet('Keterangan');
+  ket.clear();
+  ket.getRange(1, 1, 6, 2).setValues([
+    ['Rekap kelengkapan berkas yudisium', ''],
+    ['Periode', sel(periodeNama)],
+    ['Diperbarui', Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm') + ' WIB'],
+    ['Lengkap', 'semua berkas wajib sudah diperiksa benar oleh admin prodi'],
+    ['Warna', 'hijau = benar, kuning = menunggu diperiksa, merah = ditolak, kosong = belum ada'],
+    ['Catatan', 'Lembar ini diganti otomatis tiap kali admin prodi menekan Salin berkas; jangan disunting.']]);
+  ket.getRange(1, 1).setFontWeight('bold'); ket.autoResizeColumns(1, 2);
+  return { status: status, url: ss.getUrl() };
+}
+
+// Hapus otomatis (pemilik 2026-12-03): berkas yang sudah diputuskan dibuang dari Drive setelah lama simpan (pengaturan
+// ttd_dokumen_simpan_hari). Sekali sehari dari kirimKabarPemeriksa; tanpa patch 254: diam.
+var TTD_HAPUS_HARI = 'TTD_HAPUS_TERAKHIR';   // Script Property: tanggal WIB putaran terakhir
+function hapusTtdKedaluwarsa_() {
+  var props = PropertiesService.getScriptProperties(), hari = tanggalWib_(new Date());
+  if (props.getProperty(TTD_HAPUS_HARI) === hari) return;
+  var cfg = readConfig_(), m = mhsConfig_(), xs;
+  try { xs = rpc_(cfg, 'ttd_dokumen_kedaluwarsa', { p_kunci: m.kunci }) || []; }
+  catch (e) { if (/ttd_dokumen_kedaluwarsa|schema cache/.test(e.message)) return; throw e; }
+  xs.forEach(function (x) {
+    buangBerkasLama_(cfg, x.url, null);
+    rpc_(cfg, 'ttd_dokumen_dihapus', { p_kunci: m.kunci, p_id: x.id });
+  });
+  if (xs.length < 200) props.setProperty(TTD_HAPUS_HARI, hari);   // 200 = batas sekali jalan: lanjut jam berikutnya
+  if (xs.length) Logger.log('Dokumen tanda tangan dihapus (lama simpan lewat): ' + xs.length);
 }
 
 // Surat pengantar (admin) atau berkas lain dari prodi; dicatat dengan token login pengunggah.
@@ -1561,11 +2063,14 @@ function mhsUnggahProdi_(cfg, lecturer, req) {
 // ---------- Email ke pemeriksa (123/124-patch-kabar-pemeriksa*.sql, pemilik 2026-11-20) ----------
 // Pemicu per jam (kirimKabarPemeriksa), HANYA pada jam kerja (Senin-Jumat 09.00-16.00 WIB, bukan hari libur di tabel
 // hari_libur, instal-lengkap.sql). Basis data menentukan yang jatuh tempo dan penerimanya:
-//   - 1 jam setelah pengajuan masuk tahap dan belum diputuskan: pemeriksa yang belum membuka ruang kerja sejak itu;
-//   - 24 jam setelah masuk dan masih belum diputuskan: pengingat ke semua pemeriksa tahap itu (sekali).
+//   - 4 jam setelah pengajuan masuk tahap dan belum diputuskan: pemeriksa yang belum membuka ruang kerja sejak itu;
+//   - 24 jam setelah masuk dan masih belum diputuskan: pengingat, juga hanya ke yang belum membuka ruang kerja (261).
 // Kuota email habis: tidak ditandai, dicoba lagi pada putaran berikutnya.
 // Pasang pemicunya SEKALI: di editor pilih fungsi pasangPemicuKabarPemeriksa lalu Run (izinkan akses).
-var KABAR_PEMERIKSA_MENIT = 60;          // pemilik 2026-11-20: "jika dalam satu jam belum di-approve"
+// 261 (pemilik 2026-12-04, hemat kuota): email kabar tugas ke dosen/staf dibuat paling cepat 4 jam sesudah tugas muncul, dan
+// dilewati bila penerima sudah membuka ruang kerja sejak itu (tugasnya tampil di Tugas saya). Juga lab (244) dan tanda tangan (254).
+var KABAR_JEDA_MENIT = 4 * 60;           // pemilik 2026-12-04: jeda 4 jam
+var KABAR_PEMERIKSA_MENIT = KABAR_JEDA_MENIT;   // dulu 60 (pemilik 2026-11-20)
 var KABAR_PEMERIKSA_PENGINGAT = 24 * 60; // pemilik 2026-11-20: sudah di ruang kerja tapi 24 jam belum di-approve
 var KABAR_PEMERIKSA_JAM = [9, 16];       // pemilik 2026-11-20: jam kerja 9-16 (WIB), hari kerja
 var KABAR_PEMERIKSA_ZONA = 'Asia/Jakarta';
@@ -1616,13 +2121,13 @@ function kabariPemeriksa_(cfg, m, id) {
   MailApp.sendEmail({ to: ke.join(','), name: 'Program Studi',
     subject: ((ingat ? 'Pengingat: belum diperiksa 24 jam: ' : 'Menunggu pemeriksaan: ') + jenis + ' ' + x.nama + ' (' + x.nim + ')').slice(0, 200),
     body: 'Yth. Bapak/Ibu,\n\nPengajuan berikut menunggu pemeriksaan ' + siapa
-      + (ingat ? ' dan belum diputuskan lebih dari 24 jam' : ' lebih dari satu jam') + ':\n\n'
+      + (ingat ? ' dan belum diputuskan lebih dari 24 jam' : ' lebih dari ' + Math.round(KABAR_PEMERIKSA_MENIT / 60) + ' jam') + ':\n\n'
       + '- Mahasiswa: ' + x.nama + ' (' + x.nim + ')\n- Jenis: ' + jenis + '\n- Judul: ' + (x.judul || '-') + '\n\n'
       + 'Buka Ruang kerja > Kemahasiswaan > Pengajuan mahasiswa:\n' + m.situs + 'pengajuan-mahasiswa.html\n\n'
       + (ingat ? 'Ini pengingat terakhir untuk tahap ini.' : 'Bila belum diputuskan dalam 24 jam, dikirim satu pengingat lagi.')
       + ' Pengajuan yang sama juga tampil di Tugas saya.' });
   tandai();
-  return ingat ? 'pengingat 24 jam' : 'kabar 1 jam';
+  return ingat ? 'pengingat 24 jam' : 'kabar pertama';
 }
 
 // Dijalankan pemicu per jam (tanpa garis bawah supaya bisa dipilih di daftar pemicu). Di luar jam kerja tidak mengirim apa pun;
@@ -1632,6 +2137,9 @@ function kirimKabarPemeriksa() {
   laporAppsScript_();
   kirimPeringatanKeamanan_();   // 126: kapan pun, tidak menunggu jam kerja
   try { hapusLampiranBimbingan_(); } catch (e) { Logger.log('Lampiran bimbingan: ' + e.message); }   // 179: sekali sehari
+  try { hapusBerkasKedaluwarsa_(); } catch (e) { Logger.log('Retensi berkas: ' + e.message); }      // 234: sekali sehari
+  try { hapusTtdKedaluwarsa_(); } catch (e) { Logger.log('Tanda tangan dokumen: ' + e.message); }   // 254: sekali sehari
+  try { buangAntreBerkas_(); } catch (e) { Logger.log('Buang berkas lama: ' + e.message); }   // 257: tiap jam
   if (!jamKerja_()) { Logger.log('Di luar jam kerja (Senin-Jumat 09.00-16.00 WIB): tidak mengirim.'); return; }
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return;   // putaran sebelumnya masih berjalan
@@ -1640,6 +2148,12 @@ function kirimKabarPemeriksa() {
     var libur = liburMingguIni_(cfg), hariIni = tanggalWib_(new Date());
     if (libur[hariIni]) { Logger.log('Hari libur (' + libur[hariIni] + '): tidak mengirim.'); return; }
     try { ringkasanMingguan_(cfg, m, libur); } catch (e) { Logger.log('Ringkasan mingguan: ' + e.message); }
+    try { kabarMahasiswa_(cfg, m); } catch (e) { Logger.log('Kabar mahasiswa: ' + e.message); }   // 263
+    try { pengingatMahasiswa_(cfg, m); } catch (e) { Logger.log('Pengingat mahasiswa: ' + e.message); }   // 183
+    try { ajakanMahasiswa_(cfg, m); } catch (e) { Logger.log('Ajakan mahasiswa: ' + e.message); }   // 233
+    try { kabarPermintaanUji_(cfg, m); } catch (e) { Logger.log('Permintaan pengujian: ' + e.message); }   // 244
+    try { kabarTtd_(cfg, m); } catch (e) { Logger.log('Tanda tangan dokumen: ' + e.message); }   // 261
+    try { kabarYudisium_(cfg, m); } catch (e) { Logger.log('Ringkasan yudisium: ' + e.message); }   // 257
     var ids = rpc_(cfg, 'mhs_pemeriksa_antrean', { p_kunci: m.kunci, p_jam1: KABAR_PEMERIKSA_MENIT, p_jam24: KABAR_PEMERIKSA_PENGINGAT }) || [];
     ids.forEach(function (id) {
       var h;
@@ -1650,10 +2164,126 @@ function kirimKabarPemeriksa() {
   } finally { lock.releaseLock(); }
 }
 
+// ---------- Permintaan pengujian laboratorium dari publik (instal-lengkap.sql, pemilik 2026-12-02) ----------
+// Dari kirimKabarPemeriksa (jam kerja, hari kerja, bukan hari libur): permintaan baru yang belum dikabarkan dikirim ke kepala lab
+// aktif lab itu (tanpa kepala lab: admin aktif), sekali per permintaan (lab_permintaan_tandai). Balasan langsung ke pemohon
+// (replyTo). Tanpa patch 244: diam.
+function kabarPermintaanUji_(cfg, m) {
+  var xs;
+  try { xs = rpc_(cfg, 'lab_permintaan_antrean', { p_kunci: m.kunci, p_menit: KABAR_JEDA_MENIT }) || []; }
+  catch (e) { if (/lab_permintaan_antrean|schema cache/.test(e.message)) return; throw e; }
+  var n = 0;
+  xs.forEach(function (x) {
+    // 261: semua penerima sudah membuka ruang kerja sejak permintaan masuk (tampil di Tugas saya): ditandai tanpa email.
+    if (x.dilihat) { rpc_(cfg, 'lab_permintaan_tandai', { p_kunci: m.kunci, p_id: x.id }); return; }
+    var ke = (x.penerima || []).filter(function (s) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(s || '')); });
+    if (!ke.length) return;   // belum ada penerima: dicoba lagi pada putaran berikutnya
+    if (MailApp.getRemainingDailyQuota() < ke.length + 10) return;   // sisakan kuota untuk tautan pengajuan mahasiswa
+    var baris = [['Kode', x.kode], ['Laboratorium', x.laboratorium], ['Jenis uji', x.layanan],
+      ['Pemohon', x.nama + (x.instansi ? ', ' + x.instansi : '')], ['Email', x.email], ['Telepon', x.telepon],
+      ['Jumlah contoh', x.jumlah_contoh], ['Rencana tanggal', x.rencana_tanggal ? tglPanjang_(x.rencana_tanggal) : '']]
+      .filter(function (b) { return b[1] !== null && b[1] !== undefined && String(b[1]) !== ''; })
+      .map(function (b) { return '- ' + b[0] + ': ' + b[1]; }).join('\n');
+    MailApp.sendEmail({ to: ke.join(','), name: 'Program Studi', replyTo: x.email,
+      subject: ('Permintaan pengujian baru: ' + x.layanan + ' (' + x.laboratorium + ')').slice(0, 200),
+      body: 'Yth. Bapak/Ibu Kepala Laboratorium,\n\nAda permintaan pengujian baru dari situs program studi:\n\n' + baris
+        + '\n\nKebutuhan pengujian:\n' + x.rincian + '\n\n'
+        + 'Balas email ini untuk menghubungi pemohon langsung. Setelah itu ubah statusnya di Ruang kerja > Kelola permintaan pengujian:\n'
+        + m.situs + 'kelola-permintaan-uji.html\n\nPermintaan ini juga tampil di Tugas saya.' });
+    rpc_(cfg, 'lab_permintaan_tandai', { p_kunci: m.kunci, p_id: x.id });
+    n++;
+  });
+  if (n) Logger.log('Permintaan pengujian dikabarkan: ' + n);
+}
+
+// ---------- Pengingat email ke mahasiswa (instal-lengkap.sql, pemilik 2026-11-26) ----------
+// Dari kirimKabarPemeriksa (jam kerja, hari kerja, bukan hari libur): jadwal seminar/sidang 1-3 hari sebelumnya dan batas
+// revisi 0-3 hari sebelumnya, masing-masing sekali per tanggal (dicatat mhs_pengingat_catat). Tanpa patch 183: diam.
+var TAHAP_TA_TEKS = { seminar_proposal: 'seminar proposal', seminar_kemajuan: 'seminar kemajuan', sidang_akhir: 'sidang akhir' };
+function tglPanjang_(iso) {
+  var x = String(iso || '').slice(0, 10).split('-');
+  return x.length === 3 ? Number(x[2]) + ' ' + BULAN_ID[Number(x[1]) - 1] + ' ' + x[0] : String(iso || '');
+}
+function pengingatMahasiswa_(cfg, m) {
+  var xs;
+  try { xs = rpc_(cfg, 'mhs_pengingat_antrean', { p_kunci: m.kunci }) || []; }
+  catch (e) { if (/mhs_pengingat_antrean|schema cache/.test(e.message)) return; throw e; }
+  var n = 0;
+  xs.forEach(function (x) {
+    if (MailApp.getRemainingDailyQuota() < 10) return;   // sisakan kuota untuk tautan pengajuan
+    var nim = String(x.nim || '').trim();
+    var utama = String(x.email || '').trim() || (nim ? nim + '@' + m.domain : '');
+    if (!utama) return;
+    var tuju = nim ? mhsTujuan_(cfg, m, nim, utama) : { to: utama, alt: '' };
+    var tahap = TAHAP_TA_TEKS[x.tahap] || 'seminar/sidang TA';
+    var subjek, isi;
+    if (x.jenis === 'jadwal') {
+      subjek = 'Pengingat: ' + tahap + ' TA pada ' + tglPanjang_(x.tanggal);
+      isi = 'Yth. ' + (x.nama || 'Mahasiswa') + ',\n\nIni pengingat ' + tahap + ' Tugas Akhir Anda:\n\n'
+        + 'Judul   : ' + (x.judul || '-') + '\nTanggal : ' + tglPanjang_(x.tanggal) + (x.jam ? '\nJam     : ' + x.jam : '')
+        + (x.ruang ? '\nRuang   : ' + x.ruang : '') + (x.tautan_daring ? '\nDaring  : ' + x.tautan_daring : '')
+        + '\n\nSiapkan bahan presentasi dan pastikan jadwal ini sudah Anda input ke SIUP.';
+    } else {
+      subjek = 'Pengingat: batas revisi ' + tahap + ' TA ' + tglPanjang_(x.tanggal);
+      isi = 'Yth. ' + (x.nama || 'Mahasiswa') + ',\n\nBatas revisi ' + tahap + ' Tugas Akhir Anda adalah ' + tglPanjang_(x.tanggal)
+        + '.\n\nJudul: ' + (x.judul || '-') + (x.catatan_revisi ? '\n\nCatatan revisi:\n' + x.catatan_revisi : '')
+        + '\n\nSerahkan naskah revisi kepada pembimbing sebelum batas itu; Koordinator TA menandai revisi selesai setelah '
+        + 'dikonfirmasi pembimbing.';
+    }
+    isi += '\n\nRincian ada di tautan pribadi pengajuan Anda (panel Kemajuan TA). Tautan hilang? Minta tautan baru di '
+      + m.situs + 'pengajuan.html\n\nEmail ini dikirim otomatis oleh situs prodi.';
+    MailApp.sendEmail({ to: tuju.to, name: 'Program Studi', subject: subjek, body: isi });
+    rpc_(cfg, 'mhs_pengingat_catat', { p_kunci: m.kunci, p_jadwal: x.jadwal_id, p_jenis: x.jenis, p_tanggal: x.tanggal });
+    n++;
+  });
+  if (n) Logger.log('Pengingat mahasiswa terkirim: ' + n);
+}
+
+// ---------- Ajakan ke mahasiswa (instal-lengkap.sql, pemilik 2026-12-01) ----------
+// Draf/dikembalikan yang 7 hari tanpa aktivitas (maks. 2 kali per periode) dan satu ajakan menilai layanan (194) 1–30 hari
+// sesudah status akhir. 263: tanpa tautan baru (tautan lama tetap berlaku; yang hilang diminta ulang). Tanpa patch 233: diam.
+var AJAKAN_MAKS_PER_PUTARAN = 20;
+function ajakanMahasiswa_(cfg, m) {
+  var xs;
+  try { xs = rpc_(cfg, 'mhs_ajakan_antrean', { p_kunci: m.kunci }) || []; }
+  catch (e) { if (/mhs_ajakan_antrean|schema cache/.test(e.message)) return; throw e; }
+  var n = 0;
+  xs.slice(0, AJAKAN_MAKS_PER_PUTARAN).forEach(function (x) {
+    if (MailApp.getRemainingDailyQuota() < 10) return;   // sisakan kuota untuk tautan pengajuan dan kabar status
+    var nim = String(x.nim || '').trim();
+    var utama = String(x.email || '').trim() || (nim ? nim + '@' + m.domain : '');
+    if (!utama) return;
+    var jenis = (x.jenis === 'ta' && TAHAP_TA_TEKS[x.tahap_ta] ? TAHAP_TA_TEKS[x.tahap_ta] + ' TA' : (MHS_JENIS[x.jenis] || x.jenis));
+    var subjek, isi;
+    if (x.ajakan === 'nilai') {
+      subjek = 'Mohon nilai layanan prodi: ' + jenis;
+      isi = 'Halo ' + (x.nama || 'Mahasiswa') + ',\n\nPengajuan ' + jenis + ' Anda (' + (x.judul || '-') + ') sudah '
+        + (x.status === 'ditolak' ? 'diputuskan' : 'selesai diproses') + '. Mohon beri nilai layanan program studi (1–5) dan '
+        + 'komentar singkat bila ada; kurang dari satu menit. Nilai Anda dipakai untuk memperbaiki layanan dan tidak menampilkan nama Anda.\n\n'
+        + 'Buka tautan pribadi Anda (dari email sebelumnya), lalu isi bagian "Nilai layanan ini".';
+    } else {
+      var kembali = x.status === 'dikembalikan';
+      subjek = (x.ajakan === 'draf2' ? 'Pengingat terakhir: ' : 'Pengingat: ') + 'pengajuan ' + jenis + ' Anda belum dikirim';
+      isi = 'Halo ' + (x.nama || 'Mahasiswa') + ',\n\nPengajuan ' + jenis + ' Anda (' + (x.judul || '-') + ') '
+        + (kembali ? 'dikembalikan untuk diperbaiki' : 'masih berupa draf') + ' dan belum dikirim ulang selama ' + x.hari + ' hari.'
+        + (kembali && x.catatan ? '\n\nCatatan pemeriksa:\n' + String(x.catatan).slice(0, 1500) : '')
+        + (x.jenis === 'yudisium' ? '\n\nUnggah berkas yudisium Anda; tiap berkas langsung diperiksa admin prodi.'   // 257: tanpa Kirim
+          : '\n\nLengkapi isian dan berkas wajibnya, lalu tekan "Kirim untuk diperiksa".') + ' Tidak jadi diajukan? Tekan "Batalkan pengajuan ini" '
+        + 'di halaman yang sama supaya tidak diingatkan lagi.\n\nBuka lewat tautan pribadi Anda dari email sebelumnya.'
+        + (x.ajakan === 'draf2' ? '\n\nIni pengingat terakhir untuk pengajuan ini.' : '');
+    }
+    isi += mhsTautanHilang_(m) + '\n\nEmail ini dikirim otomatis oleh situs prodi.';
+    MailApp.sendEmail({ to: (nim ? mhsTujuan_(cfg, m, nim, utama) : { to: utama }).to, name: 'Program Studi', subject: subjek.slice(0, 200), body: isi });
+    rpc_(cfg, 'mhs_ajakan_catat', { p_kunci: m.kunci, p_id: Number(x.id), p_jenis: x.ajakan, p_acuan: x.acuan });
+    n++;
+  });
+  if (n) Logger.log('Ajakan mahasiswa terkirim: ' + n);
+}
+
 // ---------- Peringatan keamanan (instal-lengkap.sql, pemilik 2026-11-20) ----------
 // Tiap jam, kapan pun: tindakan sensitif yang tercatat di basis data (peran/email dosen berubah, akun berperan khusus
 // dibuat atau dihapus, penugasan koordinator berubah, hapus massal) dikirim dalam satu email ke semua admin prodi.
-var KEAMANAN_LABEL = { akun_baru: 'Akun baru berperan khusus', peran: 'Peran berubah', email: 'Email login berubah',
+var KEAMANAN_LABEL = { akun_baru: 'Akun baru berperan khusus', peran: 'Peran berubah', email: 'Email masuk berubah',
                        akun_dihapus: 'Akun dihapus', koordinator: 'Penugasan koordinator', hapus_massal: 'Hapus massal' };
 function kirimPeringatanKeamanan_() {
   try {
@@ -1680,7 +2310,7 @@ function kirimPeringatanKeamanan_() {
 // kesehatan tidak boleh menghentikan email pemeriksa.
 function laporAppsScript_() {
   try {
-    var cfg = readConfig_(), m = mhsConfig_(), isi = { kuota_email: MailApp.getRemainingDailyQuota() };
+    var cfg = readConfig_(), m = mhsConfig_(), isi = { kuota_email: MailApp.getRemainingDailyQuota(), versi: KODE_VERSI };
     try { isi.drive_terpakai = DriveApp.getStorageUsed(); isi.drive_batas = DriveApp.getStorageLimit(); } catch (e) { /* tanpa izin Drive */ }
     rpc_(cfg, 'sistem_lapor', { p_kunci: m.kunci, p_status: 'apps_script', p_ok: true, p_isi: isi });
   } catch (e) { Logger.log('Lapor kesehatan: ' + e.message); }
@@ -1705,7 +2335,7 @@ function ringkasanMingguan_(cfg, m, libur) {
   MailApp.sendEmail({ to: ke.join(','), name: 'Program Studi',
     subject: 'Kesehatan sistem situs prodi: ' + (n ? n + ' butir perlu dicek' : 'semua baik'),
     body: 'Ringkasan mingguan kesehatan sistem situs prodi.\n\n' + baris.join('\n')
-      + '\n\nUkuran basis data: ' + x.basis_data_mb + ' MB.\n\nRincian terkini: Ruang kerja > Pemantauan > Dasbor operasional\n'
+      + '\n\nUkuran basis data: ' + x.basis_data_mb + ' MB.\n\nRincian terkini: Ruang kerja > Mutu dan pemantauan > Dasbor operasional\n'
       + m.situs + 'dasbor.html' });
   rpc_(cfg, 'sistem_lapor', { p_kunci: m.kunci, p_status: 'ringkasan_mingguan', p_ok: true, p_isi: { perlu_dicek: n } });
 }
@@ -1722,6 +2352,13 @@ function pasangPemicuKabarPemeriksa() {
 // Kabari mahasiswa (dikembalikan, ditolak, disetujui) dengan tautan baru; tautan lama tidak berlaku.
 function mhsKabari_(cfg, lecturer, req) {
   var m = mhsConfig_();
+  // 251: hasil seminar/sidang dikirim dari jadwal (berita acara); jadwal tanpa pengajuan (dicatat di Data prodi) dilewati.
+  var jh = null;
+  if (req.peristiwa === 'hasil') {
+    jh = mhsBaca_(cfg, req.token, 'jadwal_ta', 'id,pengajuan_id,tahap,tanggal,status,hasil,nilai_akhir,batas_revisi,catatan_revisi', req.jadwal_id);
+    if (!jh.pengajuan_id || jh.status !== 'selesai' || !jh.hasil) return { ok: true, terkirim: false };
+    req.pengajuan_id = jh.pengajuan_id;
+  }
   var p = mhsBaca_(cfg, req.token, 'pengajuan_mahasiswa', 'id,jenis,nim,nama,email,status,tahap,data,pembimbing_id', req.pengajuan_id);
   if (!MHS_STATUS_TEKS[p.status]) return { ok: true, terkirim: false };
   // Kalimat kabar: "Pengajuan Kerja Praktik Anda disetujui"; laporan selesai KP (91) punya kalimat sendiri.
@@ -1733,6 +2370,12 @@ function mhsKabari_(cfg, lecturer, req) {
   if (p.jenis === 'kabar') {   // instal-lengkap.sql: disahkan = langsung terbit di situs prodi
     kabar = { disetujui: 'Kabar kegiatan Anda sudah diverifikasi dan terbit di situs program studi',
               dikembalikan: 'Kabar kegiatan Anda dikembalikan untuk diperbaiki', ditolak: 'Kabar kegiatan Anda ditolak' }[p.status] || kabar;
+  }
+  if (p.jenis === 'cuti' || p.jenis === 'undur_diri') {   // 231: dosen wali (cuti) lalu Kaprodi; formulir ber-QR dari tautan pribadi
+    var nmL = p.jenis === 'cuti' ? 'cuti akademik' : 'pengunduran diri';
+    kabar = { admin: 'Pengajuan ' + nmL + ' Anda disetujui dosen wali dan sedang diperiksa Kaprodi',
+              disetujui: 'Pengajuan ' + nmL + ' Anda disetujui prodi; cetak formulirnya lewat tautan pribadi Anda, tanda tangani, lalu serahkan ke Direktorat Akademik',
+              dikembalikan: 'Pengajuan ' + nmL + ' Anda dikembalikan untuk diperbaiki', ditolak: 'Pengajuan ' + nmL + ' Anda ditolak' }[p.status] || kabar;
   }
   if (p.jenis === 'yudisium') {   // instal-lengkap.sql: diperiksa admin prodi saja
     kabar = { disetujui: 'Berkas yudisium Anda lengkap dan sudah disahkan admin prodi',
@@ -1766,15 +2409,119 @@ function mhsKabari_(cfg, lecturer, req) {
               disetujui: 'Laporan selesai KP Anda diterima; KP Anda dinyatakan selesai',
               admin: 'Laporan selesai KP Anda disetujui dosen pembimbing dan sedang diperiksa admin' }[p.status] || kabar;
   }
-  if (MailApp.getRemainingDailyQuota() < 1) {
-    throw new Error('Kuota email prodi hari ini habis; mahasiswa tetap melihat status di tautannya.');
+  // 251: penguji ditetapkan/diubah Koordinator TA, dan hasil seminar/sidang.
+  if (p.jenis === 'ta' && req.peristiwa === 'penguji') {
+    var pu = mhsBaca_(cfg, req.token, 'pengajuan_mahasiswa', 'id,ta_penguji,ta_penguji_luar', p.id);
+    var nidn = pu.ta_penguji || [], nmU = {};
+    if (nidn.length) {
+      var ru = UrlFetchApp.fetch(cfg.url + '/rest/v1/dosen?select=nidn,nama&nidn=in.(' + nidn.map(encodeURIComponent).join(',') + ')',
+        { headers: { apikey: cfg.key, Authorization: 'Bearer ' + req.token }, muteHttpExceptions: true });
+      if (ru.getResponseCode() === 200) JSON.parse(ru.getContentText()).forEach(function (d) { nmU[d.nidn] = d.nama; });
+    }
+    var akhir = p.data && p.data.tahap_ta === 'sidang_akhir';
+    var xs = nidn.map(function (n) { return nmU[n] || n; }).concat(pu.ta_penguji_luar ? [pu.ta_penguji_luar] : []);
+    if (!xs.length) return { ok: true, terkirim: false };
+    kabar = 'Penguji ' + (MHS_TAHAP_TA[p.data.tahap_ta] || 'seminar/sidang TA') + ' Anda sudah ditetapkan';
+    jadwalTeks = '\n\n' + xs.map(function (n, i) { return 'Penguji ' + (i + 1) + (i === 0 && akhir ? ' (ketua sidang)' : '') + ': ' + n; }).join('\n')
+      + '\n\nLangkah berikutnya: admin prodi menetapkan jadwal dan ruang; Anda akan dikabari lewat email.';
   }
-  var t = rpc_(cfg, 'mhs_tautan_id', { p_kunci: m.kunci, p_id: p.id });
+  if (p.jenis === 'ta' && jh) {
+    var HASIL = { lulus: 'Lulus', lulus_revisi: 'Lulus dengan revisi', mengulang: 'Mengulang' };
+    kabar = 'Hasil ' + (MHS_TAHAP_TA[jh.tahap] || 'seminar/sidang TA') + ' Anda: ' + (HASIL[jh.hasil] || jh.hasil);
+    jadwalTeks = '\n\nTanggal: ' + jh.tanggal + (jh.nilai_akhir != null ? '\nNilai akhir: ' + jh.nilai_akhir : '')
+      + (jh.hasil === 'lulus_revisi' ? (jh.batas_revisi ? '\nBatas revisi: ' + jh.batas_revisi : '')
+        + (jh.catatan_revisi ? '\nCatatan revisi:\n' + String(jh.catatan_revisi).slice(0, 2000) : '') : '')
+      + (jh.hasil === 'mengulang' ? '\n\nLangkah berikutnya: perbaiki bersama pembimbing, lalu buat pengajuan tahap ini lagi.' : '');
+  }
+  // 263 (pemilik 2026-12-04): tanpa tautan baru (tautan lama tetap berlaku) dan diantre: dikirim sesudah 4 jam, dilewati bila
+  // mahasiswa sudah membuka tautannya sesudah kabar ini dibuat.
   var catatan = String(req.catatan || '').trim();
-  MailApp.sendEmail({ to: mhsTujuan_(cfg, m, p.nim, p.email).to, name: 'Program Studi', replyTo: lecturer.email, subject: kabar.slice(0, 200),
-    body: 'Halo ' + p.nama + ',\n\n' + kabar + '.' + jadwalTeks
-      + (catatan ? '\n\nCatatan dari ' + lecturer.nama + ':\n' + catatan.slice(0, 2000) : '')
-      + '\n\nLihat rincian dan prosesnya di tautan pribadi Anda (tautan sebelumnya tidak berlaku lagi):\n'
-      + mhsTautanTeks_(m, t) + '\n\nJangan teruskan tautan ini ke orang lain.' });
+  var isi = 'Halo ' + p.nama + ',\n\n' + kabar + '.' + jadwalTeks
+    + (catatan ? '\n\nCatatan dari ' + lecturer.nama + ':\n' + catatan.slice(0, 2000) : '')
+    + '\n\nLihat rincian dan prosesnya di tautan pribadi Anda (tautan dari email sebelumnya masih berlaku).'
+    // 233 (pemilik 2026-12-01): status akhir = ajak menilai layanan (194) di tautan yang sama.
+    + ((p.status === 'disetujui' || p.status === 'ditolak') && !req.peristiwa ? '\n\nMohon beri nilai layanan ini (1–5) di bagian "Nilai layanan ini" pada '
+      + 'tautan tersebut; kurang dari satu menit dan membantu prodi memperbaiki layanan.' : '')
+    + mhsTautanHilang_(m) + '\n\nEmail ini dikirim otomatis oleh situs prodi.';
+  return mhsKabarAntre_(cfg, m, p.id, mhsTujuan_(cfg, m, p.nim, p.email).to, lecturer.email, kabar.slice(0, 200), isi);
+}
+
+// 263: kalimat penutup email tanpa tautan baru (tautan baru hanya saat pengajuan dibuat atau diminta).
+function mhsTautanHilang_(m) {
+  return '\n\nTautan hilang? Minta tautan baru (dikirim ke email kampus Anda) di:\n' + m.situs + 'pengajuan.html';
+}
+
+// 263: simpan kabar ke antrean (kabarMahasiswa_ mengirimnya). Tanpa patch 263: dikirim langsung seperti dulu, tetap tanpa tautan baru.
+function mhsKabarAntre_(cfg, m, id, ke, balas, subjek, isi) {
+  try {
+    rpc_(cfg, 'mhs_kabar_simpan', { p_kunci: m.kunci, p_pengajuan: Number(id), p_ke: ke, p_balas: balas || '', p_subjek: subjek, p_isi: isi });
+    return { ok: true, terkirim: false, antre: true };
+  } catch (e) { if (!/mhs_kabar_simpan|schema cache/.test(e.message)) throw e; }
+  if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Kuota email prodi hari ini habis; mahasiswa tetap melihat status di tautannya.');
+  var o = { to: ke, name: 'Program Studi', subject: subjek, body: isi };
+  if (balas) o.replyTo = balas;
+  MailApp.sendEmail(o);
   return { ok: true, terkirim: true };
+}
+
+// 263 (pemilik 2026-12-04): pemicu per jam (jam kerja) mengirim kabar yang sudah 4 jam; yang tautannya sudah dibuka mahasiswa
+// sesudah kabar dibuat ditandai tanpa email.
+function kabarMahasiswa_(cfg, m) {
+  var xs;
+  try { xs = rpc_(cfg, 'mhs_kabar_antrean', { p_kunci: m.kunci, p_menit: KABAR_JEDA_MENIT }) || []; }
+  catch (e) { if (/mhs_kabar_antrean|schema cache/.test(e.message)) return; throw e; }
+  var hit = { kirim: 0, lewat: 0 };
+  for (var i = 0; i < xs.length; i++) {
+    var x = xs[i];
+    if (!x.lewat) {
+      if (MailApp.getRemainingDailyQuota() < 10) break;   // sisakan kuota untuk tautan pengajuan
+      var o = { to: x.ke, name: 'Program Studi', subject: x.subjek, body: x.isi };
+      if (x.balas) o.replyTo = x.balas;
+      MailApp.sendEmail(o);
+    }
+    rpc_(cfg, 'mhs_kabar_tandai', { p_kunci: m.kunci, p_id: x.id, p_lewat: !!x.lewat });
+    hit[x.lewat ? 'lewat' : 'kirim']++;
+  }
+  if (xs.length) Logger.log('Kabar mahasiswa: ' + JSON.stringify(hit));
+}
+
+// 251 (pemilik 2026-12-03): nama tahap TA untuk kalimat email.
+var MHS_TAHAP_TA = { seminar_proposal: 'seminar proposal', seminar_kemajuan: 'seminar kemajuan', sidang_akhir: 'sidang akhir',
+                     penetapan_pembimbing: 'pengajuan pembimbing TA' };
+
+// Tanda terima pengiriman TA: basis data (mhs_tanda_terima) memberi data sekali per pengiriman; selain itu tidak ada email.
+function mhsTerima_(cfg, req) {
+  var m = mhsConfig_();
+  var p = rpc_(cfg, 'mhs_tanda_terima', { p_kunci: m.kunci, p_token: String(req.t || '') });
+  if (!p) return { ok: true, terkirim: false };
+  if (MailApp.getRemainingDailyQuota() < 1) return { ok: true, terkirim: false };
+  var tahap = MHS_TAHAP_TA[p.tahap_ta] || 'Tugas Akhir';
+  MailApp.sendEmail({ to: mhsTujuan_(cfg, m, p.nim, p.email).to, name: 'Program Studi',
+    subject: ('Tanda terima pengajuan ' + tahap).slice(0, 200),
+    body: 'Halo ' + p.nama + ',\n\nPengajuan ' + tahap + ' Anda' + (p.judul ? ' ("' + p.judul + '")' : '') + ' sudah kami terima dan diteruskan ke '
+      + (p.status === 'pembimbing' ? 'dosen pembimbing' + (p.pembimbing ? ' (' + p.pembimbing + ')' : '') : 'admin prodi') + ' untuk diperiksa.'
+      + '\n\nAnda akan dikabari lewat email pada tiap tahap berikutnya. Proses dan statusnya bisa dilihat di tautan pribadi Anda:\n'
+      + mhsTautanTeks_(m, String(req.t)) + '\n\nJangan teruskan tautan ini ke orang lain.' });
+  return { ok: true, terkirim: true };
+}
+
+// Email koordinasi jadwal: penerima dari ta_koordinasi_siapkan (token pengirim: hanya Koordinator TA/admin); isi waktu luang
+// disusun halaman (site/ta-koordinasi.js). Tembusan ke pembimbing dan penguji DTPS; balasan ke pengirim.
+function taKoordinasi_(cfg, lecturer, req) {
+  var m = mhsConfig_();
+  var x = rpc_(cfg, 'ta_koordinasi_siapkan', { p_id: Number(req.pengajuan_id) }, req.token);
+  var isi = String(req.isi || '').trim();
+  if (isi.length < 20) throw new Error('Isi email kosong.');
+  if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Kuota email prodi hari ini habis.');
+  var cc = (x.dosen || []).map(function (d) { return String(d.email || '').trim(); })
+    .filter(function (e, i, a) { return e && e.indexOf('@') > 0 && a.indexOf(e) === i; });
+  var tahap = MHS_TAHAP_TA[x.tahap_ta] || 'seminar/sidang TA';
+  var surat = { to: mhsTujuan_(cfg, m, x.nim, x.email).to, name: 'Program Studi', replyTo: lecturer.email,
+    subject: ('Koordinasi jadwal ' + tahap + ': ' + x.nama).slice(0, 200),
+    body: 'Halo ' + x.nama + ',\n\n' + isi.slice(0, 12000) + '\n\nDikirim oleh ' + lecturer.nama + ' melalui situs program studi.'
+      + (cc.length ? '\nTembusan: pembimbing dan penguji.' : '') };
+  if (cc.length) surat.cc = cc.join(',');
+  MailApp.sendEmail(surat);
+  rpc_(cfg, 'ta_koordinasi_catat', { p_id: Number(req.pengajuan_id), p_tembusan: cc.length }, req.token);
+  return { ok: true, terkirim: true, tembusan: cc.length };
 }

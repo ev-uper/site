@@ -70,3 +70,10 @@ test('kuota pembimbing KP (107): sisa, penuh, teks pilihan', async () => {
   assert.deepEqual(xs.map(teksPilihanPembimbing), ['Ani — 3/3 (kuota penuh)', 'Budi — 1/4', 'Cici — 2']);
   assert.equal(dariRekap({ id: 1, status: 'disetujui', tahap: 'pengajuan', jawaban: 'diterima', mulai: '2026-12-01' }).data.jawaban_instansi, 'diterima');
 });
+
+// Pemilik 2026-12-01: dosen non-DTPS tampil di beban KP hanya bila membimbing; namanya dari daftar semua dosen.
+test('beban KP: non-DTPS hanya bila membimbing', () => {
+  const kp = [{ id: 1, jenis: 'kp', status: 'disetujui', tahap: 'pengajuan', pembimbing_id: 'lb', data: {}, data_selesai: {} }];
+  const r = rekapKP({ kp, dosen: [{ id: 'd1', nama: 'Bu A' }], semua: [{ id: 'd1', nama: 'Bu A' }, { id: 'lb', nama: 'Pak LB' }, { id: 'lb2', nama: 'Pak Kosong' }] });
+  assert.deepEqual(r.dosen.map(d => d.nama).sort(), ['Bu A', 'Pak LB']);
+});

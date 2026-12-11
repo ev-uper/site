@@ -4,8 +4,8 @@
 // dosen; Tolak -> alasan dilihat dosen di profil.html. Dipindah dari
 // kelola-dosen.html (pemilik 2026-11-08).
 
-import { buangBuktiLepas } from './hapus-berkas.js?v=2026-11-25-65047c';
-import { ISIAN_PROFIL, KOLOM_PROFIL, JABATAN, tampil as tampilIsian, setelNamaTopik, berkasLepas } from './profil-dosen.js?v=2026-11-25-65047c';
+import { buangBuktiLepas } from './hapus-berkas.js?v=675a4c30';
+import { ISIAN_PROFIL, KOLOM_PROFIL, JABATAN, tampil as tampilIsian, setelNamaTopik, berkasLepas } from './profil-dosen.js?v=6f0ff5d0';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,6 +25,9 @@ export async function pasangVerifikasiProfil(box, { sb }){
     let { data: ds, error: eD } = await sb.from('dosen').select(KOLOM + ',' + KOLOM_PROFIL).in('id', ids);
     if (eD) ({ data: ds } = await sb.from('dosen').select(KOLOM).in('id', ids));
     const DOSEN = ds || [];
+    // 275: pangkat/golongan (kolom opsional) untuk kolom "sekarang"; galat = patch belum dijalankan.
+    const pg = await sb.from('dosen').select('id,pangkat_golongan').in('id', ids);
+    if (!pg.error) { const m = new Map((pg.data || []).map(x => [x.id, x.pangkat_golongan])); DOSEN.forEach(d => { d.pangkat_golongan = m.get(d.id) ?? null; }); }
     // Nama topik keahlian baku (patch 61) supaya ajuan tampil sebagai nama, bukan kode.
     const rt = await sb.from('ref_topik_keahlian').select('kode,nama');
     if (!rt.error) setelNamaTopik(rt.data);

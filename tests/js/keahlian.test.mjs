@@ -130,7 +130,12 @@ test('standard map: chosen/works per topic, single-holder and empty topics, shar
   assert.deepEqual(air02.pilih, ['Ani Hidro']);
   assert.deepEqual(air02.dosen, ['Ani Hidro', 'Cici Tanpa']);
   assert.equal(m.baris.find(r => r.kode === 'MAT01').nKarya, 1);       // one paper by Budi and Cici
-  assert.equal(m.baris.find(r => r.kode === 'AIR06').tunggal, true);
+  // 2026-12-07: dihitung menurut yang MEMILIH; cocokan karya saja masuk `lain`, tidak dihitung.
+  assert.deepEqual(air02.lain, ['Cici Tanpa']);
+  assert.equal(air02.tunggal, true);                                    // hanya Ani yang memilih
+  const air06 = m.baris.find(r => r.kode === 'AIR06');
+  assert.deepEqual([air06.pilih, air06.lain, air06.kosong], [[], ['Cici Tanpa'], true]);
+  assert.equal(m.bidang.find(b => b.kode === 'AIR').dosen, 1);         // Ani; Cici hanya lewat karya
   assert.equal(m.baris.find(r => r.kode === 'GEO03').kosong, true);
   assert.deepEqual(m.bidang.find(b => b.kode === 'GEO'), { kode: 'GEO', nama: 'Geoteknik', nama_en: 'Geotechnical', topik: 1, dosen: 0, nKarya: 0, tunggal: 0, kosong: 1 });
   const x = matriksBaku(PB, B);

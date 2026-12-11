@@ -3,11 +3,11 @@
 // mahasiswa (pasangPrestasi) dan verifikasi.html (pasangVerifikasiPrestasi).
 // Admin tetap bisa mengisi langsung di Data prodi.
 
-import { periksaBerkas, kolomSidik, teksTemuan } from './sidik-berkas.js?v=2026-11-25-65047c';
-import { buangSemua, PESAN_SAMPAH } from './hapus-berkas.js?v=2026-11-25-65047c';
-import { htmlSaran } from './saran-bukti.js?v=2026-11-25-65047c';
-import { tautanBerkas, temuanPakai } from './tautan-privat.js?v=2026-11-25-65047c';
-import { htmlTautanButir, tsBaris } from './tautan-butir.js?v=2026-11-25-65047c';
+import { periksaBerkas, kolomSidik, teksTemuan } from './sidik-berkas.js?v=d46cd1c6';
+import { buangSemua, PESAN_SAMPAH } from './hapus-berkas.js?v=675a4c30';
+import { htmlSaran } from './saran-bukti.js?v=a787b249';
+import { tautanBerkas, temuanPakai } from './tautan-privat.js?v=33709f7b';
+import { htmlTautanButir, tsBaris } from './tautan-butir.js?v=2d720051';
 
 export const TABEL = 'lkps_prestasi_mahasiswa';
 
@@ -66,7 +66,7 @@ export function barisMahasiswa(r){
 export const gabungMahasiswa = rows => ({ nama_mahasiswa: rows.map(x => x.nama).join('; ') || null,
   nim: rows.map(x => x.nim).join('; ') || null });
 
-// Daftar galat isian; baru = isian baru, yang wajib punya sertifikat/piagam.
+// Daftar galat isian. Sertifikat/piagam tidak wajib (pemilik 2026-12-08: sering menyusul); verifikator tetap diingatkan.
 export function periksaIsian(isi, mahasiswa, antrean, baru){
   const g = [];
   if (!String(isi.nama_kegiatan || '').trim()) g.push('Nama kegiatan wajib diisi');
@@ -77,7 +77,6 @@ export function periksaIsian(isi, mahasiswa, antrean, baru){
   if (mahasiswa.some(x => !x.nama || !x.nim)) g.push('Tiap mahasiswa perlu nama dan NIM');
   if (mahasiswa.some(x => x.nama.includes(';') || x.nim.includes(';'))) g.push('Satu mahasiswa per baris, tanpa titik koma');
   if (!(isi.pembimbing || []).length) g.push('Pilih sedikitnya satu pembimbing');
-  if (baru && !antrean.some(b => b.jenis === 'sertifikat')) g.push('Unggah sertifikat atau piagam sebagai bukti');
   return g;
 }
 
@@ -202,8 +201,8 @@ export async function pasangPrestasi(wadah, { sb, saya, dosen }){
         <div id="pr_pembimbing" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 12px">
           ${dosen.map(d => `<label style="display:flex;gap:6px;align-items:center;font-weight:400">
             <input type="checkbox" value="${esc(d.nidn)}" style="width:auto">${esc(d.nama)}</label>`).join('')}</div></div>
-      <div class="fld full" id="pr_blok_bukti"><label>Bukti <span class="req">*</span></label>
-        <span class="sub">Sertifikat atau piagam wajib. Surat tugas dan foto boleh ditambahkan. Bukti berjenis
+      <div class="fld full" id="pr_blok_bukti"><label>Bukti (opsional)</label>
+        <span class="sub">Sertifikat atau piagam boleh menyusul (tidak wajib); surat tugas dan foto boleh ditambahkan. Bukti berjenis
           <b>Foto kegiatan</b> (mis. foto tim, karya, atau penyerahan penghargaan) tampil di halaman Prestasi situs publik;
           sertifikat tidak pernah ditampilkan.</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">

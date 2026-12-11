@@ -24,7 +24,8 @@ declare
     'nama_pemberi_dana', 'besaran_dana', 'keterangan', 'sub_jenis', 'mata_kuliah',
     'kerjasama_id', 'tkt', 'nomor_tkt', 'jumlah_sitasi', 'tema_id', 'keterlibatan_mhs',
     'bukti_integrasi', 'sesuai_rps', 'manfaat_ks', 'mulai_ks', 'selesai_ks', 'jenis_bukti_ks',
-    'sdgs', 'volume', 'nomor', 'halaman'];
+    'sdgs', 'volume', 'nomor', 'halaman',
+    'penulis_luar'];   -- 247
   r     public.karya;
   kat   text;
   kolom text[];
@@ -41,6 +42,8 @@ begin
         and r.kategori in ('penelitian', 'pkm')) then
       raise exception 'Kategori hanya bisa diubah antara penelitian dan PkM.';
     end if;
+    -- 247: daftar kosong/null tersimpan sebagai daftar kosong (kolom not null).
+    if 'penulis_luar' = any(kolom) then r.penulis_luar := coalesce(r.penulis_luar, '{}'); end if;
     if kolom is not null then
       execute format('update public.karya set %s where id = $2',
         (select string_agg(format('%1$I = ($1).%1$I', c), ', ') from unnest(kolom) c))
@@ -73,6 +76,40 @@ begin
   end if;
 end $_$;
 
+CREATE FUNCTION public.admin_dosen() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select exists (select 1 from public.dosen d
+    where lower(d.email) = public.email_saya() and d.aktif and d.peran = 'admin' and (d.dtps or d.kategori is not null))
+$$;
+
+CREATE FUNCTION public.agenda_cap() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  if tg_op = 'UPDATE' then new.dibuat := old.dibuat; end if;
+  new.diperbarui := now();
+  return new;
+end $$;
+
+CREATE FUNCTION public.agenda_ulang() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if new.status in ('selesai', 'diabaikan') and new.ulang_tahun is not null
+     and (tg_op = 'INSERT' or old.status = 'terbuka') then
+    insert into agenda_tugas (judul, keterangan, kelompok, mulai, tenggat, tautan, status, ulang_tahun, asal_id, oleh)
+    values (new.judul, new.keterangan, new.kelompok, (new.mulai + make_interval(years => new.ulang_tahun))::date,
+            (new.tenggat + make_interval(years => new.ulang_tahun))::date, new.tautan, 'terbuka', new.ulang_tahun, new.id,
+            'otomatis: periode berikutnya')
+    on conflict (asal_id) do nothing;
+  end if;
+  return new;
+end $$;
+
 CREATE FUNCTION public.ajukan_karya(k uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
@@ -89,6 +126,78 @@ begin
   if r.tingkat is null then raise exception 'Lengkapi tingkat karya sebelum diajukan.'; end if;
   update public.karya set status = 'diajukan', catatan = null where id = k;
 end $$;
+
+CREATE FUNCTION public.ajukan_permintaan_uji(p_lab bigint, p_layanan bigint, p_nama text, p_instansi text, p_email text, p_telepon text, p_jumlah integer, p_rincian text, p_tanggal date, p_jebakan text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare v_lab laboratorium; v_ly lab_layanan; v_email text := lower(btrim(coalesce(p_email, '')));
+  v_tel text := nullif(btrim(coalesce(p_telepon, '')), ''); v_rinci text := btrim(coalesce(p_rincian, ''));
+  v_hari date := (now() at time zone 'Asia/Jakarta')::date; v_kode text;
+begin
+  if coalesce(btrim(p_jebakan), '') <> '' then return public.masukan_kode(); end if;
+  select * into v_lab from laboratorium where id = p_lab;
+  if v_lab.id is null or not v_lab.tampil
+     or not exists (select 1 from lab_layanan s where s.laboratorium_id = v_lab.id and s.tampil) then
+    raise exception 'Laboratorium ini tidak sedang menerima permintaan pengujian.'; end if;
+  if p_layanan is not null then
+    select * into v_ly from lab_layanan where id = p_layanan and laboratorium_id = v_lab.id and tampil;
+    if v_ly.id is null then raise exception 'Layanan tidak ditemukan di laboratorium ini.'; end if;
+  end if;
+  if length(btrim(coalesce(p_nama, ''))) < 2 then raise exception 'Tulis nama lengkap.'; end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 200 then raise exception 'Alamat email tidak sah.'; end if;
+  if v_tel is not null and v_tel !~ '^[0-9+() .-]{6,30}$' then raise exception 'Nomor telepon tidak sah.'; end if;
+  if p_jumlah is not null and (p_jumlah < 1 or p_jumlah > 100000) then raise exception 'Jumlah contoh tidak sah.'; end if;
+  if length(v_rinci) < 10 then raise exception 'Jelaskan kebutuhan pengujian (minimal 10 huruf).'; end if;
+  if length(v_rinci) > 2000 then raise exception 'Rincian paling banyak 2000 huruf.'; end if;
+  if p_tanggal is not null and p_tanggal < v_hari then raise exception 'Rencana tanggal tidak boleh sebelum hari ini.'; end if;
+  if (select count(*) from lab_permintaan p where lower(p.email) = v_email and p.status = 'baru') >= 3 then
+    raise exception 'Email ini sudah punya 3 permintaan yang belum ditanggapi. Tunggu tanggapan laboratorium dulu.'; end if;
+  if (select count(*) from lab_permintaan p where p.diajukan_pada > now() - interval '1 hour') >= 60 then
+    raise exception 'Terlalu banyak permintaan saat ini. Coba lagi satu jam lagi.'; end if;
+  insert into lab_permintaan (laboratorium_id, layanan_id, layanan_nama, nama, instansi, email, telepon, jumlah_contoh, rincian,
+                              rencana_tanggal, kode, oleh)
+  values (v_lab.id, v_ly.id, coalesce(v_ly.nama, 'Pengujian lain (lihat rincian)'), left(btrim(p_nama), 120),
+          left(nullif(btrim(coalesce(p_instansi, '')), ''), 200), v_email, v_tel, p_jumlah, v_rinci, p_tanggal,
+          public.masukan_kode(), 'formulir publik')
+  returning kode into v_kode;
+  return v_kode;
+end $_$;
+
+CREATE FUNCTION public.ajukan_pinjam_alat(p_alat bigint, p_nim text, p_nama text, p_email text, p_jumlah integer, p_keperluan text, p_tanggal_pinjam date, p_rencana_kembali date, p_jebakan text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare a lab_alat; v_nim text := btrim(coalesce(p_nim, '')); v_email text := lower(btrim(coalesce(p_email, '')));
+  v_kep text := btrim(coalesce(p_keperluan, '')); v_hari date := (now() at time zone 'Asia/Jakarta')::date; v_pakai int; v_kode text;
+begin
+  if coalesce(btrim(p_jebakan), '') <> '' then return public.masukan_kode(); end if;
+  select * into a from lab_alat where id = p_alat;
+  if a.id is null or not a.boleh_dipinjam or a.kondisi <> 'baik' then raise exception 'Alat ini tidak sedang ditawarkan untuk dipinjam.'; end if;
+  if v_nim !~ '^[0-9]{6,15}$' then raise exception 'NIM tidak sah.'; end if;
+  if length(btrim(coalesce(p_nama, ''))) < 2 then raise exception 'Tulis nama lengkap.'; end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 200 then raise exception 'Alamat email tidak sah.'; end if;
+  if coalesce(p_jumlah, 0) < 1 then raise exception 'Jumlah minimal 1.'; end if;
+  if length(v_kep) < 10 then raise exception 'Tulis keperluan (minimal 10 huruf), mis. praktikum/tugas/TA dan mata kuliahnya.'; end if;
+  if p_tanggal_pinjam is null or p_tanggal_pinjam < v_hari then raise exception 'Tanggal pinjam tidak boleh sebelum hari ini.'; end if;
+  if p_rencana_kembali is null or p_rencana_kembali < p_tanggal_pinjam then raise exception 'Isi rencana kembali (tidak sebelum tanggal pinjam).'; end if;
+  if not exists (select 1 from lab_induksi_k3 s where s.laboratorium_id = a.laboratorium_id and v_nim = any (s.peserta_nim)) then
+    raise exception 'NIM ini belum tercatat mengikuti induksi K3 %. Ikuti induksi K3 lab itu dulu (hubungi kepala laboratorium).',
+      (select nama from laboratorium where id = a.laboratorium_id); end if;
+  v_pakai := lab_alat_terpakai(a.id, p_tanggal_pinjam, p_rencana_kembali);
+  if v_pakai + p_jumlah > a.jumlah then
+    raise exception 'Hanya % unit tersedia pada tanggal itu (dari % unit).', greatest(a.jumlah - v_pakai, 0), a.jumlah; end if;
+  if exists (select 1 from lab_pinjam p where p.alat_id = a.id and p.nim = v_nim and p.status = 'diajukan') then
+    raise exception 'NIM ini masih punya pengajuan yang menunggu untuk alat ini.'; end if;
+  if (select count(*) from lab_pinjam p where p.diajukan_pada > now() - interval '1 hour') >= 60 then
+    raise exception 'Terlalu banyak pengajuan saat ini. Coba lagi satu jam lagi.'; end if;
+  insert into lab_pinjam (alat_id, peminjam, nim, email, keperluan, jumlah, tanggal_pinjam, rencana_kembali, status, kode, diajukan_pada)
+  values (a.id, left(btrim(p_nama), 120), v_nim, v_email, left(v_kep, 300), p_jumlah, p_tanggal_pinjam, p_rencana_kembali, 'diajukan',
+          public.masukan_kode(), now())
+  returning kode into v_kode;
+  return v_kode;
+end;
+$_$;
 
 CREATE FUNCTION public.akses_masuk_ditutup() RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
@@ -132,6 +241,16 @@ CREATE FUNCTION public.ami_buka(p_token text) RETURNS jsonb
   from public.tautan_ami t
   where length(coalesce(p_token, '')) >= 32
     and t.token = p_token and not t.dicabut and t.sampai > now()
+$$;
+
+CREATE FUNCTION public.ami_laporan_semester(p_token text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'tahun_akademik', l.tahun_akademik, 'semester', l.semester, 'isi', l.isi,
+           'sah', l.sah, 'sah_pada', l.sah_pada, 'kode_verifikasi', l.kode_verifikasi) order by l.tahun_akademik desc, l.semester desc), '[]'::jsonb)
+    from laporan_semester l
+   where l.status = 'disahkan' and public.ami_portofolio_cakup(p_token, l.tahun_akademik)
 $$;
 
 CREATE FUNCTION public.ami_portofolio(p_token text) RETURNS jsonb
@@ -190,6 +309,64 @@ CREATE FUNCTION public.asesor_aktif() RETURNS boolean
     SET search_path TO 'public'
     AS $$
   select exists (select 1 from dosen d where d.id = me() and d.peran = 'asesor' and d.aktif)
+$$;
+
+CREATE FUNCTION public.asisten_ipk_sistem(p_rekrutmen bigint) RETURNS TABLE(nim text, ipk numeric, ts integer, semester text, terdaftar boolean)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select l.nim, s.ipk, s.ts, s.semester, exists (select 1 from mahasiswa m where m.nim = l.nim)
+    from asisten_lamaran l
+    left join lateral (select x.ipk, x.ts, x.semester from mahasiswa_semester x where x.nim = l.nim and x.ipk is not null
+                        order by x.ts desc, case x.semester when 'Genap' then 2 else 1 end desc limit 1) s on true
+   where l.rekrutmen_id = p_rekrutmen and public.asisten_kelola(p_rekrutmen)
+$$;
+
+CREATE FUNCTION public.asisten_kelola(p_rekrutmen bigint) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.is_admin() or public.koordinator_aktif('kaprodi')
+      or exists (select 1 from public.asisten_rekrutmen r where r.id = p_rekrutmen
+                  and ((r.laboratorium_id is not null and public.kepala_lab_dari(r.laboratorium_id))
+                       or (r.pj_dosen_id is not null and r.pj_dosen_id = public.me())))
+$$;
+
+CREATE FUNCTION public.asisten_rapikan() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  if tg_table_name = 'asisten_rekrutmen' then
+    new.diperbarui := now();
+    if new.jenis = 'praktikum' then new.kurikulum := null; new.kode_mk := null; end if;
+    if tg_op = 'UPDATE' and not (public.is_admin() or public.koordinator_aktif('kaprodi')) then
+      new.sk_surat_id := old.sk_surat_id;   -- SK hanya ditautkan penyusun surat (admin/Kaprodi)
+    end if;
+    return new;
+  end if;
+  -- asisten_lamaran (UPDATE oleh pengelola): isi lamaran tetap; hanya status dan catatan.
+  if tg_op = 'UPDATE' then
+    new.rekrutmen_id := old.rekrutmen_id; new.nim := old.nim; new.nama := old.nama; new.email := old.email; new.ipk := old.ipk;
+    new.nilai_mk := old.nilai_mk; new.motivasi := old.motivasi; new.pengalaman := old.pengalaman; new.kode := old.kode; new.dikirim := old.dikirim;
+    if new.status is distinct from old.status then new.diputuskan := case when new.status = 'masuk' then null else now() end; end if;
+  end if;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.asisten_rekrutmen_publik() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'judul', r.judul, 'jenis', r.jenis,
+           'laboratorium', (select l.nama from laboratorium l where l.id = r.laboratorium_id),
+           'kode_mk', r.kode_mk, 'nama_mk', (select m.nama from ref_mata_kuliah m where m.kurikulum = r.kurikulum and m.kode = r.kode_mk),
+           'tahun_akademik', r.tahun_akademik, 'semester', r.semester, 'kuota', r.kuota, 'ipk_min', r.ipk_min, 'syarat', r.syarat,
+           'buka', r.buka, 'tutup', r.tutup) order by r.tutup), '[]'::jsonb)
+    from asisten_rekrutmen r
+   where r.status = 'buka' and (now() at time zone 'Asia/Jakarta')::date between r.buka and r.tutup
 $$;
 
 CREATE FUNCTION public.atur_foto_profil(u text) RETURNS void
@@ -287,6 +464,17 @@ CREATE FUNCTION public.beban_bimbingan(p_ts integer) RETURNS TABLE(dosen_id uuid
    order by d.nama
 $$;
 
+CREATE FUNCTION public.berhalangan_diisi_oleh() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare saya uuid := public.me();
+begin
+  new.diisi_oleh := case when saya is not null and saya is distinct from new.dosen_id then saya end;
+  if tg_op = 'UPDATE' then new.diperbarui := now(); end if;
+  return new;
+end $$;
+
 CREATE FUNCTION public.berhalangan_rentang_cek() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
@@ -314,6 +502,60 @@ begin
   return old;
 end $$;
 
+CREATE FUNCTION public.berkas_buang_ambil(p_kunci text) RETURNS TABLE(id bigint, url text)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  return query select a.id, a.url from berkas_buang_antre a order by a.id limit 200;
+end;
+$$;
+
+CREATE FUNCTION public.berkas_buang_selesai(p_kunci text, p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  delete from berkas_buang_antre where id = p_id;
+  return case when found then 'selesai' else 'tidak' end;
+end;
+$$;
+
+CREATE TABLE public.pengajuan_berkas (
+    id bigint NOT NULL,
+    pengajuan_id bigint NOT NULL,
+    jenis text NOT NULL,
+    nama text DEFAULT ''::text NOT NULL,
+    url text,
+    oleh text DEFAULT 'mahasiswa'::text NOT NULL,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    tautan boolean DEFAULT false NOT NULL,
+    dihapus timestamp with time zone,
+    periksa text,
+    periksa_catatan text,
+    diperiksa timestamp with time zone,
+    diperiksa_oleh uuid,
+    CONSTRAINT pengajuan_berkas_jenis_check CHECK (((jenis = ANY (ARRAY['surat_permohonan'::text, 'surat_balasan'::text, 'laporan_kp'::text, 'surat_selesai'::text, 'logbook'::text, 'nilai_lapangan'::text, 'laporan_lomba'::text, 'sertifikat'::text, 'surat_tugas'::text, 'foto'::text, 'lainnya'::text, 'surat_pengantar'::text, 'surat_jadi'::text, 'naskah_ta'::text, 'bukti_luaran'::text, 'dokumen_pendukung'::text, 'formulir_ttd'::text])) OR (jenis ~ '^yud_[a-z0-9_]{2,40}$'::text) OR (jenis ~ '^ta_[a-z0-9_]{2,40}$'::text))),
+    CONSTRAINT pengajuan_berkas_nama_check CHECK ((length(nama) <= 200)),
+    CONSTRAINT pengajuan_berkas_periksa_catatan_check CHECK (((periksa_catatan IS NULL) OR (length(periksa_catatan) <= 1000))),
+    CONSTRAINT pengajuan_berkas_periksa_check CHECK ((periksa = ANY (ARRAY['benar'::text, 'ditolak'::text]))),
+    CONSTRAINT pengajuan_berkas_url_check CHECK ((url ~* '^https://\S+$'::text))
+);
+
+CREATE FUNCTION public.berkas_kedaluwarsa(b public.pengajuan_berkas) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select b.url is not null and b.oleh = 'mahasiswa'
+     and b.jenis not in ('laporan_kp', 'naskah_ta', 'surat_selesai')
+     and exists (select 1 from pengajuan_mahasiswa p
+                  where p.id = b.pengajuan_id and p.jenis not in ('lomba', 'luaran', 'kabar')
+                    and ta_lulus_pada(p.nim) + interval '2 years' <= (now() at time zone 'Asia/Jakarta')::date)
+     and not exists (select 1 from lkps_bukti k where k.url = b.url)
+$$;
+
 CREATE FUNCTION public.bersihkan_jejak() RETURNS integer
     LANGUAGE plpgsql
     SET search_path TO 'public'
@@ -324,6 +566,50 @@ begin
   get diagnostics n = row_count;
   return n;
 end $$;
+
+CREATE FUNCTION public.bimbingan_saya() RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_saya uuid := me(); v_hari date := (now() at time zone 'Asia/Jakarta')::date;
+begin
+  if v_saya is null then raise exception 'Perlu masuk.'; end if;
+  return jsonb_build_object(
+    'ta', coalesce((select jsonb_agg(s.x order by s.x ->> 'nama') from (
+      select jsonb_build_object(
+        'nim', n.nim,
+        'nama', (select o.nama from pengajuan_mahasiswa o where upper(btrim(o.nim)) = n.nim and o.jenis = 'ta'
+                  order by o.diperbarui desc, o.id desc limit 1),
+        'peran', p.ke,
+        'judul', (select o.data ->> 'judul' from pengajuan_mahasiswa o where upper(btrim(o.nim)) = n.nim and o.jenis = 'ta'
+                   and o.status not in ('draf', 'ditolak', 'dibatalkan') order by o.diperbarui desc, o.id desc limit 1),
+        'lulus', (select t.tahap from jadwal_ta t where upper(btrim(coalesce(t.nim, ''))) = n.nim and t.status = 'selesai'
+                   and t.hasil in ('lulus', 'lulus_revisi')
+                   order by case t.tahap when 'sidang_akhir' then 3 when 'seminar_kemajuan' then 2 else 1 end desc limit 1),
+        'berjalan', (select jsonb_build_object('id', o.id, 'tahap', o.data ->> 'tahap_ta', 'status', o.status)
+                      from pengajuan_mahasiswa o where upper(btrim(o.nim)) = n.nim and o.jenis = 'ta'
+                       and o.status in ('pembimbing', 'admin', 'dikembalikan') order by o.diperbarui desc, o.id desc limit 1),
+        'jadwal', (select jsonb_build_object('tahap', t.tahap, 'tanggal', t.tanggal, 'jam', t.jam)
+                    from jadwal_ta t where upper(btrim(coalesce(t.nim, ''))) = n.nim and t.status = 'terjadwal' and t.tanggal >= v_hari
+                    order by t.tanggal, t.id limit 1),
+        'sah', (select count(*) from ta_bimbingan b where upper(btrim(b.nim)) = n.nim and ta_bimbingan_sah(b.status, b.diajukan)),
+        'menunggu', (select count(*) from ta_bimbingan b where upper(btrim(b.nim)) = n.nim and b.status = 'menunggu'
+                      and not ta_bimbingan_sah(b.status, b.diajukan)),
+        'terakhir', (select max(b.tanggal) from ta_bimbingan b where upper(btrim(b.nim)) = n.nim)) as x
+      from (select distinct upper(btrim(o.nim)) as nim from pengajuan_mahasiswa o
+             where o.jenis = 'ta' and o.status not in ('draf', 'ditolak', 'dibatalkan')) n
+      cross join lateral ta_pembimbing_nim(n.nim) p
+      where p.id = v_saya) s), '[]'::jsonb),
+    'kp', coalesce((select jsonb_agg(jsonb_build_object(
+          'id', o.id, 'nim', o.nim, 'nama', o.nama, 'instansi', o.data ->> 'instansi', 'program', o.data ->> 'program',
+          'status', o.status, 'tahap', o.tahap,
+          'mulai', coalesce(o.data_selesai ->> 'tanggal_mulai', o.data ->> 'tanggal_mulai', o.data ->> 'rencana_mulai'),
+          'selesai_tgl', coalesce(o.data_selesai ->> 'tanggal_selesai', o.data ->> 'rencana_selesai'),
+          'selesai', o.tahap = 'selesai' and o.status = 'disetujui') order by o.nama, o.id)
+        from pengajuan_mahasiswa o
+       where o.jenis = 'kp' and o.pembimbing_id = v_saya and o.status not in ('draf', 'ditolak', 'dibatalkan')), '[]'::jsonb));
+end;
+$$;
 
 CREATE FUNCTION public.bkd_milik(p bigint) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
@@ -391,7 +677,17 @@ CREATE FUNCTION public.boleh_pengajuan(p_jenis text) RETURNS boolean
     when 'lomba' then koordinator_aktif('pembina_kemahasiswaan')
     when 'luaran' then koordinator_aktif('pembina_kemahasiswaan')
     when 'kabar' then koordinator_aktif('pembina_kemahasiswaan')
+    when 'cuti' then koordinator_aktif('kaprodi')
+    when 'undur_diri' then koordinator_aktif('kaprodi')
     else false end
+$$;
+
+CREATE FUNCTION public.boleh_perwalian_semua() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select is_admin() or koordinator_aktif('kaprodi')
+      or exists (select 1 from dosen d where d.id = me() and d.peran = 'pimpinan')
 $$;
 
 CREATE FUNCTION public.boleh_portofolio_baca(p_ta text, p_sm text, p_kur text, p_kode text) RETURNS boolean
@@ -400,6 +696,7 @@ CREATE FUNCTION public.boleh_portofolio_baca(p_ta text, p_sm text, p_kur text, p
     AS $$
   select public.boleh_mk(p_kur, p_kode) or public.lihat_semua_hibah() or public.pengampu_kelas_mk(p_ta, p_sm, p_kode, null)
     or exists (select 1 from public.dosen d where d.id = public.me() and d.peran = 'asesor' and d.aktif)
+    or public.koordinator_aktif('kaprodi')
 $$;
 
 CREATE FUNCTION public.boleh_portofolio_tulis(p_ta text, p_sm text, p_kur text, p_kode text, p_kelas text) RETURNS boolean
@@ -417,15 +714,7 @@ CREATE FUNCTION public.boleh_rps(p_kurikulum text, p_kode text) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select public.me() is not null and (
-    exists (select 1 from public.ref_mata_kuliah m join public.dosen d on d.id = public.me()
-             where m.kurikulum = p_kurikulum and m.kode = p_kode and d.nidn = any(m.pengampu))
-    or exists (select 1 from public.cpl_kelas k
-               where upper(k.kode_mk) = upper(p_kode)
-                 and lower(k.dosen_email) = lower(auth.jwt() ->> 'email')
-                 and (k.tahun_akademik, k.semester) = (select c.tahun_akademik, c.semester from public.cpl_kelas c
-                   order by c.tahun_akademik desc, case c.semester when 'Genap' then 2 else 1 end desc limit 1))
-    or public.mengajar_mk(p_kurikulum, p_kode))
+  select public.koordinator_mk_saya(p_kurikulum, p_kode)
 $$;
 
 CREATE FUNCTION public.boleh_silabus() RETURNS boolean
@@ -433,6 +722,13 @@ CREATE FUNCTION public.boleh_silabus() RETURNS boolean
     SET search_path TO 'public'
     AS $$
   select public.is_admin() or exists (select 1 from public.dosen d where d.id = public.me() and d.aktif and d.peran <> 'asesor')
+$$;
+
+CREATE FUNCTION public.boleh_susun_mk(p_kurikulum text, p_kode text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.koordinator_mk_saya(p_kurikulum, p_kode) or public.koordinator_aktif('kaprodi') or public.is_admin()
 $$;
 
 CREATE FUNCTION public.boleh_tabel(p_tabel text) RETURNS boolean
@@ -574,6 +870,21 @@ begin
   return null;
 end $$;
 
+CREATE FUNCTION public.catat_koordinator_semester() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare s record;
+begin
+  if tg_op = 'UPDATE' and new.koordinator_nidn is not distinct from old.koordinator_nidn then return new; end if;
+  select * into s from semester_kini_teks();
+  insert into mk_koordinator_semester (kurikulum, kode_mk, tahun_akademik, semester, koordinator_nidn, oleh)
+  values (new.kurikulum, new.kode, s.tahun_akademik, s.semester, new.koordinator_nidn, auth.jwt() ->> 'email')
+  on conflict (kurikulum, kode_mk, tahun_akademik, semester) do update
+    set koordinator_nidn = excluded.koordinator_nidn, dicatat = now(), oleh = excluded.oleh;
+  return new;
+end $$;
+
 CREATE FUNCTION public.catat_kunjungan(p_halaman text) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
@@ -671,6 +982,15 @@ begin
   return n;
 end $$;
 
+CREATE FUNCTION public.cek_nim_sipil(p_nim text[]) RETURNS text[]
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(array_agg(distinct m.nim), '{}')
+    from (select nim_baku(x) n from unnest(coalesce(p_nim, '{}')) x limit 50) a
+    join mahasiswa m on m.nim = a.n
+$$;
+
 CREATE FUNCTION public.cpl_belum_semester() RETURNS TABLE(tahun_akademik text, semester text, kode_mk text, belum text[])
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -706,6 +1026,22 @@ CREATE FUNCTION public.cpl_kelas_milik(p_kelas bigint) RETURNS boolean
                    and lower(k.dosen_email) = public.email_saya())
 $$;
 
+CREATE FUNCTION public.dispensasi_kp_verifikasi(p_kode uuid) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select jsonb_build_object('status', x.status, 'nama', o.nama, 'nim', o.nim, 'mulai', x.mulai, 'selesai', x.selesai,
+           'instansi', o.data ->> 'instansi', 'alamat_instansi', o.data ->> 'alamat_instansi',
+           -- Durasi KP: tanggal pasti bila sudah ada (jawaban instansi / lapor selesai), selain itu rencana di pengajuan.
+           'tanggal_mulai_kp', coalesce(o.data_selesai ->> 'tanggal_mulai', o.data ->> 'tanggal_mulai', o.data ->> 'rencana_mulai'),
+           'tanggal_selesai_kp', coalesce(o.data_selesai ->> 'tanggal_selesai', o.data ->> 'rencana_selesai'),
+           'pembimbing', (select coalesce(nullif(d.nama_gelar, ''), d.nama) from dosen d where d.id = o.pembimbing_id),
+           'matkul', (select coalesce(jsonb_agg(e - 'dosen_ids' - 'kelas_id'), '[]'::jsonb) from jsonb_array_elements(x.matkul) e),
+           'disetujui', x.sah, 'diajukan', x.diajukan)
+    from kp_dispensasi x join pengajuan_mahasiswa o on o.id = x.pengajuan_id
+   where x.kode_verifikasi = p_kode and x.status = 'disetujui'
+$$;
+
 CREATE FUNCTION public.dokumen_mahasiswa() RETURNS TABLE(id bigint, jenis text, tahun integer, judul text, nomor text, tanggal date, berlaku_sampai date, url text, diperbarui timestamp with time zone)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -719,6 +1055,53 @@ CREATE FUNCTION public.dokumen_mahasiswa() RETURNS TABLE(id bigint, jenis text, 
    limit 500;
 $$;
 
+CREATE FUNCTION public.dosen_belum_masuk() RETURNS SETOF uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select d.id
+    from public.dosen d
+   where public.is_admin()
+     and coalesce(d.aktif, true)
+     and d.peran in ('dosen', 'admin')
+     and nullif(btrim(d.email), '') is not null
+     and not exists (select 1 from public.pemakaian_halaman p where p.dosen_id = d.id)
+     and not exists (select 1 from auth.users u
+                      where lower(u.email) = lower(btrim(d.email)) and u.last_sign_in_at is not null);
+$$;
+
+CREATE FUNCTION public.dosen_luar_tambah(p jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare
+  v_nama text := regexp_replace(btrim(coalesce(p ->> 'nama', '')), '\s+', ' ', 'g');
+  v_nidn text := nullif(btrim(coalesce(p ->> 'nidn', '')), '');
+  v_pend text := nullif(btrim(coalesce(p ->> 'pendidikan', '')), '');
+  v_kat  text := case p ->> 'kelompok' when 'dt' then 'tetap' when 'dtt' then 'tidak_tetap' when 'industri' then 'industri' end;
+  v_ada  text; v_id uuid;
+begin
+  if not public.pengatur_kelas() then raise exception 'Dosen luar DTPS ditambahkan admin atau Kaprodi aktif.'; end if;
+  if length(v_nama) not between 3 and 120 then raise exception 'Tulis nama dosen (3–120 huruf).'; end if;
+  if v_kat is null then raise exception 'Pilih kelompok: dosen tetap prodi lain (DT), dosen tidak tetap (DTT), atau industri.'; end if;
+  if v_nidn is not null and v_nidn !~ '^[A-Za-z0-9.-]{4,30}$' then raise exception 'NIDN/NIDK: 4–30 huruf, angka, titik, atau strip.'; end if;
+  if v_pend is not null and v_pend not in ('S2', 'S3') then raise exception 'Pendidikan: S2 atau S3.'; end if;
+  if v_nidn is not null then
+    select nama into v_ada from dosen where lower(nidn) = lower(v_nidn);
+    if found then raise exception 'NIDN % sudah terdaftar atas nama %; pilih dari daftar dosen.', v_nidn, v_ada; end if;
+  end if;
+  select nama into v_ada from dosen
+   where lower(regexp_replace(btrim(nama), '\s+', ' ', 'g')) = lower(v_nama)
+      or lower(regexp_replace(btrim(coalesce(nama_gelar, '')), '\s+', ' ', 'g')) = lower(v_nama)
+   limit 1;
+  if found then raise exception 'Nama % sudah terdaftar; pilih dari daftar dosen.', v_ada; end if;
+  if v_nidn is null then v_nidn := 'LUAR-' || upper(substr(md5(gen_random_uuid()::text), 1, 8)); end if;
+  insert into dosen (nidn, nama, email, peran, aktif, dtps, kategori, boleh_masuk, pendidikan)
+  values (v_nidn, v_nama, null, 'dosen', true, false, v_kat, false, v_pend)
+  returning id into v_id;
+  return jsonb_build_object('id', v_id, 'nidn', v_nidn, 'nama', v_nama, 'kategori', v_kat);
+end $_$;
+
 CREATE FUNCTION public.dosen_mengampu(p_ta text) RETURNS TABLE(dosen_id uuid, sumber text)
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -730,6 +1113,87 @@ begin
     union
     select a.dosen_id, 'manual'::text from dosen_ampu_ts a where a.tahun_akademik = p_ta;
 end $$;
+
+CREATE TABLE public.dosen (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    nidn text NOT NULL,
+    nama text NOT NULL,
+    email text,
+    peran text DEFAULT 'dosen'::text NOT NULL,
+    sinta_id text,
+    scopus_id text,
+    orcid text,
+    aktif boolean DEFAULT true NOT NULL,
+    diubah_pada timestamp with time zone DEFAULT now() NOT NULL,
+    dtps boolean DEFAULT true NOT NULL,
+    pendidikan text,
+    jabatan text,
+    kategori text,
+    riwayat_pendidikan jsonb DEFAULT '[]'::jsonb NOT NULL,
+    bidang_keahlian text,
+    perusahaan text,
+    sesuai_kompetensi_inti boolean,
+    nomor_serdos text,
+    sertifikat jsonb DEFAULT '[]'::jsonb NOT NULL,
+    skip text,
+    stri text,
+    mk_ps_lain text,
+    sesuai_keahlian_mk boolean,
+    tim_penyusun boolean DEFAULT false NOT NULL,
+    kata_kunci text[],
+    topik_keahlian text[],
+    email_alternatif text,
+    foto_url text,
+    kelompok_keahlian text,
+    tugas_belajar text,
+    nip text,
+    nama_gelar text,
+    terakhir_aktif timestamp with time zone,
+    nuptk text,
+    tautan_lain jsonb,
+    boleh_masuk boolean DEFAULT true NOT NULL,
+    tugas_belajar_mulai date,
+    tugas_belajar_selesai date,
+    pangkat_golongan text,
+    CONSTRAINT dosen_admin_boleh_masuk_check CHECK (((peran <> 'admin'::text) OR boleh_masuk)),
+    CONSTRAINT dosen_email_isi_check CHECK (((email IS NULL) OR (btrim(email) <> ''::text))),
+    CONSTRAINT dosen_foto_url_check CHECK (((foto_url IS NULL) OR (foto_url ~* '^https://drive\.google\.com/\S+$'::text))),
+    CONSTRAINT dosen_jabatan_check CHECK (((jabatan IS NULL) OR (jabatan = ANY (ARRAY['tenaga_pengajar'::text, 'asisten_ahli'::text, 'lektor'::text, 'lektor_kepala'::text, 'guru_besar'::text])))),
+    CONSTRAINT dosen_kata_kunci_check CHECK (((kata_kunci IS NULL) OR (cardinality(kata_kunci) <= 10))),
+    CONSTRAINT dosen_kategori_check CHECK (((kategori IS NULL) OR (kategori = ANY (ARRAY['tetap'::text, 'tidak_tetap'::text, 'industri'::text])))),
+    CONSTRAINT dosen_kelompok_keahlian_check CHECK (((kelompok_keahlian IS NULL) OR (kelompok_keahlian ~ '^[A-Z0-9]{2,12}$'::text))),
+    CONSTRAINT dosen_nama_gelar_panjang CHECK (((nama_gelar IS NULL) OR ((length(nama_gelar) >= 3) AND (length(nama_gelar) <= 200)))),
+    CONSTRAINT dosen_nip_format CHECK (((nip IS NULL) OR (nip ~ '^[0-9A-Za-z][0-9A-Za-z ./-]{1,38}[0-9A-Za-z]$'::text))),
+    CONSTRAINT dosen_nuptk_format CHECK (((nuptk IS NULL) OR (nuptk ~ '^[0-9A-Za-z][0-9A-Za-z ./-]{1,38}[0-9A-Za-z]$'::text))),
+    CONSTRAINT dosen_pangkat_golongan_check CHECK (((pangkat_golongan IS NULL) OR (pangkat_golongan = ANY (ARRAY['III/a'::text, 'III/b'::text, 'III/c'::text, 'III/d'::text, 'IV/a'::text, 'IV/b'::text, 'IV/c'::text, 'IV/d'::text, 'IV/e'::text])))),
+    CONSTRAINT dosen_pendidikan_check CHECK (((pendidikan IS NULL) OR (pendidikan = ANY (ARRAY['S2'::text, 'S3'::text])))),
+    CONSTRAINT dosen_peran_check CHECK ((peran = ANY (ARRAY['dosen'::text, 'admin'::text, 'asesor'::text, 'pimpinan'::text]))),
+    CONSTRAINT dosen_riwayat_pendidikan_check CHECK ((jsonb_typeof(riwayat_pendidikan) = 'array'::text)),
+    CONSTRAINT dosen_sertifikat_check CHECK ((jsonb_typeof(sertifikat) = 'array'::text)),
+    CONSTRAINT dosen_skip_check CHECK (((skip IS NULL) OR (skip = ANY (ARRAY['IPM'::text, 'IPU'::text])))),
+    CONSTRAINT dosen_tautan_lain_check CHECK (((tautan_lain IS NULL) OR ((jsonb_typeof(tautan_lain) = 'array'::text) AND (jsonb_array_length(tautan_lain) <= 5)))),
+    CONSTRAINT dosen_topik_keahlian_check CHECK (((topik_keahlian IS NULL) OR (cardinality(topik_keahlian) <= 15))),
+    CONSTRAINT dosen_tugas_belajar_bukan_dtps CHECK (((tugas_belajar IS NULL) OR (dtps IS NOT TRUE))),
+    CONSTRAINT dosen_tugas_belajar_panjang CHECK (((tugas_belajar IS NULL) OR ((length(btrim(tugas_belajar)) >= 2) AND (length(btrim(tugas_belajar)) <= 200)))),
+    CONSTRAINT dosen_tugas_belajar_periode_check CHECK (((tugas_belajar_selesai IS NULL) OR (tugas_belajar_mulai IS NULL) OR (tugas_belajar_selesai >= tugas_belajar_mulai))),
+    CONSTRAINT dosen_tugas_belajar_tanggal_check CHECK (((tugas_belajar IS NOT NULL) OR ((tugas_belajar_mulai IS NULL) AND (tugas_belajar_selesai IS NULL))))
+);
+
+COMMENT ON COLUMN public.dosen.boleh_masuk IS 'Boleh masuk situs (155, pemilik 2026-11-22). false = tidak bisa masuk walau email tercatat; tetap ada di daftar dan dihitung akreditasi bila mengampu MK pada TS.';
+
+COMMENT ON COLUMN public.dosen.tugas_belajar_mulai IS 'Mulai tugas belajar (156, pemilik 2026-11-22); tidak dihitung DTPS pada TS yang beririsan.';
+
+COMMENT ON COLUMN public.dosen.tugas_belajar_selesai IS 'Selesai tugas belajar (156); kosong = masih tugas belajar.';
+
+CREATE FUNCTION public.dosen_sedang_tb(d public.dosen) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  select nullif(btrim(coalesce(d.tugas_belajar, '')), '') is not null
+     and (d.tugas_belajar_mulai is null
+          or (d.tugas_belajar_mulai <= (now() at time zone 'Asia/Jakarta')::date
+              and (d.tugas_belajar_selesai is null or d.tugas_belajar_selesai >= (now() at time zone 'Asia/Jakarta')::date)))
+$$;
 
 CREATE FUNCTION public.email_saya() RETURNS text
     LANGUAGE sql STABLE SECURITY DEFINER
@@ -766,6 +1230,190 @@ CREATE FUNCTION public.evaluasi_perlu_tl() RETURNS TABLE(evaluasi_id bigint, dos
     and ((e.edom is not null and e.edom < amb.a) or c.belum is not null or e.rps_sesuai = 'tidak')
   order by e.tahun_akademik desc, e.semester desc, e.kode_mk
 $$;
+
+CREATE FUNCTION public.formulir_kunci_sistem() RETURNS text[]
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  select array['kode_verifikasi', 'sah_wali', 'sah_kaprodi', 'stempel_wali', 'stempel_kaprodi']
+$$;
+
+CREATE FUNCTION public.formulir_mhs_verifikasi(p_kode text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+  select jsonb_build_object('jenis', o.jenis, 'nama', o.nama, 'nim', o.nim, 'data', o.data - 'kode_verifikasi',
+           'wali', (select coalesce(nullif(d.nama_gelar, ''), d.nama) from dosen d where d.id = o.pembimbing_id),
+           'wali_nip', (select d.nip from dosen d where d.id = o.pembimbing_id), 'diajukan', o.dibuat,
+           'status', o.status,
+           'pindai', exists (select 1 from pengajuan_berkas b where b.pengajuan_id = o.id and b.jenis = 'formulir_ttd'))
+    from pengajuan_mahasiswa o
+   where o.jenis in ('cuti', 'undur_diri') and o.data ->> 'kode_verifikasi' = p_kode and p_kode ~ '^[0-9a-f-]{36}$'
+     and (o.status = 'disetujui'
+          or (o.status in ('pembimbing', 'admin') and (o.data ? 'stempel_wali' or o.data ? 'stempel_kaprodi')))
+$_$;
+
+CREATE TABLE public.pengajuan_mahasiswa (
+    id bigint NOT NULL,
+    jenis text NOT NULL,
+    nim text NOT NULL,
+    nama text NOT NULL,
+    email text NOT NULL,
+    pembimbing_id uuid,
+    data jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'draf'::text NOT NULL,
+    token_hash text NOT NULL,
+    tautan_dikirim timestamp with time zone DEFAULT now() NOT NULL,
+    prestasi_id bigint,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    tahap text DEFAULT 'pengajuan'::text NOT NULL,
+    data_selesai jsonb DEFAULT '{}'::jsonb NOT NULL,
+    luaran_id bigint,
+    pemeriksa_dikabari text,
+    pemeriksa_antre timestamp with time zone,
+    kabar_id bigint,
+    ta_penguji text[] DEFAULT '{}'::text[] NOT NULL,
+    ta_penguji_luar text,
+    ta_penguji_oleh text,
+    ta_penguji_waktu timestamp with time zone,
+    tanda_terima timestamp with time zone,
+    dibuka timestamp with time zone,
+    CONSTRAINT pengajuan_mahasiswa_data_check CHECK (((jsonb_typeof(data) = 'object'::text) AND (length((data)::text) <= 8000))),
+    CONSTRAINT pengajuan_mahasiswa_email_check CHECK ((email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'::text)),
+    CONSTRAINT pengajuan_mahasiswa_jenis_check CHECK ((jenis = ANY (ARRAY['kp'::text, 'lomba'::text, 'surat'::text, 'ta'::text, 'luaran'::text, 'yudisium'::text, 'kabar'::text, 'cuti'::text, 'undur_diri'::text]))),
+    CONSTRAINT pengajuan_mahasiswa_nama_check CHECK (((length(btrim(nama)) >= 2) AND (length(btrim(nama)) <= 120))),
+    CONSTRAINT pengajuan_mahasiswa_nim_check CHECK ((nim ~ '^[0-9]{6,15}$'::text)),
+    CONSTRAINT pengajuan_mahasiswa_status_check CHECK ((status = ANY (ARRAY['draf'::text, 'pembimbing'::text, 'admin'::text, 'disetujui'::text, 'dikembalikan'::text, 'ditolak'::text, 'dibatalkan'::text]))),
+    CONSTRAINT pengajuan_mahasiswa_tahap_check CHECK (((tahap = ANY (ARRAY['pengajuan'::text, 'selesai'::text])) AND ((tahap = 'pengajuan'::text) OR (jenis = 'kp'::text)) AND (jsonb_typeof(data_selesai) = 'object'::text) AND (length((data_selesai)::text) <= 8000))),
+    CONSTRAINT pengajuan_ta_penguji_cek CHECK (((cardinality(ta_penguji) <= 2) AND ((ta_penguji_luar IS NULL) OR ((length(ta_penguji_luar) >= 3) AND (length(ta_penguji_luar) <= 300)))))
+);
+
+CREATE FUNCTION public.formulir_peran(p public.pengajuan_mahasiswa) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select case when p.jenis = 'cuti' and p.status = 'pembimbing' and me() is not null and me() = p.pembimbing_id then 'wali'
+              when p.jenis in ('cuti', 'undur_diri') and p.status = 'admin' and koordinator_aktif('kaprodi') then 'kaprodi' end
+$$;
+
+CREATE FUNCTION public.formulir_stempel_catat(p_berkas bigint, p_url text, p_nama text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare b pengajuan_berkas; p pengajuan_mahasiswa; v_peran text; v_nama text;
+begin
+  select * into b from pengajuan_berkas where id = p_berkas and jenis = 'formulir_ttd';
+  if b.id is null or b.url is null then raise exception 'Formulir bertanda tangan tidak ditemukan.'; end if;
+  select * into p from pengajuan_mahasiswa where id = b.pengajuan_id for update;
+  v_peran := formulir_peran(p);
+  if v_peran is null then
+    raise exception 'QR pada formulir dibubuhkan dosen wali mahasiswa ini (tahap dosen wali) atau Kaprodi yang sedang menjabat (tahap Kaprodi).'; end if;
+  if p.data ? ('stempel_' || v_peran) then raise exception 'QR Anda sudah dibubuhkan pada formulir ini.'; end if;
+  if coalesce(p_url, '') !~* '^https://\S+$' then raise exception 'Alamat berkas tidak sah.'; end if;
+  select coalesce(nullif(d.nama_gelar, ''), d.nama) into v_nama from dosen d where d.id = me();
+  update pengajuan_berkas set url = p_url, nama = left(coalesce(nullif(btrim(p_nama), ''), b.nama), 200) where id = b.id;
+  update pengajuan_mahasiswa set data = data || jsonb_build_object('stempel_' || v_peran, jsonb_build_object('nama', v_nama, 'waktu', now())),
+         diperbarui = now() where id = p.id;
+  return b.url;
+end $_$;
+
+CREATE FUNCTION public.formulir_stempel_siap(p_id bigint) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_peran text; v_b bigint; v_kode text;
+begin
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  if p.id is null or p.jenis not in ('cuti', 'undur_diri') then raise exception 'Pengajuan tidak ditemukan.'; end if;
+  v_peran := formulir_peran(p);
+  if v_peran is null then
+    raise exception 'QR pada formulir dibubuhkan dosen wali mahasiswa ini (tahap dosen wali) atau Kaprodi yang sedang menjabat (tahap Kaprodi).'; end if;
+  select b.id into v_b from pengajuan_berkas b where b.pengajuan_id = p.id and b.jenis = 'formulir_ttd' and b.url is not null;
+  if v_b is null then raise exception 'Mahasiswa belum mengunggah formulir bertanda tangan.'; end if;
+  v_kode := coalesce(p.data ->> 'kode_verifikasi', gen_random_uuid()::text);
+  if not (p.data ? 'kode_verifikasi') then
+    update pengajuan_mahasiswa set data = data || jsonb_build_object('kode_verifikasi', v_kode) where id = p.id; end if;
+  return jsonb_build_object('kode', v_kode, 'peran', v_peran, 'berkas', v_b, 'sudah', p.data ? ('stempel_' || v_peran));
+end $$;
+
+CREATE FUNCTION public.formulir_ttd_berkas_jaga() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if tg_op = 'INSERT' then
+    if new.jenis <> 'formulir_ttd' then return new; end if;
+    if not exists (select 1 from pengajuan_mahasiswa where id = new.pengajuan_id and jenis in ('cuti', 'undur_diri')) then
+      raise exception 'Formulir bertanda tangan hanya untuk cuti akademik dan pengunduran diri.'; end if;
+    if exists (select 1 from pengajuan_berkas where pengajuan_id = new.pengajuan_id and jenis = 'formulir_ttd') then
+      raise exception 'Formulir bertanda tangan sudah diunggah. Buang yang lama dulu bila ingin menggantinya.'; end if;
+    update pengajuan_mahasiswa set data = data - 'stempel_wali' - 'stempel_kaprodi' where id = new.pengajuan_id;
+    return new;
+  end if;
+  if old.jenis = 'formulir_ttd' then
+    update pengajuan_mahasiswa set data = data - 'stempel_wali' - 'stempel_kaprodi' where id = old.pengajuan_id;
+  end if;
+  return old;
+end $$;
+
+CREATE FUNCTION public.galat_catat(p_halaman text, p_pesan text, p_sumber text, p_jenis text, p_peramban text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_hal text := left(split_part(split_part(btrim(coalesce(p_halaman, '')), '?', 1), '#', 1), 200);
+  v_pesan text := left(btrim(coalesce(p_pesan, '')), 500);
+  v_sumber text := left(split_part(btrim(coalesce(p_sumber, '')), '?', 1), 300);
+  v_jenis text := lower(btrim(coalesce(p_jenis, '')));
+  v_sidik text;
+begin
+  if v_hal = '' or v_pesan = '' or v_jenis not in ('galat', 'janji', 'muat') then return; end if;
+  v_sidik := md5(v_hal || '|' || v_pesan || '|' || v_sumber);
+  if not exists (select 1 from galat_halaman where sidik = v_sidik)
+     and (select count(*) from galat_halaman) >= 1000 then return; end if;
+  insert into galat_halaman (sidik, halaman, pesan, sumber, jenis, peramban)
+  values (v_sidik, v_hal, v_pesan, v_sumber, v_jenis, left(coalesce(p_peramban, ''), 200))
+  on conflict (sidik) do update set jumlah = least(galat_halaman.jumlah + 1, 1000000), terakhir = now(),
+    peramban = excluded.peramban, selesai = false;
+  if random() < 0.02 then delete from galat_halaman where terakhir < now() - interval '90 days'; end if;
+exception when others then return;
+end $$;
+
+CREATE TABLE public.galat_halaman (
+    id bigint NOT NULL,
+    sidik text NOT NULL,
+    halaman text NOT NULL,
+    pesan text NOT NULL,
+    sumber text DEFAULT ''::text NOT NULL,
+    jenis text NOT NULL,
+    peramban text DEFAULT ''::text NOT NULL,
+    jumlah integer DEFAULT 1 NOT NULL,
+    pertama timestamp with time zone DEFAULT now() NOT NULL,
+    terakhir timestamp with time zone DEFAULT now() NOT NULL,
+    selesai boolean DEFAULT false NOT NULL,
+    CONSTRAINT galat_halaman_jenis_check CHECK ((jenis = ANY (ARRAY['galat'::text, 'janji'::text, 'muat'::text])))
+);
+
+CREATE FUNCTION public.galat_daftar() RETURNS SETOF public.galat_halaman
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not is_admin() then raise exception 'Daftar galat halaman hanya untuk admin.'; end if;
+  return query select * from galat_halaman order by selesai, terakhir desc limit 500;
+end $$;
+
+CREATE FUNCTION public.galat_tandai(p_id bigint[], p_selesai boolean DEFAULT true) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare n int;
+begin
+  if not is_admin() then raise exception 'Menandai galat halaman hanya untuk admin.'; end if;
+  update galat_halaman set selesai = coalesce(p_selesai, true) where id = any(coalesce(p_id, '{}'));
+  get diagnostics n = row_count;
+  return n;
+end $$;
 
 CREATE FUNCTION public.hanya_baca() RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
@@ -873,9 +1521,42 @@ CREATE FUNCTION public.insentif_berkas_kurang(p_karya uuid) RETURNS text[]
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select coalesce(array_agg(j order by o), '{}') from unnest(array['naskah', 'indeksasi', 'loa', 'pernyataan']) with ordinality x(j, o)
-   where not exists (select 1 from karya_bukti b where b.karya_id = p_karya and b.jenis = x.j)
+  select coalesce(array_agg(x.j order by x.o), '{}')
+    from unnest(array['naskah', 'korespondensi']) with ordinality x(j, o)
+   where (x.j = 'naskah' or exists (
+           select 1 from karya_penulis p
+            where p.karya_id = p_karya and p.korespondensi
+              and p.dosen_id = coalesce((select i.pengklaim_id from insentif_publikasi i where i.karya_id = p_karya), me())))
+     and not exists (select 1 from karya_bukti b where b.karya_id = p_karya and b.jenis = x.j)
 $$;
+
+CREATE FUNCTION public.insentif_formulir_simpan(p_id bigint, p_formulir jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare k insentif_publikasi; f jsonb;
+begin
+  select * into k from insentif_publikasi where id = p_id;
+  if k.id is null then raise exception 'Klaim tidak ditemukan.'; end if;
+  if not ((k.pengklaim_id = me() and k.status in ('diklaim', 'dikembalikan', 'siap'))
+          or (pengelola_insentif() and k.status <> 'cair')) then
+    raise exception 'Formulir diisi pengklaim sebelum diajukan, atau admin prodi / Kaprodi.';
+  end if;
+  if p_formulir is null or jsonb_typeof(p_formulir) <> 'object' then raise exception 'Isian formulir tidak sah.'; end if;
+  select coalesce(jsonb_object_agg(key, value), '{}'::jsonb) into f from jsonb_each(p_formulir)
+   where key in ('jenis', 'kuartil', 'sinta', 'issn', 'institusi_penerbit', 'nama_buku', 'isbn', 'penerbit', 'jumlah_halaman',
+                 'hibah', 'nama_hibah', 'prodi_mahasiswa');
+  if f ? 'jenis' and not (f ->> 'jenis' in ('buku', 'bab_buku', 'jurnal_int', 'prosiding_int', 'jurnal_nas', 'jurnal_uper')) then
+    raise exception 'Jenis publikasi pada formulir tidak dikenal.';
+  end if;
+  if f ? 'kuartil' and not (f ->> 'kuartil' in ('Q1', 'Q2', 'Q3', 'Q4')) then raise exception 'Kuartil harus Q1-Q4.'; end if;
+  if f ? 'sinta' and not (f ->> 'sinta' in ('1', '2', '3', '4', '5', '6')) then raise exception 'Peringkat Sinta harus 1-6.'; end if;
+  if f ? 'hibah' and jsonb_typeof(f -> 'hibah') <> 'boolean' then raise exception 'Isian hibah harus ya/tidak.'; end if;
+  if f ? 'prodi_mahasiswa' and jsonb_typeof(f -> 'prodi_mahasiswa') <> 'object' then raise exception 'Program studi mahasiswa tidak sah.'; end if;
+  if length(f::text) > 8000 then raise exception 'Isian formulir terlalu panjang.'; end if;
+  update insentif_publikasi set formulir = f, diperbarui = now(), oleh = me() where id = p_id;
+  return f;
+end $$;
 
 CREATE FUNCTION public.insentif_hasil(p_ids bigint[], p_status text, p_catatan text DEFAULT NULL::text) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -918,6 +1599,27 @@ begin
   end if;
   insert into insentif_publikasi (karya_id, pengklaim_id, oleh) values (p_karya, me(), me()) returning id into v_id;
   return v_id;
+end $$;
+
+CREATE FUNCTION public.insentif_lampiran_url(p_id bigint) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare k insentif_publikasi; v_kor boolean; v_ttd text;
+begin
+  select * into k from insentif_publikasi where id = p_id;
+  if not found then raise exception 'Klaim insentif tidak ditemukan.'; end if;
+  if not (k.pengklaim_id = me() or pengelola_insentif()) then
+    raise exception 'Lampiran insentif diunduh pengklaim, admin prodi, atau Kaprodi aktif.'; end if;
+  v_kor := exists (select 1 from karya_penulis p where p.karya_id = k.karya_id and p.dosen_id = k.pengklaim_id and p.korespondensi);
+  select s.ttd_url into v_ttd from ttd_spesimen s where s.dosen_id = k.pengklaim_id;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('jenis', b.jenis, 'judul', b.judul, 'url', b.url)
+                     order by array_position(array['naskah', 'korespondensi'], b.jenis), b.id)
+      from karya_bukti b
+     where b.karya_id = k.karya_id and (b.jenis = 'naskah' or (v_kor and b.jenis = 'korespondensi'))), '[]'::jsonb)
+    || case when v_ttd is null then '[]'::jsonb
+            else jsonb_build_array(jsonb_build_object('jenis', 'ttd', 'judul', 'Spesimen tanda tangan pengaju', 'url', v_ttd)) end;
 end $$;
 
 CREATE FUNCTION public.insentif_periksa(p_id bigint, p_status text, p_catatan text DEFAULT NULL::text) RETURNS void
@@ -1099,6 +1801,27 @@ begin
   return jsonb_build_object('kelas_id', v_kelas, 'hapus', false);
 end $$;
 
+CREATE FUNCTION public.jadwal_ta_jaga_penguji() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_luar text := nullif(btrim(coalesce(new.penguji_luar, '')), '');
+begin
+  if new.pengajuan_id is null or me() is null then return new; end if;   -- baris catatan admin; SQL Editor / layanan
+  select * into p from pengajuan_mahasiswa where id = new.pengajuan_id;
+  if p.id is null or (cardinality(p.ta_penguji) = 0 and p.ta_penguji_luar is null) then return new; end if;   -- sebelum 249
+  if coalesce(new.penguji, '{}') = p.ta_penguji and v_luar is not distinct from p.ta_penguji_luar then return new; end if;
+  if not koordinator_aktif('koordinator_ta') then
+    raise exception 'Penguji ditetapkan Koordinator TA (Daftar mahasiswa TA atau Pengajuan mahasiswa).'; end if;
+  if cardinality(coalesce(new.penguji, '{}')) > 2 or (v_luar is not null and length(v_luar) not between 3 and 300) then
+    raise exception 'Penguji paling banyak dua (penguji 1 dan penguji 2).'; end if;
+  update pengajuan_mahasiswa set ta_penguji = coalesce(new.penguji, '{}'), ta_penguji_luar = v_luar,
+         ta_penguji_oleh = (select nama from dosen where id = me()), ta_penguji_waktu = now()
+   where id = p.id;
+  return new;
+end;
+$$;
+
 CREATE FUNCTION public.jaga_email_alternatif() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
@@ -1139,8 +1862,9 @@ CREATE FUNCTION public.jaga_hanya_baca() RETURNS trigger
     AS $$
 begin
   if public.hanya_baca() then
-    -- Penetapan oleh Dekan aktif (116, 134; keputusan pemilik 2026-11-19/21).
-    if tg_table_name in ('mk_rps', 'mk_rps_pengesahan', 'mk_padanan_sah') and public.koordinator_aktif('dekan') then
+    -- Penetapan oleh Dekan aktif (116, 134; keputusan pemilik 2026-11-19/21); tanda tangan SK prodi (201, pemilik 2026-11-28).
+    if tg_table_name in ('mk_rps', 'mk_rps_pengesahan', 'mk_padanan_sah', 'surat', 'surat_jejak', 'surat_nomor_urut')
+       and public.koordinator_aktif('dekan') then
       if tg_level = 'STATEMENT' then return null; end if;
       return case when tg_op = 'DELETE' then old else new end;
     end if;
@@ -1258,6 +1982,21 @@ begin
   return new;
 end $$;
 
+CREATE FUNCTION public.jenis_pengajuan_saya() RETURNS text[]
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  -- Pemetaan sama dengan boleh_pengajuan (231). Admin ditangani terpisah (semua jenis).
+  select array_remove(array[
+    case when koordinator_aktif('koordinator_ta') then 'ta' end,
+    case when koordinator_aktif('koordinator_kp') then 'kp' end,
+    case when koordinator_aktif('pembina_kemahasiswaan') then 'lomba' end,
+    case when koordinator_aktif('pembina_kemahasiswaan') then 'luaran' end,
+    case when koordinator_aktif('pembina_kemahasiswaan') then 'kabar' end,
+    case when koordinator_aktif('kaprodi') then 'cuti' end,
+    case when koordinator_aktif('kaprodi') then 'undur_diri' end], null)
+$$;
+
 CREATE FUNCTION public.jumlah_rujukan(u text) RETURNS integer
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -1273,6 +2012,14 @@ begin
     into n;
   return n;
 end $$;
+
+CREATE FUNCTION public.jurnal_tulis(p_kelas bigint) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.is_admin() or public.koordinator_aktif('kaprodi')
+      or exists (select 1 from public.kelas_kuliah k where k.id = p_kelas and public.mengajar_kelas(k.tahun_akademik, k.semester, k.kode_mk, k.kelas))
+$$;
 
 CREATE FUNCTION public.keamanan_antrean(p_kunci text) RETURNS jsonb
     LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -1298,6 +2045,83 @@ begin
   update peringatan_keamanan set dikirim = now() where id = any(p_ids) and dikirim is null;
   get diagnostics n = row_count;
   return n;
+end;
+$$;
+
+CREATE FUNCTION public.kegiatan_hapus_draf() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if old.rapat_id is not null and rapat_draf_kosong(old.rapat_id) then delete from rapat where id = old.rapat_id; end if;
+  return old;
+end $$;
+
+CREATE FUNCTION public.kegiatan_rapat_sinkron(p_id bigint, p_ket_lama text DEFAULT NULL::text) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare k kegiatan; r rapat; v_id bigint; v_tugas boolean;
+begin
+  if not is_admin() then raise exception 'Hanya admin prodi yang mengatur kegiatan.'; end if;
+  select * into k from kegiatan where id = p_id;
+  if k.id is null then raise exception 'Kegiatan tidak ditemukan.'; end if;
+  if k.rapat_id is not null then select * into r from rapat where id = k.rapat_id; end if;
+
+  if k.jenis <> 'rapat_prodi' then   -- bukan lagi rapat prodi: draf kosong dihapus, tautan dilepas
+    if r.id is not null and rapat_draf_kosong(r.id) then delete from rapat where id = r.id; end if;
+    if k.rapat_id is not null then update kegiatan set rapat_id = null where id = k.id; end if;
+    return null;
+  end if;
+
+  if r.id is null then
+    insert into rapat (judul, jenis, tanggal, mulai, selesai, tempat, agenda, status, dibuat_oleh, oleh)
+    values (k.judul, 'rapat_prodi', k.mulai, k.jam_mulai, k.jam_selesai, k.tempat, k.keterangan, 'draf', me(), k.oleh)
+    returning id into v_id;
+    update kegiatan set rapat_id = v_id where id = k.id;
+  elsif r.status = 'draf' then
+    v_id := r.id;
+    update rapat set judul = k.judul, tanggal = k.mulai, mulai = k.jam_mulai, selesai = k.jam_selesai, tempat = k.tempat,
+      agenda = case when coalesce(trim(r.agenda), '') = '' or r.agenda is not distinct from p_ket_lama then k.keterangan else r.agenda end
+     where id = v_id;
+  else
+    return r.id;   -- final: tidak disentuh
+  end if;
+
+  -- Peserta dosen yang dicatat ditulis ulang; tamu dan daftar hadir daring tetap.
+  v_tugas := exists (select 1 from kegiatan_dosen kd where kd.kegiatan_id = k.id);
+  delete from rapat_peserta where rapat_id = v_id and cara = 'dicatat' and dosen_id is not null;
+  insert into rapat_peserta (rapat_id, dosen_id, nama, cara)
+  select v_id, d.id, d.nama, 'dicatat' from dosen d
+   where (case when v_tugas then d.id in (select kd.dosen_id from kegiatan_dosen kd where kd.kegiatan_id = k.id)
+               else d.dtps and coalesce(d.aktif, true) end)
+     and not exists (select 1 from rapat_peserta p where p.rapat_id = v_id and p.dosen_id = d.id);
+  return v_id;
+end;
+$$;
+
+CREATE FUNCTION public.kelas_batal_rapikan() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare k record; s record;
+begin
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  new.diperbarui := now();
+  new.alasan := btrim(new.alasan);
+  if tg_op = 'UPDATE' then new.kelas_id := old.kelas_id; end if;
+  select tahun_akademik, semester into k from kelas_kuliah where id = new.kelas_id;
+  if k.tahun_akademik is not null then
+    select * into s from semester_tanggal(new.tanggal);
+    if (s.ta, s.sm) is distinct from (k.tahun_akademik, k.semester) then
+      raise exception 'Tanggal batal di luar semester % %.', k.semester, k.tahun_akademik; end if;
+    if new.pengganti is not null then
+      select * into s from semester_tanggal(new.pengganti);
+      if (s.ta, s.sm) is distinct from (k.tahun_akademik, k.semester) then
+        raise exception 'Tanggal pengganti di luar semester % %.', k.semester, k.tahun_akademik; end if;
+    end if;
+  end if;
+  return new;
 end;
 $$;
 
@@ -1343,28 +2167,97 @@ CREATE FUNCTION public.kelas_ke_cpl(p_ta text, p_semester text) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare r record; n int := 0; bentrok text[] := '{}'; tanpa text[] := '{}';
+declare
+  r record; n int := 0; bentrok text[] := '{}'; tanpa text[] := '{}'; ganti text[] := '{}';
+  v_email text; v_nama text; v_sebab text;
 begin
   if not pengatur_kelas() then raise exception 'Kelas disusun admin atau Kaprodi aktif.'; end if;
   for r in
-    select k.kode_mk, k.kelas, min(m.nama) as nama, count(*) as n, min(d.email) as email
+    select k.kode_mk, k.kelas, min(m.nama) as nama, count(*) as n, min(k.id) as kelas_id, min(k.kurikulum) as kurikulum
       from kelas_kuliah k
       join ref_mata_kuliah m on m.kurikulum = k.kurikulum and m.kode = k.kode_mk
-      left join kelas_dosen kd on kd.kelas_id = k.id and kd.peran = 'koordinator'
-      left join dosen d on d.id = kd.dosen_id
      where k.tahun_akademik = p_ta and k.semester = p_semester
      group by k.kode_mk, k.kelas
   loop
     if r.n > 1 then bentrok := bentrok || (r.kode_mk || ' ' || r.kelas); continue; end if;
-    if r.email is null then tanpa := tanpa || (r.kode_mk || ' ' || r.kelas); continue; end if;
+    v_email := null; v_nama := null; v_sebab := null;
+    -- Koordinator kelas yang bisa masuk (perilaku 136).
+    select lower(d.email) into v_email
+      from kelas_dosen kd join dosen d on d.id = kd.dosen_id
+     where kd.kelas_id = r.kelas_id and kd.peran = 'koordinator'
+       and d.email is not null and coalesce(d.aktif, true) and d.boleh_masuk
+     limit 1;
+    if v_email is null then
+      if not exists (select 1 from kelas_dosen where kelas_id = r.kelas_id) then
+        tanpa := tanpa || (r.kode_mk || ' ' || r.kelas); continue;
+      end if;
+      -- 1. Anggota DTPS kelas.
+      select lower(d.email), coalesce(d.nama_gelar, d.nama) into v_email, v_nama
+        from kelas_dosen kd join dosen d on d.id = kd.dosen_id
+       where kd.kelas_id = r.kelas_id and coalesce(d.dtps, false)
+         and d.email is not null and coalesce(d.aktif, true) and d.boleh_masuk
+       order by kd.urutan nulls last, d.nama
+       limit 1;
+      v_sebab := 'anggota DTPS kelas';
+      -- 2. Koordinator MK.
+      if v_email is null then
+        select lower(d.email), coalesce(d.nama_gelar, d.nama) into v_email, v_nama
+          from ref_mata_kuliah m join dosen d on d.nidn = m.koordinator_nidn
+         where m.kurikulum = r.kurikulum and m.kode = r.kode_mk
+           and d.email is not null and coalesce(d.aktif, true) and d.boleh_masuk;
+        v_sebab := 'koordinator MK';
+      end if;
+      -- 3. Admin prodi.
+      if v_email is null then
+        select lower(d.email), coalesce(d.nama_gelar, d.nama) into v_email, v_nama
+          from dosen d
+         where d.peran = 'admin' and d.aktif and d.email is not null
+         order by (d.id = me()) desc, d.nama
+         limit 1;
+        v_sebab := 'admin prodi';
+      end if;
+      if v_email is null then tanpa := tanpa || (r.kode_mk || ' ' || r.kelas); continue; end if;
+      ganti := ganti || (r.kode_mk || ' ' || r.kelas || ': ' || v_nama || ' (' || v_sebab || ')');
+    end if;
     insert into cpl_kelas (tahun_akademik, semester, kode_mk, nama_mk, kelas, dosen_email, oleh)
-    values (p_ta, p_semester, r.kode_mk, left(r.nama, 150), r.kelas, lower(r.email), auth.jwt() ->> 'email')
+    values (p_ta, p_semester, r.kode_mk, left(r.nama, 150), r.kelas, v_email, auth.jwt() ->> 'email')
     on conflict (tahun_akademik, semester, kode_mk, kelas) do update
       set nama_mk = excluded.nama_mk, dosen_email = excluded.dosen_email, oleh = excluded.oleh;
     n := n + 1;
   end loop;
-  return jsonb_build_object('disalin', n, 'bentrok_kurikulum', to_jsonb(bentrok), 'tanpa_koordinator', to_jsonb(tanpa));
+  return jsonb_build_object('disalin', n, 'bentrok_kurikulum', to_jsonb(bentrok), 'tanpa_koordinator', to_jsonb(tanpa),
+    'pengganti', to_jsonb(ganti));
 end $$;
+
+CREATE FUNCTION public.kelas_pertemuan_rapikan() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare k record; s record;
+begin
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  new.diperbarui := now();
+  new.materi := btrim(new.materi);
+  new.pengajar := nullif(btrim(coalesce(new.pengajar, '')), '');
+  new.catatan := nullif(btrim(coalesce(new.catatan, '')), '');
+  if new.dosen_id is not null then
+    if not exists (select 1 from kelas_dosen kd where kd.kelas_id = new.kelas_id and kd.dosen_id = new.dosen_id) then
+      raise exception 'Pengajar pertemuan harus dosen kelas ini (Penyusunan kelas), atau tulis nama pengajar dari luar.'; end if;
+    new.pengajar := null;
+  end if;
+  if tg_op = 'UPDATE' then new.kelas_id := old.kelas_id; end if;
+  -- 211: tanggal di semester kelas dan tidak sesudah hari ini (WIB).
+  if tg_op = 'INSERT' or new.tanggal is distinct from old.tanggal then
+    if new.tanggal > (now() at time zone 'Asia/Jakarta')::date then raise exception 'Tanggal belum lewat.'; end if;
+    select tahun_akademik, semester into k from kelas_kuliah where id = new.kelas_id;
+    select * into s from semester_tanggal(new.tanggal);
+    if k.tahun_akademik is not null and (s.ta, s.sm) is distinct from (k.tahun_akademik, k.semester) then
+      raise exception 'Tanggal di luar semester % % (tanggal itu termasuk semester % %).', k.semester, k.tahun_akademik, s.sm, s.ta;
+    end if;
+  end if;
+  return new;
+end;
+$$;
 
 CREATE FUNCTION public.kelas_simpan(p jsonb) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1417,7 +2310,7 @@ CREATE FUNCTION public.kepala_lab_dari(p_lab bigint) RETURNS boolean
                    and k.mulai <= current_date and (k.selesai is null or k.selesai >= current_date))
 $$;
 
-CREATE FUNCTION public.kirim_masukan_mahasiswa(p_jenis text, p_isi text, p_nama text DEFAULT NULL::text, p_email text DEFAULT NULL::text, p_jebakan text DEFAULT NULL::text) RETURNS text
+CREATE FUNCTION public.kirim_masukan_mahasiswa(p_jenis text, p_isi text, p_nama text DEFAULT NULL::text, p_email text DEFAULT NULL::text, p_jebakan text DEFAULT NULL::text, p_kategori text DEFAULT NULL::text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $_$
@@ -1425,10 +2318,17 @@ declare
   v_isi   text := btrim(coalesce(p_isi, ''));
   v_nama  text := nullif(btrim(coalesce(p_nama, '')), '');
   v_email text := nullif(lower(btrim(coalesce(p_email, ''))), '');
+  v_kat   text := nullif(btrim(coalesce(p_kategori, '')), '');
+  v_kode  text;
 begin
-  -- Kolom jebakan tidak terlihat oleh manusia; bila terisi, pura-pura berhasil.
-  if coalesce(btrim(p_jebakan), '') <> '' then return 'ok'; end if;
-  if p_jenis not in ('tanya', 'masukan') then raise exception 'Jenis kiriman tidak dikenal.'; end if;
+  -- Kolom jebakan tidak terlihat oleh manusia; bila terisi, pura-pura berhasil (kode palsu, tidak tersimpan).
+  if coalesce(btrim(p_jebakan), '') <> '' then return public.masukan_kode(); end if;
+  if p_jenis not in ('tanya', 'masukan', 'pengaduan') then raise exception 'Jenis kiriman tidak dikenal.'; end if;
+  if v_kat is not null and v_kat not in ('perkuliahan', 'fasilitas', 'layanan', 'perilaku', 'lain') then
+    raise exception 'Kategori tidak dikenal.';
+  end if;
+  if p_jenis = 'pengaduan' and v_kat is null then v_kat := 'lain'; end if;
+  if p_jenis = 'tanya' then v_kat := null; end if;
   if length(v_isi) < 10 then raise exception 'Isi terlalu pendek (minimal 10 huruf).'; end if;
   if length(v_isi) > 3000 then raise exception 'Isi terlalu panjang (maksimal 3000 huruf).'; end if;
   if v_nama is not null and length(v_nama) > 120 then raise exception 'Nama terlalu panjang.'; end if;
@@ -1442,10 +2342,79 @@ begin
   if (select count(*) from masukan_mahasiswa m where m.dikirim > now() - interval '1 hour') >= 60 then
     raise exception 'Terlalu banyak kiriman saat ini. Coba lagi satu jam lagi.';
   end if;
-  insert into masukan_mahasiswa (jenis, isi, nama, email) values (p_jenis, v_isi, v_nama, v_email);
-  return 'ok';
+  insert into masukan_mahasiswa (jenis, isi, nama, email, kategori) values (p_jenis, v_isi, v_nama, v_email, v_kat)
+    returning kode into v_kode;
+  return v_kode;
 end;
 $_$;
+
+CREATE FUNCTION public.km_tandai_sipil() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.sipil := exists (select 1 from mahasiswa m where m.nim = nim_baku(new.nim));
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.kohort_dari_data(p_dari integer DEFAULT 2019) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_hasil jsonb; v_luar int;
+begin
+  if not boleh_tabel('lkps_kohort_lulusan') then raise exception 'Kohort lulusan diisi admin.'; end if;
+  if p_dari is null or p_dari < 2000 or p_dari > 2100 then raise exception 'Angkatan awal tidak sah.'; end if;
+
+  create temporary table _kohort on commit drop as
+  with l as (
+    select m.angkatan as thm,
+           case when substr(m.lulus_periode, 6, 2)::int >= 7
+                then 2 * (substr(m.lulus_periode, 1, 4)::int - m.angkatan)
+                else 2 * (substr(m.lulus_periode, 1, 4)::int - 1 - m.angkatan) + 1 end as sem
+      from mahasiswa m
+     where m.lulus_periode is not null and m.angkatan is not null and m.angkatan >= p_dari),
+  p as (
+    select thm,
+           count(*) filter (where sem between 1 and 9)::int   as a,
+           count(*) filter (where sem between 10 and 11)::int as b,
+           count(*) filter (where sem between 12 and 13)::int as c,
+           count(*) filter (where sem between 14 and 16)::int as d,
+           count(*) filter (where sem < 1 or sem > 16)::int   as luar
+      from l group by thm),
+  mk as (
+    select m.angkatan as thm, count(distinct s.nim)::int as n
+      from mahasiswa_semester s join mahasiswa m on m.nim = s.nim
+     where m.angkatan >= p_dari and s.ts = m.angkatan + 1 and s.semester = 'Ganjil'
+     group by 1),
+  th as (select thm from p union select thm from mk)
+  select th.thm, mk.n as masuk, coalesce(p.a, 0) as a, coalesce(p.b, 0) as b, coalesce(p.c, 0) as c,
+         coalesce(p.d, 0) as d, coalesce(p.luar, 0) as luar
+    from th left join p on p.thm = th.thm left join mk on mk.thm = th.thm;
+
+  insert into lkps_kohort_lulusan (tahun_masuk, jumlah_masuk, lulus_3_5_sd_4_5, lulus_4_5_sd_5_5, lulus_5_5_sd_6_5,
+                                   lulus_6_5_sd_8, oleh)
+  select k.thm, k.masuk, k.a, k.b, k.c, k.d,
+         'otomatis: daftar yudisium' || case when k.masuk is not null then ' + SIAKAD semester pertama' else '' end
+    from _kohort k
+  on conflict (tahun_masuk) do update set
+    jumlah_masuk     = coalesce(excluded.jumlah_masuk, lkps_kohort_lulusan.jumlah_masuk),
+    lulus_3_5_sd_4_5 = excluded.lulus_3_5_sd_4_5, lulus_4_5_sd_5_5 = excluded.lulus_4_5_sd_5_5,
+    lulus_5_5_sd_6_5 = excluded.lulus_5_5_sd_6_5, lulus_6_5_sd_8 = excluded.lulus_6_5_sd_8,
+    oleh = excluded.oleh, diperbarui = now();
+
+  select coalesce(sum(luar), 0) into v_luar from _kohort;
+  select jsonb_build_object('dari', p_dari, 'angkatan', coalesce(jsonb_agg(jsonb_build_object(
+           'tahun_masuk', k.thm, 'jumlah_masuk', coalesce(k.masuk, kl.jumlah_masuk),
+           'masuk_dari_siakad', k.masuk is not null,
+           'lulus', k.a + k.b + k.c + k.d, 'pita', jsonb_build_array(k.a, k.b, k.c, k.d)) order by k.thm), '[]'::jsonb),
+         'di_luar_pita', v_luar)
+    into v_hasil
+    from _kohort k left join lkps_kohort_lulusan kl on kl.tahun_masuk = k.thm;
+  return v_hasil;
+end;
+$$;
 
 CREATE FUNCTION public.koordinator_aktif(p_jabatan text) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
@@ -1453,6 +2422,48 @@ CREATE FUNCTION public.koordinator_aktif(p_jabatan text) RETURNS boolean
     AS $$
   select exists (select 1 from koordinator k where k.dosen_id = me() and k.jabatan = p_jabatan
                    and k.mulai <= current_date and (k.selesai is null or k.selesai >= current_date))
+$$;
+
+CREATE FUNCTION public.koordinator_mk_saya(p_kurikulum text, p_kode text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.me() is not null and exists (
+    select 1 from public.ref_mata_kuliah m join public.dosen d on d.id = public.me()
+     where m.kurikulum = p_kurikulum and m.kode = p_kode and m.koordinator_nidn is not null and d.nidn = m.koordinator_nidn)
+$$;
+
+CREATE FUNCTION public.kp_acuan_semester(p_data jsonb) RETURNS date
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $_$
+  select case
+    when coalesce(p_data ->> 'sks_ta', '') !~ '^\d{4}/\d{4}$' then null
+    when p_data ->> 'sks_semester' = 'Ganjil' then make_date(left(p_data ->> 'sks_ta', 4)::int, 9, 1)
+    when p_data ->> 'sks_semester' = 'Genap' then make_date(right(p_data ->> 'sks_ta', 4)::int, 3, 1)
+  end
+$_$;
+
+CREATE FUNCTION public.kp_aspek(p_pihak text) RETURNS text[]
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select case p_pihak when 'instansi' then array['b2', 'c2', 'c3', 'd1', 'd5', 'f2']
+                      when 'prodi'    then array['b2', 'c1', 'c2', 'd1', 'd5', 'f1'] end
+$$;
+
+CREATE FUNCTION public.kp_atur_bimbingan_minimal(p_n integer) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not boleh_pengajuan('kp') then raise exception 'Syarat bimbingan KP diatur koordinator KP atau admin.'; end if;
+  if p_n is null or p_n < 0 or p_n > 50 then raise exception 'Minimal bimbingan 0 sampai 50.'; end if;
+  insert into pengaturan (kunci, nilai, keterangan)
+  values ('kp_bimbingan_minimal', p_n, 'Minimal bimbingan KP terkonfirmasi sebelum lapor selesai/daftar seminar KP (0 = tanpa syarat)')
+  on conflict (kunci) do update set nilai = excluded.nilai;
+  return p_n;
+end;
 $$;
 
 CREATE FUNCTION public.kp_atur_kuota(p_ts integer, p_dosen uuid, p_kuota integer) RETURNS text
@@ -1468,6 +2479,40 @@ begin
   return 'ok';
 end;
 $$;
+
+CREATE FUNCTION public.kp_atur_semester_sks(p_id bigint, p_ta text, p_semester text, p_alasan text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare
+  p pengajuan_mahasiswa; v_oleh text; v_lama text; v_baru text;
+  v_ta text := nullif(btrim(coalesce(p_ta, '')), '');
+  v_alasan text := btrim(regexp_replace(coalesce(p_alasan, ''), '\s+', ' ', 'g'));
+begin
+  if not boleh_pengajuan('kp') then raise exception 'Semester SKS KP diatur koordinator KP atau admin.'; end if;
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  if p.id is null or p.jenis <> 'kp' then raise exception 'Pengajuan KP tidak ditemukan.'; end if;
+  if p.status in ('draf', 'ditolak', 'dibatalkan') then raise exception 'Pengajuan draf, ditolak, atau dibatalkan tidak bisa diubah.'; end if;
+  if v_ta is not null then
+    if v_ta !~ '^\d{4}/\d{4}$' or right(v_ta, 4)::int <> left(v_ta, 4)::int + 1 then
+      raise exception 'Tahun akademik ditulis seperti 2026/2027.'; end if;
+    if coalesce(p_semester, '') not in ('Ganjil', 'Genap') then raise exception 'Pilih semester Ganjil atau Genap.'; end if;
+  end if;
+  if length(v_alasan) < 5 or length(v_alasan) > 300 then raise exception 'Tulis alasan (5 sampai 300 huruf).'; end if;
+  v_lama := coalesce(nullif(concat_ws(' ', p.data ->> 'sks_semester', p.data ->> 'sks_ta'), ''), 'mengikuti tanggal mulai');
+  v_baru := case when v_ta is null then 'mengikuti tanggal mulai' else p_semester || ' ' || v_ta end;
+  if v_lama = v_baru then return 'tetap'; end if;
+  update pengajuan_mahasiswa set diperbarui = now(),
+         data = case when v_ta is null then data - 'sks_ta' - 'sks_semester'
+                     else data || jsonb_build_object('sks_ta', v_ta, 'sks_semester', p_semester) end
+   where id = p.id;
+  select nama into v_oleh from dosen where id = me();
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, coalesce(v_oleh, 'prodi') || ' (koordinator KP/admin)',
+          'Semester SKS KP: ' || v_lama || ' -> ' || v_baru || '. Alasan: ' || v_alasan, p.tahap);
+  return 'diubah';
+end;
+$_$;
 
 CREATE FUNCTION public.kp_bakukan_instansi(p_id bigint, p_baru text, p_semua boolean DEFAULT false) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1507,8 +2552,133 @@ CREATE FUNCTION public.kp_beban(p_ts integer) RETURNS TABLE(dosen_id uuid, nama 
     from pembimbing_pilihan() d
     left join kp_kuota k on k.ts = p_ts and k.dosen_id = d.id
     left join kp_kuota b on b.ts = p_ts and b.dosen_id is null
-   where me() is not null
+   where me() is not null and d.dtps
    order by d.nama
+$$;
+
+CREATE FUNCTION public.kp_bimbingan_boleh(p_pengajuan bigint) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select boleh_pengajuan('kp')
+      or exists (select 1 from pengajuan_mahasiswa o where o.id = p_pengajuan and o.jenis = 'kp' and o.pembimbing_id = me())
+$$;
+
+CREATE FUNCTION public.kp_bimbingan_konfirmasi(p_ids bigint[], p_setuju boolean, p_catatan text DEFAULT NULL::text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare b kp_bimbingan; v_nama text; v_n int := 0; v_catatan text := nullif(btrim(coalesce(p_catatan, '')), ''); v_pb boolean;
+begin
+  select nama into v_nama from dosen where id = me();
+  if v_nama is null then raise exception 'Masuk sebagai dosen terdaftar dulu.'; end if;
+  if p_setuju is null then raise exception 'Pilih konfirmasi atau kembalikan.'; end if;
+  if not p_setuju and length(coalesce(v_catatan, '')) < 3 then raise exception 'Tulis alasan mengembalikan (minimal 3 huruf).'; end if;
+  if length(coalesce(v_catatan, '')) > 1000 then raise exception 'Catatan paling banyak 1000 huruf.'; end if;
+  for b in select * from kp_bimbingan where id = any(coalesce(p_ids, '{}')) order by id for update loop
+    v_pb := exists (select 1 from pengajuan_mahasiswa o where o.id = b.pengajuan_id and o.jenis = 'kp' and o.pembimbing_id = me());
+    if not v_pb and not pengganti_pembimbing_boleh('koordinator_kp', b.diajukan) then
+      raise exception 'Catatan bimbingan KP dikonfirmasi dosen pembimbingnya. Koordinator KP dapat menggantikan mulai % (7 hari menunggu).',
+        to_char((b.diajukan + interval '7 days') at time zone 'Asia/Jakarta', 'DD-MM-YYYY HH24:MI'); end if;
+    update kp_bimbingan set status = case when p_setuju then 'dikonfirmasi' else 'dikembalikan' end,
+           catatan_pembimbing = v_catatan,
+           konfirmasi_oleh = v_nama || case when v_pb then '' else ' (Koordinator KP, pengganti pembimbing)' end,
+           konfirmasi_pada = now(), diperbarui = now()
+     where id = b.id;
+    v_n := v_n + 1;
+  end loop;
+  if v_n = 0 then raise exception 'Pilih catatan bimbingan dulu.'; end if;
+  return v_n;
+end;
+$$;
+
+CREATE FUNCTION public.kp_bimbingan_menunggu() RETURNS TABLE(pengajuan_id bigint, nim text, nama text, n integer, tertua timestamp with time zone)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select o.id, o.nim, o.nama, count(*)::int, min(b.diajukan)
+    from kp_bimbingan b join pengajuan_mahasiswa o on o.id = b.pengajuan_id
+   where b.status = 'menunggu' and not ta_bimbingan_sah(b.status, b.diajukan) and o.pembimbing_id = me()
+   group by o.id, o.nim, o.nama order by 5
+$$;
+
+CREATE FUNCTION public.kp_dispensasi_putuskan(p_id bigint, p_setuju boolean, p_catatan text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare d kp_dispensasi; p pengajuan_mahasiswa; v_nama text; v_nip text; v_cat text := nullif(btrim(coalesce(p_catatan, '')), '');
+begin
+  if not koordinator_aktif('koordinator_kp') then
+    raise exception 'Dispensasi KP disetujui Koordinator KP yang sedang menjabat (tidak bisa atas nama).'; end if;
+  select * into d from kp_dispensasi where id = p_id for update;
+  if d.id is null then raise exception 'Dispensasi tidak ditemukan.'; end if;
+  if d.status <> 'menunggu' then raise exception 'Dispensasi ini tidak sedang menunggu persetujuan.'; end if;
+  if p_setuju is null then raise exception 'Pilih setujui atau kembalikan.'; end if;
+  if not p_setuju and length(coalesce(v_cat, '')) < 3 then raise exception 'Tulis alasan mengembalikan (minimal 3 huruf).'; end if;
+  if length(coalesce(v_cat, '')) > 1000 then raise exception 'Catatan paling banyak 1000 huruf.'; end if;
+  select * into p from pengajuan_mahasiswa where id = d.pengajuan_id;
+  select coalesce(nullif(nama_gelar, ''), nama), nip into v_nama, v_nip from dosen where id = me();
+  if p_setuju then
+    update kp_dispensasi set status = 'disetujui', catatan = v_cat, diputuskan = now(), diperbarui = now(),
+           kode_verifikasi = coalesce(kode_verifikasi, gen_random_uuid()),
+           sah = jsonb_build_object('nama', v_nama, 'nip', v_nip, 'jabatan', 'Koordinator Kerja Praktik', 'waktu', now())
+     where id = d.id;
+  else
+    update kp_dispensasi set status = 'dikembalikan', catatan = v_cat, diputuskan = now(), diperbarui = now() where id = d.id;
+  end if;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, coalesce(v_nama, 'prodi') || ' (koordinator KP)', case when p_setuju then 'Dispensasi KP disetujui.'
+    else 'Dispensasi KP dikembalikan: ' || v_cat end || case when p_setuju and v_cat is not null then ' ' || v_cat else '' end, p.tahap);
+  return case when p_setuju then 'disetujui' else 'dikembalikan' end;
+end;
+$$;
+
+CREATE FUNCTION public.kp_dispensasi_tembusan() RETURNS TABLE(id bigint, nama text, nim text, mulai date, selesai date, peran text, matkul text, kode_verifikasi uuid)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select x.id, o.nama, o.nim, x.mulai, x.selesai,
+         case when o.pembimbing_id = me() then 'pembimbing' else 'pengampu' end,
+         (select string_agg(e ->> 'nama_mk' || coalesce(' ' || (e ->> 'kelas'), ''), '; ')
+            from jsonb_array_elements(x.matkul) e
+           where o.pembimbing_id = me() or (e -> 'dosen_ids') ? me()::text),
+         x.kode_verifikasi
+    from kp_dispensasi x join pengajuan_mahasiswa o on o.id = x.pengajuan_id
+   where x.status = 'disetujui' and x.selesai >= (now() at time zone 'Asia/Jakarta')::date
+     and (o.pembimbing_id = me() or exists (select 1 from jsonb_array_elements(x.matkul) e where (e -> 'dosen_ids') ? me()::text))
+   order by x.mulai
+$$;
+
+CREATE FUNCTION public.kp_final_putuskan(p_id bigint, p_setuju boolean, p_catatan text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := kp_seminar_cari(p_id); s kp_seminar; v_nama text;
+        v_cat text := nullif(btrim(coalesce(p_catatan, '')), '');
+begin
+  select * into s from kp_seminar where pengajuan_id = p.id for update;
+  if s.final_status is distinct from 'menunggu' then raise exception 'Belum ada laporan final yang menunggu diperiksa.'; end if;
+  if p_setuju is null then raise exception 'Pilih setujui atau minta revisi.'; end if;
+  if not p_setuju and length(coalesce(v_cat, '')) < 3 then raise exception 'Tulis bagian yang perlu direvisi.'; end if;
+  if length(coalesce(v_cat, '')) > 1000 then raise exception 'Catatan paling banyak 1000 huruf.'; end if;
+  select nama into v_nama from dosen where id = me();
+  update kp_seminar set final_status = case when p_setuju then 'disetujui' else 'revisi' end, final_catatan = v_cat,
+         diperbarui = now(), oleh = v_nama where pengajuan_id = p.id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, coalesce(v_nama, 'prodi'), case when p_setuju then 'Laporan KP final disetujui.' else 'Laporan KP final perlu revisi: ' || v_cat end
+    || case when p_setuju and v_cat is not null then ' ' || v_cat else '' end, p.tahap);
+  return case when p_setuju then 'disetujui' else 'revisi' end;
+end;
+$$;
+
+CREATE FUNCTION public.kp_geser_libur(p_tgl date) RETURNS date
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select case when p_tgl is null then null
+              when extract(month from p_tgl) between 6 and 8 then make_date(extract(year from p_tgl)::int, 9, 1)
+              when extract(month from p_tgl) in (1, 2) then make_date(extract(year from p_tgl)::int, 3, 1)
+              else p_tgl end
 $$;
 
 CREATE FUNCTION public.kp_instansi_keputusan_rapikan() RETURNS trigger
@@ -1522,6 +2692,34 @@ begin
   new.diperbarui := now();
   return new;
 end;
+$$;
+
+CREATE FUNCTION public.kp_nilai_akhir(p_pengajuan bigint) RETURNS numeric
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare s kp_seminar; v_b numeric;
+begin
+  if not kp_bimbingan_boleh(p_pengajuan) then return null; end if;
+  select * into s from kp_seminar where pengajuan_id = p_pengajuan;
+  if s.pengajuan_id is null or not kp_nilai_lengkap(s.nilai_instansi, kp_aspek('instansi'))
+     or not kp_nilai_lengkap(s.nilai_prodi, kp_aspek('prodi')) then return null; end if;
+  select coalesce(nilai, 70) into v_b from pengaturan where kunci = 'kp_bobot_instansi';
+  v_b := coalesce(v_b, 70);
+  return round(v_b / 100 * kp_rerata(s.nilai_instansi) + (100 - v_b) / 100 * kp_rerata(s.nilai_prodi), 2);
+end;
+$$;
+
+CREATE FUNCTION public.kp_nilai_lengkap(p_nilai jsonb, p_kunci text[]) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select p_nilai is not null and jsonb_typeof(p_nilai) = 'object'
+     and (select count(*) from jsonb_object_keys(p_nilai)) = cardinality(p_kunci)
+     and not exists (select 1 from unnest(p_kunci) k
+                      where case when jsonb_typeof(p_nilai -> k) is distinct from 'number' then true   -- tanpa cast bila bukan angka
+                                 else (p_nilai ->> k)::numeric < 1 or (p_nilai ->> k)::numeric > 100
+                                   or round((p_nilai ->> k)::numeric, 2) <> (p_nilai ->> k)::numeric end)
 $$;
 
 CREATE FUNCTION public.kp_pelaksanaan_mitra() RETURNS TABLE(kerjasama_id bigint, tahun integer, kp integer, magang integer)
@@ -1543,55 +2741,163 @@ CREATE FUNCTION public.kp_pelaksanaan_mitra() RETURNS TABLE(kerjasama_id bigint,
    order by k.id, t.tahun
 $$;
 
+CREATE FUNCTION public.kp_periksa_bimbingan() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare h jsonb;
+begin
+  if new.jenis = 'kp' and new.tahap = 'selesai' and new.status in ('pembimbing', 'admin')
+     and (coalesce(old.tahap, 'pengajuan') <> 'selesai' or old.status = 'dikembalikan') then
+    h := kp_syarat_bimbingan_hitung(new.id);
+    if not (h ->> 'cukup')::boolean then
+      raise exception 'Bimbingan KP terkonfirmasi baru % dari minimal %. Catat bimbingan Anda di bagian Catatan bimbingan KP dan minta dosen pembimbing mengonfirmasinya (catatan yang 14 hari tidak ditanggapi terkonfirmasi otomatis).',
+        h ->> 'terhitung', h ->> 'minimal';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.kp_periksa_seminar() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare s kp_seminar;
+begin
+  if new.jenis = 'kp' and new.tahap = 'selesai' and new.status = 'disetujui' and old.status is distinct from 'disetujui'
+     and coalesce(new.data ->> 'susulan', '') <> 'selesai' then
+    select * into s from kp_seminar where pengajuan_id = new.id;
+    if coalesce(s.dikecualikan, false) then return new; end if;
+    if s.pengajuan_id is null or s.tanggal is null then raise exception 'KP belum bisa disahkan: seminar KP belum dijadwalkan.'; end if;
+    if not s.terlaksana then raise exception 'KP belum bisa disahkan: hasil seminar (berita acara) belum diisi.'; end if;
+    if not kp_nilai_lengkap(s.nilai_prodi, kp_aspek('prodi')) then raise exception 'KP belum bisa disahkan: nilai pembimbing prodi belum lengkap.'; end if;
+    if not kp_nilai_lengkap(s.nilai_instansi, kp_aspek('instansi')) then raise exception 'KP belum bisa disahkan: nilai pembimbing instansi belum diketik.'; end if;
+    if s.final_status <> 'disetujui' then raise exception 'KP belum bisa disahkan: laporan KP final belum disetujui pembimbing.'; end if;
+  end if;
+  return new;
+end;
+$$;
+
 CREATE FUNCTION public.kp_rekap_baris() RETURNS TABLE(id bigint, instansi text, program text, status text, tahap text, mulai text, dibuat timestamp with time zone, pembimbing_id uuid, jawaban text)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
   select p.id, p.data ->> 'instansi', coalesce(nullif(p.data ->> 'program', ''), 'kp'), p.status, p.tahap,
-         coalesce(nullif(p.data_selesai ->> 'tanggal_mulai', ''), nullif(p.data ->> 'tanggal_mulai', ''), nullif(p.data ->> 'rencana_mulai', '')),
+         coalesce(kp_acuan_semester(p.data)::text,
+                  nullif(p.data_selesai ->> 'tanggal_mulai', ''), nullif(p.data ->> 'tanggal_mulai', ''), nullif(p.data ->> 'rencana_mulai', '')),
          p.dibuat, p.pembimbing_id, nullif(p.data ->> 'jawaban_instansi', '')
     from pengajuan_mahasiswa p
    where p.jenis = 'kp' and p.status <> 'draf' and me() is not null
    order by p.id
 $$;
 
-CREATE TABLE public.pengajuan_mahasiswa (
-    id bigint NOT NULL,
-    jenis text NOT NULL,
-    nim text NOT NULL,
-    nama text NOT NULL,
-    email text NOT NULL,
-    pembimbing_id uuid,
-    data jsonb DEFAULT '{}'::jsonb NOT NULL,
-    status text DEFAULT 'draf'::text NOT NULL,
-    token_hash text NOT NULL,
-    tautan_dikirim timestamp with time zone DEFAULT now() NOT NULL,
-    prestasi_id bigint,
-    dibuat timestamp with time zone DEFAULT now() NOT NULL,
-    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
-    tahap text DEFAULT 'pengajuan'::text NOT NULL,
-    data_selesai jsonb DEFAULT '{}'::jsonb NOT NULL,
-    luaran_id bigint,
-    pemeriksa_dikabari text,
-    pemeriksa_antre timestamp with time zone,
-    kabar_id bigint,
-    CONSTRAINT pengajuan_mahasiswa_data_check CHECK (((jsonb_typeof(data) = 'object'::text) AND (length((data)::text) <= 8000))),
-    CONSTRAINT pengajuan_mahasiswa_email_check CHECK ((email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'::text)),
-    CONSTRAINT pengajuan_mahasiswa_jenis_check CHECK ((jenis = ANY (ARRAY['kp'::text, 'lomba'::text, 'surat'::text, 'ta'::text, 'luaran'::text, 'yudisium'::text, 'kabar'::text]))),
-    CONSTRAINT pengajuan_mahasiswa_nama_check CHECK (((length(btrim(nama)) >= 2) AND (length(btrim(nama)) <= 120))),
-    CONSTRAINT pengajuan_mahasiswa_nim_check CHECK ((nim ~ '^[0-9]{6,15}$'::text)),
-    CONSTRAINT pengajuan_mahasiswa_status_check CHECK ((status = ANY (ARRAY['draf'::text, 'pembimbing'::text, 'admin'::text, 'disetujui'::text, 'dikembalikan'::text, 'ditolak'::text, 'dibatalkan'::text]))),
-    CONSTRAINT pengajuan_mahasiswa_tahap_check CHECK (((tahap = ANY (ARRAY['pengajuan'::text, 'selesai'::text])) AND ((tahap = 'pengajuan'::text) OR (jenis = 'kp'::text)) AND (jsonb_typeof(data_selesai) = 'object'::text) AND (length((data_selesai)::text) <= 8000)))
-);
+CREATE FUNCTION public.kp_rerata(p_nilai jsonb) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select avg(v::numeric) from jsonb_each_text(p_nilai) as e(k, v)
+$$;
+
+CREATE FUNCTION public.kp_seminar_cari(p_id bigint) RETURNS public.pengajuan_mahasiswa
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa;
+begin
+  select * into p from pengajuan_mahasiswa where id = p_id;
+  if p.id is null or p.jenis <> 'kp' then raise exception 'Pengajuan KP tidak ditemukan.'; end if;
+  if not kp_bimbingan_boleh(p.id) then raise exception 'Seminar KP diatur dosen pembimbingnya, koordinator KP, atau admin.'; end if;
+  if p.tahap <> 'selesai' or p.status <> 'admin' then
+    raise exception 'Seminar KP diatur setelah laporan selesai (daftar seminar) disetujui pembimbing dan sebelum KP disahkan.'; end if;
+  if coalesce(p.data ->> 'susulan', '') = 'selesai' or exists (select 1 from kp_seminar s where s.pengajuan_id = p.id and s.dikecualikan) then
+    raise exception 'KP ini tidak memakai seminar di situs (KP susulan atau lapor selesai sebelum seminar di situs).'; end if;
+  return p;
+end;
+$$;
+
+CREATE FUNCTION public.kp_seminar_hasil(p_id bigint, p_berita_acara text, p_nilai_prodi jsonb, p_nilai_instansi jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := kp_seminar_cari(p_id); s kp_seminar; v_nama text;
+        v_ba text := nullif(btrim(coalesce(p_berita_acara, '')), '');
+begin
+  select * into s from kp_seminar where pengajuan_id = p.id for update;
+  if s.pengajuan_id is null or s.tanggal is null then raise exception 'Jadwalkan seminar KP dulu.'; end if;
+  if s.tanggal > (now() at time zone 'Asia/Jakarta')::date then raise exception 'Hasil seminar diisi pada atau setelah tanggal seminar.'; end if;
+  if coalesce(v_ba, s.berita_acara) is null or length(coalesce(v_ba, s.berita_acara)) < 5 then
+    raise exception 'Tulis berita acara seminar (catatan pelaksanaan dan perbaikan laporan).'; end if;
+  if length(coalesce(v_ba, '')) > 3000 then raise exception 'Berita acara paling banyak 3000 huruf.'; end if;
+  if p_nilai_prodi is not null and not kp_nilai_lengkap(p_nilai_prodi, kp_aspek('prodi')) then
+    raise exception 'Nilai pembimbing prodi: isi keenam aspek (b-2, c-1, c-2, d-1, d-5, f-1) dengan angka 1–100.'; end if;
+  if p_nilai_instansi is not null and not kp_nilai_lengkap(p_nilai_instansi, kp_aspek('instansi')) then
+    raise exception 'Nilai pembimbing instansi: isi keenam aspek (b-2, c-2, c-3, d-1, d-5, f-2) dengan angka 1–100 dari lembar instansi.'; end if;
+  select nama into v_nama from dosen where id = me();
+  update kp_seminar set terlaksana = true, berita_acara = coalesce(v_ba, berita_acara),
+         nilai_prodi = coalesce(p_nilai_prodi, nilai_prodi), nilai_instansi = coalesce(p_nilai_instansi, nilai_instansi),
+         diperbarui = now(), oleh = v_nama
+   where pengajuan_id = p.id;
+  if not s.terlaksana then
+    insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+    values (p.id, p.status, coalesce(v_nama, 'prodi'), 'Seminar KP terlaksana. Berita acara: ' || coalesce(v_ba, s.berita_acara), p.tahap);
+  end if;
+  return jsonb_build_object('nilai_akhir', kp_nilai_akhir(p.id));
+end;
+$$;
+
+CREATE FUNCTION public.kp_seminar_jadwal(p_id bigint, p_tanggal date, p_mulai time without time zone, p_selesai time without time zone, p_ruang text, p_tautan text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare p pengajuan_mahasiswa := kp_seminar_cari(p_id); s kp_seminar; v_nama text;
+        v_ruang text := nullif(btrim(coalesce(p_ruang, '')), ''); v_tautan text := nullif(btrim(coalesce(p_tautan, '')), '');
+begin
+  select * into s from kp_seminar where pengajuan_id = p.id for update;
+  if s.terlaksana then raise exception 'Seminar sudah terlaksana; jadwal tidak bisa diubah.'; end if;
+  if p_tanggal is null or p_mulai is null or p_selesai is null then raise exception 'Isi tanggal, jam mulai, dan jam selesai seminar.'; end if;
+  if p_selesai <= p_mulai then raise exception 'Jam selesai harus setelah jam mulai.'; end if;
+  if v_ruang is null and v_tautan is null then raise exception 'Isi ruang atau tautan daring seminar.'; end if;
+  if length(coalesce(v_ruang, '')) > 200 then raise exception 'Ruang paling banyak 200 huruf.'; end if;
+  if v_tautan is not null and v_tautan !~ '^https://\S+$' then raise exception 'Tautan daring harus diawali https://'; end if;
+  select nama into v_nama from dosen where id = me();
+  insert into kp_seminar (pengajuan_id, tanggal, jam_mulai, jam_selesai, ruang, tautan_daring, diperbarui, oleh)
+  values (p.id, p_tanggal, p_mulai, p_selesai, v_ruang, v_tautan, now(), v_nama)
+  on conflict (pengajuan_id) do update set tanggal = excluded.tanggal, jam_mulai = excluded.jam_mulai, jam_selesai = excluded.jam_selesai,
+    ruang = excluded.ruang, tautan_daring = excluded.tautan_daring, diperbarui = now(), oleh = excluded.oleh;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, coalesce(v_nama, 'prodi'), 'Seminar KP dijadwalkan: ' || to_char(p_tanggal, 'DD-MM-YYYY') || ' '
+    || to_char(p_mulai, 'HH24.MI') || '–' || to_char(p_selesai, 'HH24.MI') || coalesce(', ' || v_ruang, '') || case when v_tautan is not null then ' (daring)' else '' end, p.tahap);
+  return 'dijadwalkan';
+end;
+$_$;
+
+CREATE FUNCTION public.kp_syarat_bimbingan_hitung(p_pengajuan bigint) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_min int; v_n int;
+begin
+  select * into p from pengajuan_mahasiswa where id = p_pengajuan;
+  select coalesce(nilai, 0)::int into v_min from pengaturan where kunci = 'kp_bimbingan_minimal';
+  v_min := coalesce(v_min, 0);
+  select count(*) into v_n from kp_bimbingan b where b.pengajuan_id = p_pengajuan and ta_bimbingan_sah(b.status, b.diajukan);
+  return jsonb_build_object('minimal', v_min, 'terhitung', v_n,
+    'diperiksa', p.id is not null and p.pembimbing_id is not null and coalesce(p.data ->> 'susulan', '') <> 'selesai',
+    'cukup', v_n >= v_min or p.pembimbing_id is null or coalesce(p.data ->> 'susulan', '') = 'selesai');
+end;
+$$;
 
 CREATE FUNCTION public.kp_tanggal_acuan(p public.pengajuan_mahasiswa) RETURNS date
     LANGUAGE sql STABLE
     SET search_path TO 'public'
     AS $_$
   select coalesce(
-    case when coalesce(p.data_selesai ->> 'tanggal_mulai', '') ~ '^\d{4}-\d{2}-\d{2}$' then (p.data_selesai ->> 'tanggal_mulai')::date end,
-    case when coalesce(p.data ->> 'tanggal_mulai', '') ~ '^\d{4}-\d{2}-\d{2}$' then (p.data ->> 'tanggal_mulai')::date end,
-    case when coalesce(p.data ->> 'rencana_mulai', '') ~ '^\d{4}-\d{2}-\d{2}$' then (p.data ->> 'rencana_mulai')::date end,
+    kp_acuan_semester(p.data),
+    kp_geser_libur(coalesce(   -- 225
+      case when coalesce(p.data_selesai ->> 'tanggal_mulai', '') ~ '^\d{4}-\d{2}-\d{2}$' then (p.data_selesai ->> 'tanggal_mulai')::date end,
+      case when coalesce(p.data ->> 'tanggal_mulai', '') ~ '^\d{4}-\d{2}-\d{2}$' then (p.data ->> 'tanggal_mulai')::date end,
+      case when coalesce(p.data ->> 'rencana_mulai', '') ~ '^\d{4}-\d{2}-\d{2}$' then (p.data ->> 'rencana_mulai')::date end)),
     (p.dibuat at time zone 'Asia/Jakarta')::date)
 $_$;
 
@@ -1650,6 +2956,451 @@ begin
                 from kunjungan_publik where tanggal >= v_dari));
 end $$;
 
+CREATE FUNCTION public.lab_alat_pinjam_publik() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'nama', a.nama, 'merek_tipe', a.merek_tipe, 'jumlah', a.jumlah,
+           'laboratorium_id', a.laboratorium_id, 'laboratorium', l.nama,
+           'terpakai_hari_ini', lab_alat_terpakai(a.id, (now() at time zone 'Asia/Jakarta')::date, (now() at time zone 'Asia/Jakarta')::date))
+           order by l.nama, a.nama), '[]'::jsonb)
+    from lab_alat a join laboratorium l on l.id = a.laboratorium_id
+   where a.boleh_dipinjam and a.kondisi = 'baik' and a.jumlah > 0
+$$;
+
+CREATE FUNCTION public.lab_alat_terpakai(p_alat bigint, p_dari date, p_sampai date, p_kecuali bigint DEFAULT NULL::bigint) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(sum(p.jumlah), 0)::int from lab_pinjam p
+   where p.alat_id = p_alat and p.status in ('disetujui', 'dipinjam') and p.id is distinct from p_kecuali
+     and p.tanggal_pinjam <= p_sampai and coalesce(p.kembali_pada, p.rencana_kembali, p.tanggal_pinjam) >= p_dari
+$$;
+
+CREATE FUNCTION public.lab_baca_pribadi(p_lab bigint) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.lab_kelola(p_lab) or public.koordinator_aktif('gkm')
+      or exists (select 1 from public.dosen d where d.id = public.me() and d.peran = 'pimpinan')
+$$;
+
+CREATE FUNCTION public.lab_dari_alat(p_alat bigint) RETURNS bigint
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select laboratorium_id from public.lab_alat where id = p_alat
+$$;
+
+CREATE FUNCTION public.lab_kelola(p_lab bigint) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.is_admin() or public.koordinator_aktif('kaprodi') or public.kepala_lab_dari(p_lab)
+$$;
+
+CREATE FUNCTION public.lab_klien_rapikan() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.instansi := btrim(new.instansi);
+  new.pekerjaan := btrim(new.pekerjaan);
+  new.keterangan := nullif(btrim(new.keterangan), '');
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  new.diperbarui := now();
+  return new;
+end $$;
+
+CREATE FUNCTION public.lab_layanan_kelola(p_lab bigint) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.is_admin() or public.kepala_lab_dari(p_lab)
+$$;
+
+CREATE FUNCTION public.lab_layanan_publik() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'nama', l.nama, 'layanan',
+           (select jsonb_agg(jsonb_build_object('id', s.id, 'nama', s.nama, 'satuan', s.satuan, 'tarif', s.tarif)
+                             order by s.urutan, s.nama)
+              from lab_layanan s where s.laboratorium_id = l.id and s.tampil))
+         order by l.urutan, l.nama), '[]'::jsonb)
+    from laboratorium l
+   where l.tampil and exists (select 1 from lab_layanan s where s.laboratorium_id = l.id and s.tampil)
+$$;
+
+CREATE FUNCTION public.lab_layanan_rapikan() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.nama := btrim(new.nama);
+  new.metode := nullif(btrim(new.metode), '');
+  new.satuan := nullif(btrim(new.satuan), '');
+  new.lama_kerja := nullif(btrim(new.lama_kerja), '');
+  new.syarat_contoh := nullif(btrim(new.syarat_contoh), '');
+  new.keterangan := nullif(btrim(new.keterangan), '');
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  new.diperbarui := now();
+  return new;
+end $$;
+
+CREATE FUNCTION public.lab_perawatan_ke_alat() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if new.jenis = 'kalibrasi' then
+    update lab_alat set kalibrasi_terakhir = greatest(coalesce(kalibrasi_terakhir, new.tanggal), new.tanggal), diperbarui = now()
+     where id = new.alat_id;
+  end if;
+  if new.kondisi_sesudah is not null then
+    update lab_alat set kondisi = new.kondisi_sesudah, diperbarui = now() where id = new.alat_id;
+  end if;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.lab_permintaan_antrean(p_kunci text, p_menit integer DEFAULT 240) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  return (select coalesce(jsonb_agg(q.x order by q.id), '[]'::jsonb) from (
+    select p.id, jsonb_build_object('id', p.id, 'kode', p.kode, 'laboratorium', l.nama, 'layanan', p.layanan_nama,
+             'nama', p.nama, 'instansi', p.instansi, 'email', p.email, 'telepon', p.telepon, 'jumlah_contoh', p.jumlah_contoh,
+             'rincian', p.rincian, 'rencana_tanggal', p.rencana_tanggal, 'diajukan_pada', p.diajukan_pada,
+             'penerima', coalesce(s.sisa, '[]'::jsonb),
+             'dilihat', jsonb_array_length(c.calon) > 0 and s.sisa is null) as x
+      from lab_permintaan p join laboratorium l on l.id = p.laboratorium_id
+      cross join lateral (select coalesce(
+               (select jsonb_agg(distinct lower(d.email)) from koordinator k join dosen d on d.id = k.dosen_id
+                 where k.jabatan = 'kepala_lab' and k.laboratorium_id = p.laboratorium_id and d.aktif and d.email is not null
+                   and k.mulai <= current_date and (k.selesai is null or k.selesai >= current_date)),
+               (select jsonb_agg(distinct lower(d.email)) from dosen d where d.peran = 'admin' and d.aktif and d.email is not null),
+               '[]'::jsonb) as calon) c
+      cross join lateral (select jsonb_agg(e) as sisa from jsonb_array_elements_text(c.calon) e
+               where not exists (select 1 from dosen d where lower(d.email) = e and d.terakhir_aktif >= p.diajukan_pada)) s
+     where p.status = 'baru' and p.dikabari_pada is null and p.diajukan_pada > now() - interval '14 days'
+       and p.diajukan_pada <= now() - make_interval(mins => greatest(coalesce(p_menit, 240), 0))
+     order by p.id limit 50) q);
+end $$;
+
+CREATE FUNCTION public.lab_permintaan_rapikan() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  if tg_op = 'UPDATE' then
+    new.kode := old.kode; new.diajukan_pada := old.diajukan_pada; new.laboratorium_id := old.laboratorium_id;
+    new.layanan_nama := old.layanan_nama; new.nama := old.nama; new.instansi := old.instansi; new.email := old.email;
+    new.telepon := old.telepon; new.jumlah_contoh := old.jumlah_contoh; new.rincian := old.rincian;
+    new.rencana_tanggal := old.rencana_tanggal;
+    if new.status is distinct from old.status then
+      new.diubah_pada := now();
+      new.selesai_pada := case when new.status = 'selesai' then now() end;
+    end if;
+    new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  end if;
+  new.catatan := nullif(btrim(new.catatan), '');
+  return new;
+end $$;
+
+CREATE FUNCTION public.lab_permintaan_tandai(p_kunci text, p_id bigint) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  update lab_permintaan set dikabari_pada = now() where id = p_id and dikabari_pada is null;
+end $$;
+
+CREATE FUNCTION public.lab_pinjam_status() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_stok int; v_pakai int;
+begin
+  if tg_op = 'UPDATE' then
+    new.kode := old.kode; new.diajukan_pada := old.diajukan_pada;
+    if old.status = 'diajukan' and new.status <> 'diajukan' then new.diputuskan_pada := now(); end if;
+  end if;
+  -- Pinjaman yang dicatat kepala lab sudah lengkap dengan tanggal kembali = selesai.
+  if tg_op = 'INSERT' and new.status = 'dipinjam' and new.kembali_pada is not null then new.status := 'kembali'; end if;
+  if new.status = 'kembali' and new.kembali_pada is null then new.kembali_pada := (now() at time zone 'Asia/Jakarta')::date; end if;
+  -- Ketersediaan; baris bertanggal tidak sah dibiarkan ke pemeriksaan tabel (pesan tanggal lebih jelas).
+  if new.status in ('disetujui', 'dipinjam') and (tg_op = 'INSERT' or old.status not in ('disetujui', 'dipinjam'))
+     and (new.rencana_kembali is null or new.rencana_kembali >= new.tanggal_pinjam)
+     and (new.kembali_pada is null or new.kembali_pada >= new.tanggal_pinjam) then
+    select jumlah into v_stok from lab_alat where id = new.alat_id;
+    v_pakai := lab_alat_terpakai(new.alat_id, new.tanggal_pinjam, coalesce(new.rencana_kembali, new.tanggal_pinjam), new.id);
+    if v_pakai + new.jumlah > coalesce(v_stok, 0) then
+      raise exception 'Jumlah tidak tersedia: % unit, terpakai % pada tanggal itu, diminta %.', coalesce(v_stok, 0), v_pakai, new.jumlah;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.lab_rapikan() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $_$
+begin
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  if tg_table_name in ('lab_alat', 'lab_induksi_k3', 'lab_pinjam') then new.diperbarui := now(); end if;
+  if tg_table_name = 'lab_induksi_k3' then
+    new.peserta_nim := (select coalesce(array_agg(distinct btrim(x) order by btrim(x)), '{}') from unnest(new.peserta_nim) x
+                         where btrim(x) ~ '^[0-9]{6,15}$');
+  end if;
+  return new;
+end;
+$_$;
+
+CREATE FUNCTION public.lab_sertifikat_rapikan() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.nama := btrim(new.nama);
+  new.penerbit := nullif(btrim(new.penerbit), '');
+  new.nomor := nullif(btrim(new.nomor), '');
+  new.ruang_lingkup := nullif(btrim(new.ruang_lingkup), '');
+  new.tautan := nullif(btrim(new.tautan), '');
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  new.diperbarui := now();
+  return new;
+end $$;
+
+CREATE FUNCTION public.lacak_lamaran(p_kode text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select jsonb_build_object('judul', r.judul, 'status', l.status, 'dikirim', (l.dikirim at time zone 'Asia/Jakarta')::date,
+           'diputuskan', (l.diputuskan at time zone 'Asia/Jakarta')::date)
+    from asisten_lamaran l join asisten_rekrutmen r on r.id = l.rekrutmen_id
+   where l.kode = upper(btrim(coalesce(p_kode, '')))
+$$;
+
+CREATE FUNCTION public.lacak_masukan(p_kode text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select jsonb_build_object('jenis', m.jenis, 'kategori', m.kategori, 'status', m.status,
+           'dikirim', (m.dikirim at time zone 'Asia/Jakarta')::date, 'selesai_pada', (m.selesai_pada at time zone 'Asia/Jakarta')::date,
+           'tindak_publik', m.tindak_publik)
+    from masukan_mahasiswa m
+   where m.kode = upper(btrim(coalesce(p_kode, ''))) and length(btrim(coalesce(p_kode, ''))) = 10;
+$$;
+
+CREATE FUNCTION public.lacak_permintaan_uji(p_kode text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select jsonb_build_object('laboratorium', l.nama, 'layanan', p.layanan_nama, 'status', p.status, 'catatan', p.catatan,
+           'diajukan_pada', p.diajukan_pada, 'diubah_pada', p.diubah_pada)
+    from lab_permintaan p join laboratorium l on l.id = p.laboratorium_id
+   where p.kode = upper(btrim(coalesce(p_kode, '')))
+$$;
+
+CREATE FUNCTION public.lacak_pinjam(p_kode text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select jsonb_build_object('alat', a.nama, 'laboratorium', l.nama, 'jumlah', p.jumlah, 'status', p.status, 'tanggal_pinjam', p.tanggal_pinjam,
+           'rencana_kembali', p.rencana_kembali, 'catatan', case when p.status = 'ditolak' then p.catatan end)
+    from lab_pinjam p join lab_alat a on a.id = p.alat_id join laboratorium l on l.id = a.laboratorium_id
+   where p.kode = upper(btrim(coalesce(p_kode, '')))
+$$;
+
+CREATE FUNCTION public.lamar_asisten(p_rekrutmen bigint, p_nim text, p_nama text, p_email text, p_ipk numeric, p_nilai_mk text, p_motivasi text, p_pengalaman text DEFAULT NULL::text, p_jebakan text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare r asisten_rekrutmen; v_nim text := btrim(coalesce(p_nim, '')); v_email text := lower(btrim(coalesce(p_email, '')));
+  v_mot text := btrim(coalesce(p_motivasi, '')); v_kode text;
+begin
+  if coalesce(btrim(p_jebakan), '') <> '' then return public.masukan_kode(); end if;
+  select * into r from asisten_rekrutmen where id = p_rekrutmen;
+  if r.id is null or r.status <> 'buka' or (now() at time zone 'Asia/Jakarta')::date not between r.buka and r.tutup then
+    raise exception 'Rekrutmen ini tidak sedang dibuka.'; end if;
+  if v_nim !~ '^[0-9]{6,15}$' then raise exception 'NIM tidak sah.'; end if;
+  if length(btrim(coalesce(p_nama, ''))) < 2 then raise exception 'Tulis nama lengkap.'; end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Alamat email tidak sah.'; end if;
+  if p_ipk is not null and (p_ipk < 0 or p_ipk > 4) then raise exception 'IPK 0,00–4,00.'; end if;
+  if r.ipk_min is not null and (p_ipk is null or p_ipk < r.ipk_min) then
+    raise exception 'IPK minimal untuk rekrutmen ini %.', to_char(r.ipk_min, 'FM0.00'); end if;
+  if length(v_mot) < 20 then raise exception 'Tulis motivasi minimal 20 huruf.'; end if;
+  if exists (select 1 from asisten_lamaran l where l.rekrutmen_id = r.id and l.nim = v_nim) then
+    raise exception 'NIM ini sudah melamar rekrutmen ini.'; end if;
+  if (select count(*) from asisten_lamaran l where l.dikirim > now() - interval '1 hour') >= 60 then
+    raise exception 'Terlalu banyak lamaran saat ini. Coba lagi satu jam lagi.'; end if;
+  insert into asisten_lamaran (rekrutmen_id, nim, nama, email, ipk, nilai_mk, motivasi, pengalaman, kode)
+  values (r.id, v_nim, left(btrim(p_nama), 120), v_email, p_ipk, left(nullif(btrim(coalesce(p_nilai_mk, '')), ''), 20), left(v_mot, 2000),
+          left(nullif(btrim(coalesce(p_pengalaman, '')), ''), 2000), public.masukan_kode())
+  returning kode into v_kode;
+  return v_kode;
+end;
+$_$;
+
+CREATE FUNCTION public.laporan_bimbingan_semester(p_ta text, p_sm text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v jsonb;
+begin
+  if not (is_admin() or koordinator_aktif('kaprodi') or koordinator_aktif('gkm') or lihat_semua_hibah()) then
+    raise exception 'Rekap bimbingan semester untuk admin, Kaprodi, GKM, atau pimpinan.'; end if;
+  with jad as (
+    select j.* from jadwal_ta j cross join lateral semester_tanggal(j.tanggal) s
+     where s.ta = p_ta and s.sm = p_sm and j.status <> 'batal'),
+  sah as (
+    select r.pengajuan_id, r.tahap, min(r.waktu) as waktu from pengajuan_riwayat r where r.status = 'disetujui' group by 1, 2),
+  sah_sm as (
+    select x.*, p.jenis, p.pembimbing_id, p.data ->> 'tahap_ta' as tahap_ta
+      from sah x join pengajuan_mahasiswa p on p.id = x.pengajuan_id
+      cross join lateral semester_tanggal((x.waktu at time zone 'Asia/Jakarta')::date) s
+     where s.ta = p_ta and s.sm = p_sm)
+  select jsonb_build_object(
+    'ta', p_ta, 'sm', p_sm,
+    'ta_tahap', coalesce((select jsonb_object_agg(t.tahap, t.x) from (
+        select tahap, jsonb_build_object('terjadwal', count(*) filter (where status = 'terjadwal'),
+          'selesai', count(*) filter (where status = 'selesai'), 'ditunda', count(*) filter (where status = 'ditunda'),
+          'lulus', count(*) filter (where hasil = 'lulus'), 'lulus_revisi', count(*) filter (where hasil = 'lulus_revisi'),
+          'mengulang', count(*) filter (where hasil = 'mengulang')) as x
+          from jad group by tahap) t), '{}'::jsonb),
+    'ta_penetapan', (select count(*) from sah_sm where jenis = 'ta' and tahap_ta = 'penetapan_pembimbing'),
+    'kp_disetujui', (select count(*) from sah_sm where jenis = 'kp' and tahap = 'pengajuan'),
+    'kp_selesai', (select count(*) from sah_sm where jenis = 'kp' and tahap = 'selesai'),
+    'dosen', coalesce((select jsonb_agg(z order by z.nama) from (
+        select d.nama, coalesce(d.dtps, false) as dtps,
+               (select count(*) from jad where d.nidn = any (jad.pembimbing))::int as bimbing,
+               (select count(*) from jad where d.nidn = any (jad.penguji))::int as uji,
+               (select count(*) from sah_sm where jenis = 'kp' and tahap = 'selesai' and pembimbing_id = d.id)::int as kp_selesai
+          from dosen d where d.aktif and d.peran <> 'asesor') z
+        where z.bimbing + z.uji + z.kp_selesai > 0), '[]'::jsonb))
+  into v;
+  return v;
+end;
+$$;
+
+CREATE FUNCTION public.laporan_sahkan(p_id bigint) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_kode uuid; v_ttd jsonb;
+begin
+  if not public.koordinator_aktif('kaprodi') then raise exception 'Hanya Kaprodi yang sedang menjabat yang mengesahkan laporan.'; end if;
+  if not exists (select 1 from laporan_semester where id = p_id and status = 'diajukan') then
+    raise exception 'Laporan tidak ditemukan atau sudah disahkan.'; end if;
+  select jsonb_build_object('nama', coalesce(d.nama_gelar, d.nama), 'nip', d.nip, 'sebutan', k.sebutan) into v_ttd
+    from koordinator k join dosen d on d.id = k.dosen_id
+   where k.dosen_id = me() and k.jabatan = 'kaprodi' and k.mulai <= current_date and (k.selesai is null or k.selesai >= current_date)
+   order by k.mulai desc limit 1;
+  v_kode := gen_random_uuid();
+  update laporan_semester set status = 'disahkan', sah = jsonb_build_object('penandatangan', v_ttd), sah_oleh = me(), sah_pada = now(),
+    kode_verifikasi = v_kode where id = p_id;
+  return v_kode;
+end;
+$$;
+
+CREATE FUNCTION public.laporan_simpan(p_ta text, p_sm text, p_isi jsonb) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_id bigint;
+begin
+  if not (public.is_admin() or public.koordinator_aktif('kaprodi')) then
+    raise exception 'Hanya admin atau Kaprodi yang menyimpan laporan akhir semester.'; end if;
+  if p_isi is null or jsonb_typeof(p_isi) <> 'object' then raise exception 'Isi laporan kosong.'; end if;
+  insert into laporan_semester (tahun_akademik, semester, isi, status, diajukan_oleh, diajukan_pada)
+  values (p_ta, p_sm, p_isi, 'diajukan', auth.jwt() ->> 'email', now())
+  on conflict (tahun_akademik, semester) do update set isi = excluded.isi, status = 'diajukan', diajukan_oleh = excluded.diajukan_oleh,
+    diajukan_pada = now(), sah = null, sah_oleh = null, sah_pada = null, kode_verifikasi = null
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+CREATE FUNCTION public.laporan_verifikasi(p_kode uuid) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce((
+    select jsonb_build_object('ditemukan', true, 'tahun_akademik', l.tahun_akademik, 'semester', l.semester,
+      'penandatangan', jsonb_build_object('nama', l.sah -> 'penandatangan' ->> 'nama', 'sebutan', l.sah -> 'penandatangan' ->> 'sebutan', 'waktu', l.sah_pada),
+      'sidik', md5(l.isi::text))
+      from laporan_semester l where l.kode_verifikasi = p_kode and l.status = 'disahkan'), jsonb_build_object('ditemukan', false))
+$$;
+
+CREATE FUNCTION public.layanan_akademik_jaga() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_nama text; v_nip text;
+begin
+  if new.jenis not in ('cuti', 'undur_diri') or new.status is not distinct from old.status then return new; end if;
+  select coalesce(nullif(nama_gelar, ''), nama), nip into v_nama, v_nip from dosen where id = me();
+  -- Dosen wali menyetujui cuti (pembimbing -> admin): hanya dosen wali itu.
+  if new.jenis = 'cuti' and old.status = 'pembimbing' and new.status = 'admin' then
+    if me() is null or me() is distinct from old.pembimbing_id then
+      raise exception 'Cuti akademik disetujui dosen wali mahasiswa sendiri (tidak bisa atas nama).'; end if;
+    new.data := new.data || jsonb_build_object('sah_wali', jsonb_build_object('nama', v_nama, 'nip', v_nip, 'waktu', now()));
+  end if;
+  -- Kaprodi aktif menyetujui (admin -> disetujui).
+  if new.status = 'disetujui' then
+    if not koordinator_aktif('kaprodi') then
+      raise exception '% disetujui Kaprodi yang sedang menjabat (tidak bisa atas nama).',
+        case new.jenis when 'cuti' then 'Cuti akademik' else 'Pengunduran diri' end; end if;
+    if new.jenis = 'cuti' and coalesce(new.data ->> 'sah_wali', '') = '' then
+      raise exception 'Cuti akademik disetujui dosen wali dulu.'; end if;
+    new.data := new.data || jsonb_build_object('sah_kaprodi', jsonb_build_object('nama', v_nama, 'nip', v_nip, 'waktu', now()),
+                                               'kode_verifikasi', coalesce(new.data ->> 'kode_verifikasi', gen_random_uuid()::text));
+  end if;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.layanan_akademik_stempel() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_ada boolean;
+begin
+  if new.jenis not in ('cuti', 'undur_diri') then return new; end if;
+  v_ada := exists (select 1 from pengajuan_berkas b where b.pengajuan_id = new.id and b.jenis = 'formulir_ttd');
+  -- Selama formulir yang sudah dibubuhi QR masih ada, tanda QR dan kode QR-nya tidak hilang oleh penyimpanan isian
+  -- (mhs_ubah merapikan data): QR yang sudah tercetak di PDF tetap menunjuk kode yang sama.
+  if v_ada then
+    new.data := coalesce(new.data, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
+      'stempel_wali', case when new.data ? 'stempel_wali' then null else old.data -> 'stempel_wali' end,
+      'stempel_kaprodi', case when new.data ? 'stempel_kaprodi' then null else old.data -> 'stempel_kaprodi' end,
+      'kode_verifikasi', case when new.data ? 'kode_verifikasi' then null else old.data -> 'kode_verifikasi' end));
+  end if;
+  -- Dikirim: formulir bertanda tangan wajib.
+  if old.status in ('draf', 'dikembalikan') and new.status in ('pembimbing', 'admin') and not v_ada then
+    raise exception 'Unggah formulir bertanda tangan dulu: unduh formulir, cetak, tanda tangani di atas materai bersama orang tua/wali, pindai, lalu unggah sebagai PDF.';
+  end if;
+  -- Isian tercetak di formulir: tidak diubah selama formulir itu ada.
+  if v_ada and new.status = old.status and old.status in ('draf', 'dikembalikan')
+     and (new.nama is distinct from old.nama
+          or (new.data - formulir_kunci_sistem()) is distinct from (old.data - formulir_kunci_sistem())) then
+    raise exception 'Isian sudah tercetak di formulir bertanda tangan yang Anda unggah. Buang formulir itu dulu, ubah isian, lalu unduh, cetak, dan unggah ulang.';
+  end if;
+  -- Menyetujui: QR penyetuju sudah dibubuhkan pada formulir.
+  if v_ada and new.status is distinct from old.status then
+    if new.jenis = 'cuti' and old.status = 'pembimbing' and new.status = 'admin' and not (new.data ? 'stempel_wali') then
+      raise exception 'Bubuhkan QR Anda pada formulir bertanda tangan dulu (tombol Tanda tangani formulir dan setujui).'; end if;
+    if new.status = 'disetujui' and not (new.data ? 'stempel_kaprodi') then
+      raise exception 'Bubuhkan QR Kaprodi pada formulir bertanda tangan dulu (tombol Tanda tangani formulir dan setujui).'; end if;
+  end if;
+  return new;
+end $$;
+
 CREATE FUNCTION public.lihat_semua_hibah() RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -1657,6 +3408,54 @@ CREATE FUNCTION public.lihat_semua_hibah() RETURNS boolean
   select exists (select 1 from public.dosen d
     where lower(d.email) = public.email_saya()
       and d.aktif and d.peran in ('admin', 'pimpinan'))
+$$;
+
+CREATE FUNCTION public.lowongan_kelola() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.is_admin() or public.koordinator_aktif('kaprodi') or public.koordinator_aktif('pembina_kemahasiswaan')
+$$;
+
+CREATE FUNCTION public.lowongan_publik() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'judul', l.judul, 'organisasi', l.organisasi, 'jenis', l.jenis, 'bidang', l.bidang,
+           'lokasi', l.lokasi, 'deskripsi', l.deskripsi, 'syarat', l.syarat, 'cara_melamar', l.cara_melamar, 'tautan', l.tautan,
+           'kontak_email', l.kontak_email, 'batas', l.batas, 'sumber', l.sumber, 'tayang', (l.tayang_pada at time zone 'Asia/Jakarta')::date)
+           order by l.batas nulls last, l.tayang_pada desc), '[]'::jsonb)
+    from lowongan l where l.status = 'tayang' and (l.batas is null or l.batas >= (now() at time zone 'Asia/Jakarta')::date)
+$$;
+
+CREATE FUNCTION public.lowongan_rapikan() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  new.diperbarui := now();
+  new.kontak_email := nullif(lower(btrim(coalesce(new.kontak_email, ''))), '');
+  new.tautan := nullif(btrim(coalesce(new.tautan, '')), '');
+  if new.status = 'tayang' and (tg_op = 'INSERT' or old.status <> 'tayang') then new.tayang_pada := now(); end if;
+  if tg_op = 'UPDATE' then new.diusulkan := old.diusulkan; new.pengusul_nama := old.pengusul_nama; new.pengusul_email := old.pengusul_email; end if;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.mahasiswa_segarkan_karya() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if tg_op <> 'INSERT' and (tg_op = 'DELETE' or old.nim is distinct from new.nim) then
+    update karya_mahasiswa set sipil = false where nim_baku(nim) = old.nim and sipil;
+  end if;
+  if tg_op <> 'DELETE' then
+    update karya_mahasiswa set sipil = true where nim_baku(nim) = new.nim and not sipil;
+  end if;
+  return null;
+end;
 $$;
 
 CREATE FUNCTION public.masa_kuliah_tanggal(p_t date, p_ta text, p_sm text) RETURNS boolean
@@ -1670,6 +3469,31 @@ CREATE FUNCTION public.masa_kuliah_tanggal(p_t date, p_ta text, p_sm text) RETUR
                             and lower(regexp_replace(btrim(k.semester), '\s+', ' ', 'g')) = lower(p_sm || ' ' || p_ta)
                             and p_t between k.mulai and coalesce(k.selesai, k.mulai))
               else true end
+$$;
+
+CREATE FUNCTION public.masukan_kode() RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+declare a text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; b bytea := extensions.gen_random_bytes(10); k text := '';
+begin
+  for i in 0..9 loop k := k || substr(a, 1 + (get_byte(b, i) % length(a)), 1); end loop;
+  return k;
+end;
+$$;
+
+CREATE FUNCTION public.masukan_mahasiswa_rapikan() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if new.kode is null then new.kode := public.masukan_kode(); end if;
+  if tg_op = 'UPDATE' and new.kode is distinct from old.kode then new.kode := old.kode; end if;   -- kode tidak berubah
+  if new.status = 'selesai' and (tg_op = 'INSERT' or old.status <> 'selesai') then new.selesai_pada := now();
+  elsif new.status <> 'selesai' then new.selesai_pada := null; end if;
+  new.tindak_publik := nullif(btrim(coalesce(new.tindak_publik, '')), '');
+  return new;
+end;
 $$;
 
 CREATE FUNCTION public.masukkan_pustaka(p_url text, p_jenis text, p_tahun integer, p_judul text, p_sha256 text, p_nama text) RETURNS jsonb
@@ -1737,6 +3561,59 @@ CREATE FUNCTION public.mengajar_mk(p_kurikulum text, p_kode text) RETURNS boolea
        and public.semester_urut(k.tahun_akademik, k.semester) >= public.semester_kini_urut())
 $$;
 
+CREATE FUNCTION public.mhs_ajakan_antrean(p_kunci text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  return (select coalesce(jsonb_agg(z), '[]'::jsonb) from (
+    -- Draf / dikembalikan
+    select jsonb_build_object('id', o.id, 'ajakan', k.ajakan, 'acuan', a.aktif, 'jenis', o.jenis, 'nim', o.nim, 'nama', o.nama,
+             'email', o.email, 'judul', mhs_judul(o.jenis, o.data), 'status', o.status,
+             'tahap_ta', o.data ->> 'tahap_ta', 'hari', extract(day from now() - a.aktif)::int,
+             'catatan', case when o.status = 'dikembalikan' then (select r.catatan from pengajuan_riwayat r
+                               where r.pengajuan_id = o.id and r.status = 'dikembalikan' order by r.waktu desc limit 1) end) as z
+      from pengajuan_mahasiswa o
+      cross join lateral (select greatest(o.dibuat,
+                (select max(r.waktu) from pengajuan_riwayat r where r.pengajuan_id = o.id),
+                (select max(b.dibuat) from pengajuan_berkas b where b.pengajuan_id = o.id)) as aktif) a
+      cross join lateral (select case
+                when not exists (select 1 from mhs_ajakan_terkirim t where t.pengajuan_id = o.id and t.jenis = 'draf1' and t.acuan = a.aktif)
+                  then case when a.aktif <= now() - interval '7 days' then 'draf1' end
+                when not exists (select 1 from mhs_ajakan_terkirim t where t.pengajuan_id = o.id and t.jenis = 'draf2' and t.acuan = a.aktif)
+                     and exists (select 1 from mhs_ajakan_terkirim t where t.pengajuan_id = o.id and t.jenis = 'draf1' and t.acuan = a.aktif
+                                   and t.dikirim <= now() - interval '7 days')
+                  then 'draf2' end as ajakan) k
+     where k.ajakan is not null
+       and (o.status = 'dikembalikan' or (o.status = 'draf' and coalesce(o.tahap, 'pengajuan') = 'pengajuan'))
+    union all
+    -- Ajakan menilai layanan (194)
+    select jsonb_build_object('id', o.id, 'ajakan', 'nilai', 'acuan', f.waktu, 'jenis', o.jenis, 'nim', o.nim, 'nama', o.nama,
+             'email', o.email, 'judul', mhs_judul(o.jenis, o.data), 'status', o.status, 'tahap_ta', o.data ->> 'tahap_ta',
+             'hari', extract(day from now() - f.waktu)::int, 'catatan', null)
+      from pengajuan_mahasiswa o
+      cross join lateral (select max(r.waktu) as waktu from pengajuan_riwayat r
+                           where r.pengajuan_id = o.id and r.status = o.status) f
+     where o.status in ('disetujui', 'ditolak')
+       and f.waktu between now() - interval '30 days' and now() - interval '1 day'
+       and not exists (select 1 from layanan_nilai n where n.pengajuan_id = o.id)
+       and not exists (select 1 from mhs_ajakan_terkirim t where t.pengajuan_id = o.id and t.jenis = 'nilai' and t.acuan = f.waktu)
+  ) q);
+end;
+$$;
+
+CREATE FUNCTION public.mhs_ajakan_catat(p_kunci text, p_id bigint, p_jenis text, p_acuan timestamp with time zone) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  insert into mhs_ajakan_terkirim (pengajuan_id, jenis, acuan) values (p_id, p_jenis, p_acuan) on conflict do nothing;
+  return 'ok';
+end;
+$$;
+
 CREATE FUNCTION public.mhs_batal(p_token text, p_alasan text DEFAULT NULL::text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
@@ -1767,14 +3644,36 @@ begin
   select * into b from pengajuan_berkas where id = p_berkas and pengajuan_id = p.id;
   if b.id is null then raise exception 'Berkas tidak ditemukan.'; end if;
   if p_buang then
-    if not mhs_boleh(p) or b.oleh <> 'mahasiswa' or (p.status = 'disetujui' and b.jenis = 'surat_permohonan') then
+    if not mhs_boleh_berkas(p) or b.oleh <> 'mahasiswa' or (p.status = 'disetujui' and b.jenis = 'surat_permohonan') then
       raise exception 'Berkas ini tidak bisa dibuang.'; end if;
+    if b.periksa = 'benar' then raise exception 'Berkas yang sudah diperiksa benar tidak bisa dibuang.'; end if;
     delete from pengajuan_berkas where id = b.id;
     if b.tautan then return ''; end if;
   elsif b.tautan then
     raise exception 'Berkas ini berupa tautan Google Drive; buka tautannya langsung.';
   end if;
   return b.url;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_berkas_dihapus(p_kunci text, p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  update pengajuan_berkas b set url = null, dihapus = now() where b.id = p_id and berkas_kedaluwarsa(b);
+  return case when found then 'dihapus' else 'tidak' end;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_berkas_kedaluwarsa(p_kunci text) RETURNS TABLE(id bigint, url text, tautan boolean)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  return query select b.id, b.url, b.tautan from pengajuan_berkas b where berkas_kedaluwarsa(b) order by b.id limit 200;
 end;
 $$;
 
@@ -1897,7 +3796,39 @@ CREATE FUNCTION public.mhs_boleh(p public.pengajuan_mahasiswa) RETURNS boolean
   select p.status in ('draf', 'dikembalikan') or (p.jenis = 'kp' and p.tahap = 'pengajuan' and p.status = 'disetujui')
 $$;
 
+CREATE FUNCTION public.mhs_boleh_berkas(p public.pengajuan_mahasiswa) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select mhs_boleh(p) or (p.jenis = 'yudisium' and p.status = 'admin')
+$$;
+
 CREATE FUNCTION public.mhs_buat(p_kunci text, p_jenis text, p_nim text, p_nama text, p_email text, p_pembimbing uuid, p_data jsonb) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_token text; v_id bigint;
+begin
+  if p_jenis not in ('cuti', 'undur_diri') then return mhs_buat_217(p_kunci, p_jenis, p_nim, p_nama, p_email, p_pembimbing, p_data); end if;
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  if (select count(*) from pengajuan_mahasiswa where nim = btrim(p_nim) and dibuat > now() - interval '24 hours') >= 5 then
+    raise exception 'NIM ini sudah membuat 5 pengajuan dalam 24 jam. Gunakan tautan di email kampus Anda.'; end if;
+  if exists (select 1 from pengajuan_mahasiswa where nim = btrim(p_nim) and jenis = p_jenis and status not in ('ditolak', 'dibatalkan', 'disetujui')) then
+    raise exception 'NIM ini masih punya pengajuan % yang belum selesai. Buka tautannya dari email kampus; tautan hilang? Minta tautan baru.',
+      case p_jenis when 'cuti' then 'cuti akademik' else 'pengunduran diri' end; end if;
+  if (select count(*) from pengajuan_mahasiswa where dibuat > now() - interval '1 hour') >= 60 then
+    raise exception 'Terlalu banyak pengajuan saat ini. Coba lagi satu jam lagi.'; end if;
+  v_token := mhs_token_baru();
+  insert into pengajuan_mahasiswa (jenis, nim, nama, email, pembimbing_id, data, token_hash)
+  values (p_jenis, btrim(p_nim), btrim(p_nama), lower(btrim(p_email)), null, mhs_rapikan(p_jenis, p_data),
+          encode(extensions.digest(v_token, 'sha256'), 'hex'))
+  returning id into v_id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh) values (v_id, 'draf', 'mahasiswa');
+  return v_token;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_buat_217(p_kunci text, p_jenis text, p_nim text, p_nama text, p_email text, p_pembimbing uuid, p_data jsonb) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -1905,9 +3836,7 @@ declare v_token text := mhs_token_baru(); v_id bigint; tanpa boolean := p_jenis 
 begin
   if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
   if p_jenis not in ('kp', 'lomba', 'surat', 'ta', 'luaran', 'yudisium', 'kabar') then raise exception 'Jenis pengajuan tidak dikenal.'; end if;
-  if not tanpa and not (p_jenis = 'kabar' and p_pembimbing is null)
-     and not exists (select 1 from pembimbing_pilihan() x where x.id = p_pembimbing) then
-    raise exception 'Pilih dosen pembimbing dari daftar.'; end if;
+  if not tanpa then perform mhs_pembimbing_cek(p_jenis, p_pembimbing, mhs_rapikan(p_jenis, p_data)); end if;   -- 217
   if (select count(*) from pengajuan_mahasiswa where nim = btrim(p_nim) and dibuat > now() - interval '24 hours') >= 5 then
     raise exception 'NIM ini sudah membuat 5 pengajuan dalam 24 jam. Gunakan tautan di email kampus Anda.'; end if;
   if p_jenis = 'kp' and exists (select 1 from pengajuan_mahasiswa where nim = btrim(p_nim) and jenis = 'kp'
@@ -1919,10 +3848,21 @@ begin
     raise exception 'Terlalu banyak pengajuan saat ini. Coba lagi satu jam lagi.'; end if;
   insert into pengajuan_mahasiswa (jenis, nim, nama, email, pembimbing_id, data, token_hash)
   values (p_jenis, btrim(p_nim), btrim(p_nama), lower(btrim(p_email)), case when tanpa then null else p_pembimbing end,
-          mhs_rapikan(p_jenis, p_data), encode(extensions.digest(v_token, 'sha256'), 'hex'))
+          case when p_pembimbing is null then mhs_rapikan(p_jenis, p_data) else mhs_rapikan(p_jenis, p_data) - 'pembimbing_lain' end,
+          encode(extensions.digest(v_token, 'sha256'), 'hex'))
   returning id into v_id;
   insert into pengajuan_riwayat (pengajuan_id, status, oleh) values (v_id, 'draf', 'mahasiswa');
   return v_token;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_cabut_token_lain() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  delete from pengajuan_token_lain where pengajuan_id = new.id or asal_id = new.id;
+  return new;
 end;
 $$;
 
@@ -1930,12 +3870,26 @@ CREATE FUNCTION public.mhs_cari(p_token text) RETURNS public.pengajuan_mahasiswa
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select p.* from pengajuan_mahasiswa p
-   where length(coalesce(p_token, '')) >= 32
-     and p.token_hash = encode(extensions.digest(p_token, 'sha256'), 'hex')
+  with h as (select encode(extensions.digest(p_token, 'sha256'), 'hex') as h where length(coalesce(p_token, '')) >= 32)
+  select x.* from (
+    select p.* from pengajuan_mahasiswa p, h where p.token_hash = h.h
+    union all
+    select p.* from pengajuan_token_lain t join h on t.token_hash = h.h join pengajuan_mahasiswa p on p.id = t.pengajuan_id
+     where t.dibuat > now() - interval '180 days'
+  ) x limit 1
 $$;
 
 CREATE FUNCTION public.mhs_catat_berkas(p_kunci text, p_token text, p_jenis text, p_nama text, p_url text) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  perform yud_cek_bukan_form(p_token, p_jenis);
+  return mhs_catat_berkas_258(p_kunci, p_token, p_jenis, p_nama, p_url);
+end;
+$$;
+
+CREATE FUNCTION public.mhs_catat_berkas_258(p_kunci text, p_token text, p_jenis text, p_nama text, p_url text) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -1944,18 +3898,21 @@ begin
   if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
   p := mhs_cari(p_token);
   if p.id is null then raise exception 'Tautan tidak berlaku.'; end if;
-  if not mhs_boleh(p) then raise exception 'Pengajuan sedang diperiksa; berkas tidak bisa diubah.'; end if;
+  if not mhs_boleh_berkas(p) then raise exception '%', yudisium_pesan_tutup(p); end if;
   if p_jenis in ('surat_pengantar', 'surat_jadi') then raise exception 'Surat dari prodi diunggah admin.'; end if;
   if p_jenis = 'nilai_lapangan' then
     raise exception 'Nilai pembimbing lapangan diunggah dosen pembimbing, koordinator KP, atau admin prodi.'; end if;
   if not mhs_jenis_berkas_sah(p, p_jenis) then raise exception 'Jenis berkas tidak dikenal untuk pengajuan ini.'; end if;
   if p.status = 'disetujui' and p_jenis = 'surat_permohonan' then raise exception 'Surat permohonan sudah diperiksa.'; end if;
+  perform yudisium_cek_ganti(p, p_jenis);
   v_maks := case when p.jenis = 'yudisium' then 40 else 20 end;
-  if (select count(*) from pengajuan_berkas where pengajuan_id = p.id) >= v_maks then
+  if (select count(*) from pengajuan_berkas b where b.pengajuan_id = p.id
+        and not (p.jenis = 'yudisium' and p_jenis <> 'yud_bukti_tambahan' and b.jenis = p_jenis)) >= v_maks then
     raise exception 'Paling banyak % berkas per pengajuan.', v_maks; end if;
   insert into pengajuan_berkas (pengajuan_id, jenis, nama, url) values (p.id, p_jenis, left(coalesce(p_nama, ''), 200), p_url)
   returning id into v_id;
   update pengajuan_mahasiswa set diperbarui = now() where id = p.id;
+  perform yudisium_sesudah_unggah(p, p_jenis, v_id);
   return v_id;
 end;
 $$;
@@ -1970,9 +3927,28 @@ begin
   p := mhs_cari(p_token);
   if p.id is null then raise exception 'Tautan tidak berlaku. Minta tautan baru di halaman pengajuan.'; end if;
   return jsonb_build_object('id', p.id, 'jenis', p.jenis, 'nim', p.nim, 'nama', p.nama, 'status', p.status, 'tahap', p.tahap,
-    'tahun', extract(year from p.dibuat)::int, 'boleh_ubah', mhs_boleh(p),
+    'tahun', extract(year from p.dibuat)::int, 'boleh_ubah', mhs_boleh_berkas(p), 'pesan_tutup', yudisium_pesan_tutup(p),
     'berkas', (select count(*) from pengajuan_berkas b where b.pengajuan_id = p.id));
 end;
+$$;
+
+CREATE FUNCTION public.mhs_dibuka(p_token text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa;
+begin
+  p := mhs_cari(p_token);
+  if p.id is not null then update pengajuan_mahasiswa set dibuka = now() where id = p.id; end if;
+end $$;
+
+CREATE FUNCTION public.mhs_dosen_wali(p_nim text) RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select m.wali_id from mahasiswa_semester m
+   where upper(btrim(m.nim)) = upper(btrim(coalesce(p_nim, ''))) and m.wali_id is not null
+   order by m.ts desc, (m.semester = 'Genap') desc limit 1
 $$;
 
 CREATE FUNCTION public.mhs_email_alt_jejak() RETURNS trigger
@@ -2065,6 +4041,25 @@ begin
 end;
 $$;
 
+CREATE FUNCTION public.mhs_formulir_draf(p_token text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_wali uuid; v_kap uuid;
+begin
+  p := mhs_cari(p_token);
+  if p.id is null then raise exception 'Tautan tidak berlaku. Minta tautan baru di halaman pengajuan.'; end if;
+  if p.jenis not in ('cuti', 'undur_diri') then raise exception 'Formulir cetak hanya untuk cuti akademik dan pengunduran diri.'; end if;
+  v_wali := case when p.jenis = 'cuti' then coalesce(p.pembimbing_id, mhs_dosen_wali(p.nim)) end;
+  v_kap := pejabat_aktif('kaprodi');
+  return jsonb_build_object('jenis', p.jenis, 'nama', p.nama, 'nim', p.nim, 'diajukan', p.dibuat, 'status', p.status,
+    'data', p.data - formulir_kunci_sistem(),
+    'wali', (select coalesce(nullif(d.nama_gelar, ''), d.nama) from dosen d where d.id = v_wali),
+    'wali_nip', (select d.nip from dosen d where d.id = v_wali),
+    'kaprodi', (select coalesce(nullif(d.nama_gelar, ''), d.nama) from dosen d where d.id = v_kap),
+    'kaprodi_nip', (select d.nip from dosen d where d.id = v_kap));
+end $$;
+
 CREATE FUNCTION public.mhs_jendela_selesai(p public.pengajuan_mahasiswa) RETURNS boolean
     LANGUAGE sql IMMUTABLE
     SET search_path TO 'public'
@@ -2093,12 +4088,92 @@ CREATE FUNCTION public.mhs_judul(p_jenis text, p_data jsonb) RETURNS text
     when 'luaran' then coalesce(nullif(p_data ->> 'judul', ''), 'Publikasi/luaran')
     when 'yudisium' then 'Berkas yudisium'
     when 'kabar' then coalesce(nullif(p_data ->> 'judul', ''), 'Kabar kegiatan')
+    when 'cuti' then 'Cuti akademik' || coalesce(' ' || nullif(p_data ->> 'semester_cuti', '') || ' ' || nullif(p_data ->> 'ta_cuti', ''), '')
+    when 'undur_diri' then 'Pengunduran diri'
     else case p_data ->> 'jenis_surat' when 'aktif_kuliah' then 'Surat keterangan aktif kuliah'
            when 'izin_penelitian' then 'Surat izin penelitian' when 'rekomendasi' then 'Surat rekomendasi' else 'Surat' end
   end
 $$;
 
+CREATE FUNCTION public.mhs_kabar_antrean(p_kunci text, p_menit integer DEFAULT 240) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'pengajuan_id', k.pengajuan_id, 'ke', k.ke, 'balas', k.balas,
+            'subjek', k.subjek, 'isi', k.isi, 'lewat', coalesce(p.dibuka >= k.dibuat, false)) order by k.dibuat), '[]'::jsonb)
+    from (select * from mhs_kabar_antre where selesai is null and dibuat > now() - interval '14 days'
+            and dibuat <= now() - make_interval(mins => greatest(coalesce(p_menit, 240), 0)) order by dibuat limit 50) k
+    join pengajuan_mahasiswa p on p.id = k.pengajuan_id);
+end $$;
+
+CREATE FUNCTION public.mhs_kabar_simpan(p_kunci text, p_pengajuan bigint, p_ke text, p_balas text, p_subjek text, p_isi text) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v bigint;
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  if coalesce(btrim(p_ke), '') not like '%@%' then raise exception 'Alamat email mahasiswa kosong.'; end if;
+  if coalesce(btrim(p_subjek), '') = '' or coalesce(btrim(p_isi), '') = '' then raise exception 'Isi email kosong.'; end if;
+  insert into mhs_kabar_antre (pengajuan_id, ke, balas, subjek, isi)
+  values (p_pengajuan, btrim(p_ke), nullif(btrim(coalesce(p_balas, '')), ''), left(p_subjek, 200), left(p_isi, 20000))
+  returning id into v;
+  return v;
+end $$;
+
+CREATE FUNCTION public.mhs_kabar_tandai(p_kunci text, p_id bigint, p_lewat boolean) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare ok boolean;
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  update mhs_kabar_antre set selesai = now(), lewat = coalesce(p_lewat, false) where id = p_id and selesai is null;
+  ok := found;
+  delete from mhs_kabar_antre where selesai < now() - interval '30 days' or (selesai is null and dibuat < now() - interval '14 days');
+  return ok;
+end $$;
+
+CREATE FUNCTION public.mhs_kemajuan_ta(p_token text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa;
+begin
+  p := mhs_cari(p_token);
+  if p.id is null then raise exception 'Tautan tidak berlaku. Minta tautan baru di halaman pengajuan.'; end if;
+  return jsonb_build_object(
+    'pengajuan', (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'jenis', o.jenis, 'tahap_ta', o.data ->> 'tahap_ta',
+                    'status', o.status, 'judul', mhs_judul(o.jenis, o.data), 'dibuat', o.dibuat, 'diperbarui', o.diperbarui)
+                    order by o.dibuat desc), '[]'::jsonb)
+                    from pengajuan_mahasiswa o where upper(btrim(o.nim)) = upper(btrim(p.nim))),
+    'jadwal', (select coalesce(jsonb_agg(jsonb_build_object('tahap', j.tahap, 'tanggal', j.tanggal, 'status', j.status,
+                 'hasil', j.hasil, 'batas_revisi', j.batas_revisi, 'revisi_selesai', j.revisi_selesai,
+                 'ba_ditetapkan', j.ba_ditetapkan, 'siup_diunggah', j.siup_diunggah, 'pengajuan_id', j.pengajuan_id)
+                 order by j.tanggal, j.id), '[]'::jsonb)
+                 from jadwal_ta j where upper(btrim(coalesce(j.nim, ''))) = upper(btrim(p.nim)) and j.status <> 'batal'),
+    'syarat', (select jsonb_agg(ta_syarat_bimbingan_hitung(p.nim, t.tahap) order by t.urut)
+                 from (values ('seminar_proposal', 1), ('seminar_kemajuan', 2), ('sidang_akhir', 3)) t(tahap, urut)),
+    'ganti_pada', ta_ganti_terakhir(p.nim));
+end;
+$$;
+
 CREATE FUNCTION public.mhs_kirim(p_token text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa;
+begin
+  p := mhs_cari(p_token);
+  if p.id is not null and p.jenis = 'yudisium' then
+    raise exception 'Berkas yudisium tidak perlu dikirim: tiap berkas yang diunggah langsung diperiksa admin prodi.'; end if;
+  return mhs_kirim_231(p_token);
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kirim_218(p_token text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -2139,7 +4214,11 @@ begin
        and o.data ->> 'tahap_ta' = 'penetapan_pembimbing' and o.status = 'disetujui' order by o.diperbarui desc, o.id desc limit 1;
     if v_tetap.id is not null then
       update pengajuan_mahasiswa set pembimbing_id = v_tetap.pembimbing_id,
-             data = (data - 'pembimbing_2') || jsonb_strip_nulls(jsonb_build_object('pembimbing_2', nullif(v_tetap.data ->> 'pembimbing_2', '')))
+             data = (data - 'pembimbing_2' - 'pembimbing_2_lain' - 'pembimbing_2_instansi' - 'pembimbing_2_jabatan')
+                    || jsonb_strip_nulls(jsonb_build_object('pembimbing_2', nullif(v_tetap.data ->> 'pembimbing_2', ''),
+                                                            'pembimbing_2_lain', nullif(v_tetap.data ->> 'pembimbing_2_lain', ''),
+                                                            'pembimbing_2_instansi', nullif(v_tetap.data ->> 'pembimbing_2_instansi', ''),
+                                                            'pembimbing_2_jabatan', nullif(v_tetap.data ->> 'pembimbing_2_jabatan', '')))   -- 217, 218
        where id = p.id;
     end if;
   elsif p.jenis = 'luaran' then
@@ -2180,17 +4259,47 @@ begin
 end;
 $$;
 
+CREATE FUNCTION public.mhs_kirim_231(p_token text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_wali uuid; v_ke text;
+begin
+  p := mhs_cari(p_token);
+  if p.id is null then raise exception 'Tautan tidak berlaku.'; end if;
+  if p.jenis not in ('cuti', 'undur_diri') then return mhs_kirim_218(p_token); end if;
+  if p.tahap <> 'pengajuan' or p.status not in ('draf', 'dikembalikan') then raise exception 'Pengajuan sudah dikirim.'; end if;
+  if p.jenis = 'cuti' then
+    if coalesce(p.data ->> 'semester_cuti', '') = '' or coalesce(p.data ->> 'ta_cuti', '') = '' or length(coalesce(p.data ->> 'alasan', '')) < 10 then
+      raise exception 'Isi semester dan tahun akademik cuti, serta alasan cuti (minimal 10 huruf).'; end if;
+    if not exists (select 1 from pengajuan_berkas where pengajuan_id = p.id and jenis = 'dokumen_pendukung') then
+      raise exception 'Unggah dokumen pendukung alasan cuti dulu (wajib).'; end if;
+    v_wali := mhs_dosen_wali(p.nim);
+    if v_wali is null then raise exception 'Dosen wali Anda belum tercatat di situs prodi; hubungi admin prodi.'; end if;
+    v_ke := 'pembimbing';
+  else
+    if coalesce(p.data ->> 'semester_mulai', '') = '' or coalesce(p.data ->> 'ta_mulai', '') = '' or length(coalesce(p.data ->> 'alasan', '')) < 10 then
+      raise exception 'Isi semester dan tahun akademik mulai mengundurkan diri, serta alasannya (minimal 10 huruf).'; end if;
+    v_ke := 'admin';
+  end if;
+  update pengajuan_mahasiswa set status = v_ke, pembimbing_id = v_wali, diperbarui = now() where id = p.id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap) values (p.id, v_ke, 'mahasiswa', 'pengajuan');
+  return v_ke;
+end;
+$$;
+
 CREATE FUNCTION public.mhs_kirim_selesai(p_token text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare p pengajuan_mahasiswa; d jsonb; j text;
+declare p pengajuan_mahasiswa; d jsonb; j text; v_ke text;
 begin
   p := mhs_cari(p_token);
   if p.id is null then raise exception 'Tautan tidak berlaku.'; end if;
   if not mhs_jendela_selesai(p) then raise exception 'Laporan selesai KP sudah dikirim atau belum bisa dikirim.'; end if;
-  if p.tahap = 'pengajuan' and (coalesce(p.data ->> 'instansi', '') = '' or p.pembimbing_id is null) then
-    raise exception 'Isi nama instansi dan pilih dosen pembimbing KP.'; end if;
+  if p.tahap = 'pengajuan' and (coalesce(p.data ->> 'instansi', '') = ''
+                                or (p.pembimbing_id is null and coalesce(p.data ->> 'pembimbing_lain', '') = '')) then
+    raise exception 'Isi nama instansi dan pilih dosen pembimbing KP (atau tulis nama pembimbing lain).'; end if;
   d := p.data_selesai;
   if coalesce(d ->> 'tanggal_mulai', '') = '' or coalesce(d ->> 'tanggal_selesai', '') = ''
      or coalesce(d ->> 'pembimbing_lapangan', '') = '' or length(coalesce(d ->> 'ringkasan', '')) < 30 then
@@ -2199,9 +4308,244 @@ begin
     if not exists (select 1 from pengajuan_berkas where pengajuan_id = p.id and jenis = j) then
       raise exception 'Unggah berkas wajib dulu: %.', case j when 'laporan_kp' then 'laporan KP' else 'surat keterangan selesai' end; end if;
   end loop;
-  update pengajuan_mahasiswa set tahap = 'selesai', status = 'pembimbing', diperbarui = now() where id = p.id;
-  insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap) values (p.id, 'pembimbing', 'mahasiswa', 'selesai');
-  return 'pembimbing';
+  -- 217: tanpa dosen pembimbing di sistem (pembimbing lain diketik) langsung ke koordinator KP/admin.
+  v_ke := case when p.pembimbing_id is null then 'admin' else 'pembimbing' end;
+  update pengajuan_mahasiswa set tahap = 'selesai', status = v_ke, diperbarui = now() where id = p.id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap) values (p.id, v_ke, 'mahasiswa', 'selesai');
+  return v_ke;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kp_bimbingan(p_token text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := mhs_kp_cari(p_token);
+begin
+  return jsonb_build_object(
+    'hari_otomatis', 14,
+    'pembimbing', (select jsonb_build_object('id', d.id, 'nama', d.nama) from dosen d where d.id = p.pembimbing_id),
+    'catatan', (select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'tanggal', b.tanggal, 'cara', b.cara, 'pembimbing_id', b.pembimbing_id,
+                  'pembimbing', (select d.nama from dosen d where d.id = b.pembimbing_id), 'topik', b.topik, 'arahan', b.arahan,
+                  'status', b.status, 'sah', ta_bimbingan_sah(b.status, b.diajukan), 'catatan_pembimbing', b.catatan_pembimbing,
+                  'konfirmasi_oleh', b.konfirmasi_oleh, 'konfirmasi_pada', b.konfirmasi_pada, 'diajukan', b.diajukan)
+                  order by b.tanggal desc, b.id desc), '[]'::jsonb)
+                  from kp_bimbingan b where b.pengajuan_id = p.id),
+    'syarat', kp_syarat_bimbingan_hitung(p.id));
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kp_bimbingan_hapus(p_token text, p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := mhs_kp_cari(p_token); b kp_bimbingan;
+begin
+  select * into b from kp_bimbingan x where x.id = p_id and x.pengajuan_id = p.id for update;
+  if b.id is null then raise exception 'Catatan bimbingan tidak ditemukan.'; end if;
+  if ta_bimbingan_sah(b.status, b.diajukan) then raise exception 'Catatan yang sudah terkonfirmasi tidak bisa dihapus.'; end if;
+  delete from kp_bimbingan where id = b.id;
+  return 'dihapus';
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kp_bimbingan_simpan(p_token text, p_id bigint, p_tanggal date, p_cara text, p_topik text, p_arahan text) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := mhs_kp_cari(p_token); b kp_bimbingan; v_id bigint;
+        v_topik text := btrim(coalesce(p_topik, '')); v_arahan text := btrim(coalesce(p_arahan, ''));
+begin
+  if p.status in ('draf', 'ditolak', 'dibatalkan') then raise exception 'Kirim pengajuan KP dulu; pengajuan ditolak/dibatalkan tidak bisa dicatat.'; end if;
+  if p.tahap = 'selesai' and p.status = 'disetujui' then raise exception 'KP sudah selesai disahkan.'; end if;
+  if p.pembimbing_id is null then raise exception 'Dosen pembimbing KP Anda belum ditetapkan.'; end if;
+  if p_tanggal is null or p_tanggal > (now() at time zone 'Asia/Jakarta')::date then
+    raise exception 'Isi tanggal bimbingan (tidak boleh setelah hari ini).'; end if;
+  if p_tanggal < date '2020-01-01' then raise exception 'Tanggal bimbingan terlalu lama.'; end if;
+  if p_cara is null or p_cara not in ('tatap_muka', 'daring') then raise exception 'Pilih cara bimbingan: tatap muka atau daring.'; end if;
+  if length(v_topik) not between 5 and 1000 then raise exception 'Tulis topik yang dibahas (5–1000 huruf).'; end if;
+  if length(v_arahan) > 2000 then raise exception 'Arahan paling banyak 2000 huruf.'; end if;
+  if p_id is null then
+    if (select count(*) from kp_bimbingan x where x.pengajuan_id = p.id) >= 100 then
+      raise exception 'Paling banyak 100 catatan bimbingan per KP.'; end if;
+    insert into kp_bimbingan (pengajuan_id, tanggal, cara, pembimbing_id, topik, arahan)
+    values (p.id, p_tanggal, p_cara, p.pembimbing_id, v_topik, v_arahan) returning id into v_id;
+    return v_id;
+  end if;
+  select * into b from kp_bimbingan x where x.id = p_id and x.pengajuan_id = p.id for update;
+  if b.id is null then raise exception 'Catatan bimbingan tidak ditemukan.'; end if;
+  if ta_bimbingan_sah(b.status, b.diajukan) then raise exception 'Catatan yang sudah terkonfirmasi tidak bisa diubah.'; end if;
+  update kp_bimbingan set tanggal = p_tanggal, cara = p_cara, pembimbing_id = p.pembimbing_id, topik = v_topik, arahan = v_arahan,
+         status = 'menunggu', catatan_pembimbing = null, diajukan = now(), diperbarui = now()
+   where id = b.id;
+  return b.id;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kp_cari(p_token text) RETURNS public.pengajuan_mahasiswa
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa;
+begin
+  p := mhs_cari(p_token);
+  if p.id is null then raise exception 'Tautan tidak berlaku. Minta tautan baru di halaman pengajuan.'; end if;
+  if p.jenis <> 'kp' then raise exception 'Catatan bimbingan KP ada di pengajuan KP.'; end if;
+  return p;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kp_dispensasi(p_token text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := mhs_kp_cari(p_token);
+begin
+  return jsonb_build_object(
+    'boleh', p.pembimbing_id is not null and coalesce(p.data ->> 'jawaban_instansi', '') = 'diterima' and not (p.tahap = 'selesai' and p.status = 'disetujui'),
+    'daftar', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'mulai', x.mulai, 'selesai', x.selesai, 'matkul', x.matkul,
+                 'status', x.status, 'catatan', x.catatan, 'kode', x.kode_verifikasi, 'disetujui', x.sah) order by x.mulai desc, x.id desc), '[]'::jsonb)
+                 from kp_dispensasi x where x.pengajuan_id = p.id and x.status <> 'dibatalkan'));
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kp_dispensasi_ajukan(p_token text, p_id bigint, p_mulai date, p_selesai date, p_kelas bigint[], p_lain jsonb) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := mhs_kp_dispensasi_cari(p_token); v_ta text; v_sm text; v_mk jsonb; v_lain jsonb; v_id bigint; v_d kp_dispensasi;
+begin
+  if p_mulai is null or p_selesai is null then raise exception 'Isi tanggal mulai dan selesai dispensasi.'; end if;
+  if p_selesai < p_mulai then raise exception 'Tanggal selesai dispensasi harus sama atau setelah tanggal mulai.'; end if;
+  if p_selesai - p_mulai > 200 then raise exception 'Rentang dispensasi paling lama 200 hari.'; end if;
+  select ta, sm into v_ta, v_sm from semester_tanggal(p_mulai);
+  if exists (select 1 from unnest(coalesce(p_kelas, '{}')) i where not exists (
+        select 1 from kelas_kuliah k where k.id = i and k.tahun_akademik = v_ta and k.semester = v_sm)) then
+    raise exception 'Kelas yang dipilih tidak ada di semester % %.', v_sm, v_ta; end if;
+  if jsonb_typeof(coalesce(p_lain, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_lain, '[]'::jsonb)) > 15 then
+    raise exception 'Mata kuliah lain paling banyak 15.'; end if;
+  if exists (select 1 from jsonb_array_elements(coalesce(p_lain, '[]'::jsonb)) e
+              where length(btrim(coalesce(e ->> 'nama_mk', ''))) not between 3 and 150
+                 or length(coalesce(e ->> 'jadwal', '')) > 100 or length(coalesce(e ->> 'dosen', '')) > 200) then
+    raise exception 'Mata kuliah lain: tulis nama mata kuliah (3–150 huruf), jadwal dan dosen pengampu singkat.'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('kelas_id', k.id, 'kode_mk', k.kode_mk, 'nama_mk', m.nama, 'kelas', k.kelas,
+           'jadwal', case when j.kelas_id is null then null else
+             (array['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'])[j.hari] || ' (' || to_char(j.mulai, 'HH24.MI') || '–' || to_char(j.selesai, 'HH24.MI') || ')' end,
+           'dosen', (select string_agg(coalesce(nullif(d.nama_gelar, ''), d.nama), ', ' order by kd.urutan, d.nama)
+                       from kelas_dosen kd join dosen d on d.id = kd.dosen_id where kd.kelas_id = k.id),
+           'dosen_ids', (select coalesce(jsonb_agg(kd.dosen_id), '[]'::jsonb) from kelas_dosen kd where kd.kelas_id = k.id))
+           order by k.kode_mk, k.kelas), '[]'::jsonb)
+    into v_mk
+    from kelas_kuliah k
+    left join ref_mata_kuliah m on m.kurikulum = k.kurikulum and m.kode = k.kode_mk
+    left join jadwal_kuliah j on j.kelas_id = k.id
+   where k.id = any(coalesce(p_kelas, '{}'));
+  select coalesce(jsonb_agg(jsonb_build_object('kelas_id', null, 'kode_mk', null, 'nama_mk', btrim(e ->> 'nama_mk'), 'kelas', null,
+           'jadwal', nullif(btrim(coalesce(e ->> 'jadwal', '')), ''), 'dosen', nullif(btrim(coalesce(e ->> 'dosen', '')), ''), 'dosen_ids', '[]'::jsonb)), '[]'::jsonb)
+    into v_lain from jsonb_array_elements(coalesce(p_lain, '[]'::jsonb)) e;
+  v_mk := v_mk || v_lain;
+  if jsonb_array_length(v_mk) = 0 then raise exception 'Pilih minimal satu mata kuliah yang tidak bisa dihadiri.'; end if;
+  if p_id is null then
+    if exists (select 1 from kp_dispensasi x where x.pengajuan_id = p.id and x.status = 'menunggu') then
+      raise exception 'Masih ada dispensasi yang menunggu persetujuan; tunggu keputusannya atau batalkan dulu.'; end if;
+    insert into kp_dispensasi (pengajuan_id, mulai, selesai, matkul) values (p.id, p_mulai, p_selesai, v_mk) returning id into v_id;
+  else
+    select * into v_d from kp_dispensasi x where x.id = p_id and x.pengajuan_id = p.id for update;
+    if v_d.id is null then raise exception 'Dispensasi tidak ditemukan.'; end if;
+    if v_d.status not in ('menunggu', 'dikembalikan') then raise exception 'Dispensasi yang sudah disetujui atau dibatalkan tidak bisa diubah; ajukan yang baru.'; end if;
+    update kp_dispensasi set mulai = p_mulai, selesai = p_selesai, matkul = v_mk, status = 'menunggu', diajukan = now(), diperbarui = now()
+     where id = v_d.id returning id into v_id;
+  end if;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, 'mahasiswa', 'Dispensasi KP diajukan: ' || to_char(p_mulai, 'DD-MM-YYYY') || ' s.d. ' || to_char(p_selesai, 'DD-MM-YYYY')
+    || ' (' || jsonb_array_length(v_mk) || ' mata kuliah).', p.tahap);
+  return v_id;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kp_dispensasi_batal(p_token text, p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := mhs_kp_cari(p_token); d kp_dispensasi;
+begin
+  select * into d from kp_dispensasi x where x.id = p_id and x.pengajuan_id = p.id for update;
+  if d.id is null then raise exception 'Dispensasi tidak ditemukan.'; end if;
+  if d.status not in ('menunggu', 'dikembalikan') then raise exception 'Dispensasi yang sudah disetujui tidak bisa dibatalkan sendiri; hubungi koordinator KP.'; end if;
+  update kp_dispensasi set status = 'dibatalkan', diperbarui = now() where id = d.id;
+  return 'dibatalkan';
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kp_dispensasi_cari(p_token text) RETURNS public.pengajuan_mahasiswa
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := mhs_kp_cari(p_token);
+begin
+  if p.pembimbing_id is null then raise exception 'Dosen pembimbing KP Anda belum ditetapkan.'; end if;
+  if coalesce(p.data ->> 'jawaban_instansi', '') <> 'diterima' then
+    raise exception 'Dispensasi KP diajukan setelah Anda melaporkan bahwa instansi menerima KP Anda.'; end if;
+  if p.tahap = 'selesai' and p.status = 'disetujui' then raise exception 'KP sudah selesai disahkan.'; end if;
+  return p;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kp_final_kirim(p_token text, p_url text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare p pengajuan_mahasiswa := mhs_kp_cari(p_token); s kp_seminar; v_url text := btrim(coalesce(p_url, ''));
+begin
+  select * into s from kp_seminar where pengajuan_id = p.id for update;
+  if p.tahap <> 'selesai' or p.status <> 'admin' or s.pengajuan_id is null or s.dikecualikan then
+    raise exception 'Laporan final dikirim setelah seminar KP terlaksana.'; end if;
+  if not s.terlaksana then raise exception 'Laporan final dikirim setelah seminar KP terlaksana.'; end if;
+  if s.final_status = 'disetujui' then raise exception 'Laporan final sudah disetujui pembimbing.'; end if;
+  if v_url !~ '^https://\S+$' or length(v_url) > 500 then
+    raise exception 'Tempel tautan berkas laporan final (https://…, mis. Google Drive yang bisa dibuka prodi).'; end if;
+  update kp_seminar set final_url = v_url, final_status = 'menunggu', diperbarui = now(), oleh = 'mahasiswa' where pengajuan_id = p.id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, 'mahasiswa', case when s.final_status = 'revisi' then 'Laporan KP final (revisi) dikirim.' else 'Laporan KP final dikirim.' end, p.tahap);
+  return 'menunggu';
+end;
+$_$;
+
+CREATE FUNCTION public.mhs_kp_kelas(p_token text, p_tanggal date) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := mhs_kp_cari(p_token); v_ta text; v_sm text;
+begin
+  if p_tanggal is null then return '[]'::jsonb; end if;
+  select ta, sm into v_ta, v_sm from semester_tanggal(p_tanggal);
+  return (select coalesce(jsonb_agg(x order by x ->> 'kode_mk', x ->> 'kelas'), '[]'::jsonb) from (
+    select jsonb_build_object('kelas_id', k.id, 'kode_mk', k.kode_mk, 'nama_mk', m.nama, 'kelas', k.kelas,
+             'jadwal', case when j.kelas_id is null then null else
+               (array['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'])[j.hari] || ' (' || to_char(j.mulai, 'HH24.MI') || '–' || to_char(j.selesai, 'HH24.MI') || ')' end,
+             'dosen', (select string_agg(coalesce(nullif(d.nama_gelar, ''), d.nama), ', ' order by kd.urutan, d.nama)
+                         from kelas_dosen kd join dosen d on d.id = kd.dosen_id where kd.kelas_id = k.id)) as x
+      from kelas_kuliah k
+      left join ref_mata_kuliah m on m.kurikulum = k.kurikulum and m.kode = k.kode_mk
+      left join jadwal_kuliah j on j.kelas_id = k.id
+     where k.tahun_akademik = v_ta and k.semester = v_sm) q);
+end;
+$$;
+
+CREATE FUNCTION public.mhs_kp_seminar(p_token text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa := mhs_kp_cari(p_token); s kp_seminar;
+begin
+  select * into s from kp_seminar where pengajuan_id = p.id;
+  return jsonb_build_object(
+    'berlaku', p.tahap = 'selesai' and coalesce(p.data ->> 'susulan', '') <> 'selesai' and not coalesce(s.dikecualikan, false),
+    'tahap', p.tahap, 'status', p.status,
+    'jadwal', case when s.tanggal is null then null else jsonb_build_object('tanggal', s.tanggal, 'mulai', to_char(s.jam_mulai, 'HH24:MI'),
+                'selesai', to_char(s.jam_selesai, 'HH24:MI'), 'ruang', s.ruang, 'tautan', s.tautan_daring) end,
+    'terlaksana', coalesce(s.terlaksana, false), 'berita_acara', s.berita_acara,
+    'final', jsonb_build_object('url', s.final_url, 'status', coalesce(s.final_status, 'belum'), 'catatan', s.final_catatan));
 end;
 $$;
 
@@ -2224,6 +4568,24 @@ CREATE FUNCTION public.mhs_lihat(p_token text) RETURNS jsonb
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
+declare v jsonb := mhs_lihat_249(p_token); p pengajuan_mahasiswa;
+begin
+  if v ->> 'jenis' is distinct from 'yudisium' then return v; end if;
+  p := mhs_cari(p_token);
+  return v || jsonb_build_object(
+    'boleh_ubah', mhs_boleh_berkas(p),
+    'periode', (select jsonb_build_object('id', y.id, 'nama', y.nama, 'tutup', y.tutup) from yudisium_periode y
+                 where y.id::text = p.data ->> 'periode_id'),
+    'berkas', (select coalesce(jsonb_agg(e || coalesce((select jsonb_build_object('periksa', b.periksa, 'periksa_catatan', b.periksa_catatan,
+                 'diperiksa', b.diperiksa) from pengajuan_berkas b where b.id = (e ->> 'id')::bigint), '{}'::jsonb) order by o), '[]'::jsonb)
+                 from jsonb_array_elements(v -> 'berkas') with ordinality x(e, o)));
+end;
+$$;
+
+CREATE FUNCTION public.mhs_lihat_249(p_token text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
 declare p pengajuan_mahasiswa;
 begin
   p := mhs_cari(p_token);
@@ -2234,14 +4596,18 @@ begin
     'pembimbing_id', p.pembimbing_id, 'pembimbing', (select d.nama from dosen d where d.id = p.pembimbing_id),
     'pembimbing_2', (select d.nama from dosen d where d.id::text = p.data ->> 'pembimbing_2'),
     'dibuat', p.dibuat, 'diperbarui', p.diperbarui,
+    'penguji_siap', ta_penguji_lengkap(p),   -- 249: label "menunggu penguji" / "menunggu jadwal"
     -- 110: pembimbing TA yang sudah ditetapkan koordinator (dipakai seminar/sidang).
     'penetapan_ta', (select jsonb_build_object('id', o.id, 'kk_ta', o.data ->> 'kk_ta', 'judul', o.data ->> 'judul',
                        'pembimbing', (select d.nama from dosen d where d.id = o.pembimbing_id),
                        'pembimbing_2', (select d.nama from dosen d where d.id::text = o.data ->> 'pembimbing_2'), 'waktu', o.diperbarui)
                        from pengajuan_mahasiswa o where o.nim = p.nim and o.jenis = 'ta' and o.data ->> 'tahap_ta' = 'penetapan_pembimbing'
                         and o.status = 'disetujui' order by o.diperbarui desc, o.id desc limit 1),
+    -- 249: penguji berurutan (penguji 1 dulu; ketua sidang pada sidang akhir), bukan urut abjad.
     'jadwal', (select jsonb_build_object('tanggal', j.tanggal, 'jam', j.jam, 'ruang', j.ruang, 'tautan_daring', j.tautan_daring,
-                 'status', j.status, 'penguji', (select coalesce(jsonb_agg(d.nama order by d.nama), '[]'::jsonb) from dosen d where d.nidn = any(j.penguji)),
+                 'status', j.status, 'tahap', j.tahap,
+                 'penguji', (select coalesce(jsonb_agg(coalesce(d.nama, u.n) order by u.i), '[]'::jsonb)
+                               from unnest(j.penguji) with ordinality u(n, i) left join dosen d on d.nidn = u.n),
                  'penguji_luar', j.penguji_luar, 'hasil', j.hasil, 'batas_revisi', j.batas_revisi, 'catatan_revisi', j.catatan_revisi,
                  'revisi_selesai', j.revisi_selesai)
                  from jadwal_ta j where j.pengajuan_id = p.id),
@@ -2258,7 +4624,88 @@ begin
 end;
 $$;
 
-CREATE FUNCTION public.mhs_pemeriksa(p_kunci text, p_id bigint, p_jam1 integer DEFAULT 60, p_jam24 integer DEFAULT 1440) RETURNS jsonb
+CREATE FUNCTION public.mhs_nilai(p_token text, p_skor integer, p_komentar text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_kom text := nullif(btrim(coalesce(p_komentar, '')), '');
+begin
+  p := mhs_cari(p_token);
+  if p.id is null then raise exception 'Tautan tidak berlaku. Minta tautan baru di halaman pengajuan.'; end if;
+  if p.status not in ('disetujui', 'ditolak') then raise exception 'Layanan bisa dinilai setelah pengajuan selesai diproses.'; end if;
+  if not mhs_nilai_boleh(p) then raise exception 'Nilai hanya bisa diubah 30 hari sejak pertama diberikan.'; end if;
+  if p_skor is null or p_skor not between 1 and 5 then raise exception 'Pilih nilai 1 sampai 5.'; end if;
+  if v_kom is not null and length(v_kom) > 1000 then raise exception 'Komentar maksimal 1000 huruf.'; end if;
+  insert into layanan_nilai (pengajuan_id, jenis, skor, komentar) values (p.id, p.jenis, p_skor, v_kom)
+  on conflict (pengajuan_id) do update set skor = excluded.skor, komentar = excluded.komentar, diubah = now();
+  return mhs_nilai_lihat(p_token);
+end;
+$$;
+
+CREATE FUNCTION public.mhs_nilai_boleh(p public.pengajuan_mahasiswa) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select p.id is not null and p.status in ('disetujui', 'ditolak')
+     and coalesce((select n.dinilai > now() - interval '30 days' from layanan_nilai n where n.pengajuan_id = p.id), true);
+$$;
+
+CREATE FUNCTION public.mhs_nilai_lihat(p_token text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; n layanan_nilai;
+begin
+  p := mhs_cari(p_token);
+  if p.id is null then raise exception 'Tautan tidak berlaku. Minta tautan baru di halaman pengajuan.'; end if;
+  select * into n from layanan_nilai where pengajuan_id = p.id;
+  return jsonb_build_object('boleh', mhs_nilai_boleh(p), 'skor', n.skor, 'komentar', n.komentar, 'dinilai', n.dinilai);
+end;
+$$;
+
+CREATE FUNCTION public.mhs_pembimbing_cek(p_jenis text, p_pembimbing uuid, p_data jsonb, p_lama uuid DEFAULT NULL::uuid, p_lama2 text DEFAULT NULL::text) RETURNS void
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_aju boolean := p_jenis = 'ta' and coalesce(p_data ->> 'tahap_ta', '') = 'penetapan_pembimbing';
+  v_lain boolean := p_jenis in ('kp', 'lomba');   -- 270: lomba juga boleh pembimbing lain (diketik)
+  v_dtps boolean := p_jenis in ('kp', 'lomba', 'kabar', 'luaran') or v_aju;   -- 270 lomba; 271 kabar dan luaran
+  v_dua text := coalesce(p_data ->> 'pembimbing_2', '');
+begin
+  if p_pembimbing is null then
+    if p_jenis = 'kabar' or (v_lain and coalesce(p_data ->> 'pembimbing_lain', '') <> '') then return; end if;
+    raise exception '%', case when v_lain then 'Pilih dosen pembimbing dari daftar, atau tulis nama pembimbing lain.'
+                              else 'Pilih dosen pembimbing dari daftar.' end;
+  end if;
+  if p_pembimbing is distinct from p_lama
+     and not exists (select 1 from pembimbing_pilihan() x where x.id = p_pembimbing and (x.dtps or not v_dtps)) then
+    raise exception 'Pilih dosen pembimbing dari daftar.'; end if;
+  if v_aju and v_dua <> '' and v_dua is distinct from p_lama2
+     and not exists (select 1 from pembimbing_pilihan() x where x.id::text = v_dua and x.dtps) then
+    raise exception 'Pilih pembimbing 2 dari daftar, atau tulis nama pembimbing 2 lain.'; end if;
+  -- 218: pembimbing 2 di luar daftar dicatat dengan instansinya (pengajuan pembimbing TA).
+  if v_aju and coalesce(p_data ->> 'pembimbing_2_lain', '') <> '' and length(coalesce(p_data ->> 'pembimbing_2_instansi', '')) < 2 then
+    raise exception 'Tulis instansi pembimbing 2 di luar daftar.'; end if;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_pemeriksa(p_kunci text, p_id bigint, p_jam1 integer DEFAULT 240, p_jam24 integer DEFAULT 1440) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare r jsonb; v_masuk timestamptz;
+begin
+  r := mhs_pemeriksa_253(p_kunci, p_id, p_jam1, p_jam24);
+  if not coalesce((r ->> 'perlu')::boolean, false) then return r; end if;
+  v_masuk := (r ->> 'masuk')::timestamptz;
+  if v_masuk is null then return r; end if;
+  return r || jsonb_build_object('penerima', (
+    select coalesce(jsonb_agg(e), '[]'::jsonb) from jsonb_array_elements(coalesce(r -> 'penerima', '[]'::jsonb)) e
+     where not exists (select 1 from dosen d where lower(d.email) = lower(e ->> 'email') and d.terakhir_aktif >= v_masuk)));
+end $$;
+
+CREATE FUNCTION public.mhs_pemeriksa_144(p_kunci text, p_id bigint, p_jam1 integer DEFAULT 60, p_jam24 integer DEFAULT 1440) RETURNS jsonb
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -2302,6 +4749,23 @@ begin
 end;
 $$;
 
+CREATE FUNCTION public.mhs_pemeriksa_253(p_kunci text, p_id bigint, p_jam1 integer DEFAULT 60, p_jam24 integer DEFAULT 1440) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare r jsonb; v_tingkat int; v_masuk timestamptz;
+begin
+  r := mhs_pemeriksa_144(p_kunci, p_id, p_jam1, p_jam24);
+  if not coalesce((r ->> 'perlu')::boolean, false) or r ->> 'jenis' not in ('cuti', 'undur_diri') or r ->> 'status' <> 'admin' then
+    return r; end if;
+  v_tingkat := (r ->> 'tingkat')::int;
+  v_masuk := (r ->> 'masuk')::timestamptz;
+  return r || jsonb_build_object('penerima', (
+    select coalesce(jsonb_agg(jsonb_build_object('nama', d.nama, 'email', lower(d.email))), '[]'::jsonb) from dosen d
+     where d.id = pejabat_aktif('kaprodi') and coalesce(d.email, '') like '%@%'
+       and (v_tingkat = 24 or d.terakhir_aktif is null or d.terakhir_aktif < v_masuk)));
+end $$;
+
 CREATE FUNCTION public.mhs_pemeriksa_antrean(p_kunci text, p_jam1 integer DEFAULT 60, p_jam24 integer DEFAULT 1440) RETURNS jsonb
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -2328,6 +4792,40 @@ begin
   if mhs_tingkat_kabar(p) >= p_tingkat then return 'sudah'; end if;
   update pengajuan_mahasiswa set pemeriksa_dikabari = p_kunci_tahap || '#' || p_tingkat, pemeriksa_antre = null where id = p.id;
   return 'tercatat';
+end;
+$$;
+
+CREATE FUNCTION public.mhs_pengingat_antrean(p_kunci text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_hari date := (now() at time zone 'Asia/Jakarta')::date;
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  return (select coalesce(jsonb_agg(z order by z ->> 'tanggal'), '[]'::jsonb) from (
+    select jsonb_build_object('jadwal_id', j.id, 'jenis', k.jenis, 'tanggal', k.tgl, 'nim', j.nim, 'nama', j.nama_mahasiswa,
+             'email', p.email, 'tahap', j.tahap, 'judul', j.judul, 'jam', j.jam, 'ruang', j.ruang, 'tautan_daring', j.tautan_daring,
+             'catatan_revisi', j.catatan_revisi) as z
+      from jadwal_ta j
+      left join pengajuan_mahasiswa p on p.id = j.pengajuan_id
+      cross join lateral (values
+        ('jadwal', case when j.status = 'terjadwal' and j.tanggal - v_hari between 1 and 3 then j.tanggal end),
+        ('revisi', case when j.hasil = 'lulus_revisi' and j.revisi_selesai is null and j.batas_revisi - v_hari between 0 and 3
+                        then j.batas_revisi end)) k(jenis, tgl)
+     where k.tgl is not null and (p.email is not null or nullif(btrim(coalesce(j.nim, '')), '') is not null)
+       and not exists (select 1 from ta_pengingat_terkirim t where t.jadwal_id = j.id and t.jenis = k.jenis and t.tanggal = k.tgl)
+  ) q);
+end;
+$$;
+
+CREATE FUNCTION public.mhs_pengingat_catat(p_kunci text, p_jadwal bigint, p_jenis text, p_tanggal date) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  insert into ta_pengingat_terkirim (jadwal_id, jenis, tanggal) values (p_jadwal, p_jenis, p_tanggal) on conflict do nothing;
+  return 'ok';
 end;
 $$;
 
@@ -2378,15 +4876,31 @@ end;
 $$;
 
 CREATE FUNCTION public.mhs_rapikan(p_jenis text, p_data jsonb) RETURNS jsonb
-    LANGUAGE plpgsql IMMUTABLE
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'public'
+    AS $$
+declare out jsonb := mhs_rapikan_257(p_jenis, p_data); v text;
+begin
+  if p_jenis <> 'lomba' then return out; end if;
+  -- 270: nama pembimbing dari luar, batas sama dengan KP (217): dipangkas 120 huruf, minimal 3 huruf.
+  v := left(btrim(coalesce(p_data ->> 'pembimbing_lain', '')), 120);
+  return case when length(v) >= 3 then out || jsonb_build_object('pembimbing_lain', v) else out end;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_rapikan_219(p_jenis text, p_data jsonb) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
     SET search_path TO 'public'
     AS $_$
 declare
   k text; v jsonb; out jsonb := '{}'::jsonb;
   boleh text[] := case p_jenis
-    when 'kp' then array['instansi', 'alamat_instansi', 'bidang_kerja', 'rencana_mulai', 'rencana_selesai', 'kontak_instansi', 'program', 'susulan']
+    when 'kp' then array['instansi', 'alamat_instansi', 'bidang_kerja', 'rencana_mulai', 'rencana_selesai', 'kontak_instansi', 'program', 'susulan', 'pembimbing_lain']   -- 217
     when 'surat' then array['jenis_surat', 'keperluan', 'tujuan_surat', 'alamat_tujuan', 'judul_penelitian', 'lokasi', 'waktu_pelaksanaan']
-    when 'ta' then array['tahap_ta', 'judul', 'pembimbing_2', 'tampil_nama', 'kk_ta']
+    when 'ta' then array['tahap_ta', 'judul', 'pembimbing_2', 'tampil_nama', 'kk_ta', 'kemiripan_persen', 'metopen',   -- 185
+                         'kurikulum_ta', 'mk_pilihan_ta',   -- 196
+                         'pembimbing_2_lain',   -- 217
+                         'pembimbing_2_instansi', 'pembimbing_2_jabatan']   -- 218
     when 'luaran' then array['kategori', 'judul', 'tahun', 'bulan', 'anggota', 'bersama_dosen', 'jenis_pub', 'tingkat', 'indeksasi',
                              'terbitan', 'doi_url', 'jenis_luaran', 'nomor', 'status_hki', 'tkt']
     -- 122: yudisium = judul TA dan catatan untuk admin (keduanya opsional).
@@ -2403,15 +4917,32 @@ begin
                  'nim', left(btrim(coalesce(x ->> 'nim', '')), 15), 'nama', left(btrim(coalesce(x ->> 'nama', '')), 120))), '[]'::jsonb)
                from (select x from jsonb_array_elements(v) x where btrim(coalesce(x ->> 'nama', '')) <> '' limit 10) a));
       end if;
-    elsif k in ('tampil_nama', 'bersama_dosen') then
+    elsif k = 'mk_pilihan_ta' then
+      -- 196: paling banyak 2 kode MK berbeda (huruf/angka, 2-12).
+      if jsonb_typeof(v) = 'array' then
+        out := out || jsonb_build_object(k, (select coalesce(jsonb_agg(x), '[]'::jsonb) from (
+                 select distinct btrim(e #>> '{}') x from jsonb_array_elements(v) e
+                  where btrim(coalesce(e #>> '{}', '')) ~ '^[A-Za-z0-9]{2,12}$' limit 2) s));
+      end if;
+    elsif k in ('tampil_nama', 'bersama_dosen', 'metopen') then
       out := out || jsonb_build_object(k, coalesce((v #>> '{}')::boolean, false));
     else
       out := out || jsonb_build_object(k, left(btrim(coalesce(v #>> '{}', '')),
                -- 144: batas kabar = batas kolom kabar_kegiatan (ringkasan 1200, judul dan tempat 200).
                case when p_jenis = 'kabar' and k = 'ringkasan' then 1200 when p_jenis = 'kabar' and k in ('judul', 'tempat') then 200
+                    when k in ('pembimbing_lain', 'pembimbing_2_lain', 'pembimbing_2_instansi', 'pembimbing_2_jabatan') then 120   -- 217, 218
                     when k in ('cerita', 'keperluan', 'catatan') then 600 when k = 'judul' then 400 else 300 end));
     end if;
   end loop;
+  -- 217: nama pembimbing yang diketik minimal 3 huruf; pembimbing 2 lain hanya bila pembimbing 2 tidak dipilih dari daftar.
+  foreach k in array array['pembimbing_lain', 'pembimbing_2_lain'] loop
+    if length(coalesce(out ->> k, '')) < 3 then out := out - k; end if;
+  end loop;
+  if coalesce(out ->> 'pembimbing_2', '') <> '' then out := out - 'pembimbing_2_lain'; end if;
+  -- 218: instansi dan jabatan hanya menyertai pembimbing 2 yang diketik.
+  if coalesce(out ->> 'pembimbing_2_lain', '') = '' then out := out - 'pembimbing_2_instansi' - 'pembimbing_2_jabatan'; end if;
+  if coalesce(out ->> 'pembimbing_2_instansi', '') = '' then out := out - 'pembimbing_2_instansi'; end if;
+  if coalesce(out ->> 'pembimbing_2_jabatan', '') = '' then out := out - 'pembimbing_2_jabatan'; end if;
   if p_jenis = 'lomba' then
     if coalesce(out ->> 'tingkat', '') not in ('', 'internasional', 'nasional', 'wilayah_lokal') then
       raise exception 'Tingkat lomba tidak dikenal.'; end if;
@@ -2431,9 +4962,23 @@ begin
       raise exception 'Tahap TA tidak dikenal.'; end if;
     -- 110: kelompok keahlian topik TA (kode KK, config.yaml public_site.expertise_groups).
     if coalesce(out ->> 'kk_ta', '') !~ '^([A-Z0-9]{2,12})?$' then raise exception 'Kelompok keahlian TA tidak dikenal.'; end if;
+    -- 196: kurikulum mahasiswa (K21 atau K26) dan 2 MK pilihan; hanya untuk pengajuan pembimbing TA.
+    if coalesce(out ->> 'kurikulum_ta', '') not in ('', 'K21', 'K26') then raise exception 'Kurikulum tidak dikenal (K21 atau K26).'; end if;
+    if coalesce(out ->> 'tahap_ta', '') <> 'penetapan_pembimbing' then out := out - 'kurikulum_ta' - 'mk_pilihan_ta';
+    elsif coalesce(out ->> 'kurikulum_ta', '') <> 'K26' then out := out - 'mk_pilihan_ta'; end if;
     if coalesce(out ->> 'pembimbing_2', '') <> ''
        and not exists (select 1 from pembimbing_pilihan() x where x.id::text = out ->> 'pembimbing_2') then
       raise exception 'Pilih pembimbing 2 dari daftar.'; end if;
+    -- 185: persen kemiripan hanya untuk sidang akhir (0-100, koma atau titik, 2 desimal); metopen hanya untuk seminar proposal.
+    if coalesce(out ->> 'tahap_ta', '') <> 'sidang_akhir' or coalesce(out ->> 'kemiripan_persen', '') = '' then
+      out := out - 'kemiripan_persen';
+    else
+      out := jsonb_set(out, '{kemiripan_persen}', to_jsonb(replace(out ->> 'kemiripan_persen', ',', '.')));
+      if (out ->> 'kemiripan_persen') !~ '^\d{1,3}(\.\d{1,2})?$' or (out ->> 'kemiripan_persen')::numeric > 100 then
+        raise exception 'Persen kemiripan harus angka 0 sampai 100.'; end if;
+    end if;
+    if coalesce(out ->> 'tahap_ta', '') <> 'seminar_proposal' or not coalesce((out ->> 'metopen')::boolean, false) then
+      out := out - 'metopen'; end if;
   end if;
   if p_jenis = 'luaran' then
     if coalesce(out ->> 'kategori', '') not in ('', 'publikasi', 'luaran') then raise exception 'Kategori tidak dikenal.'; end if;
@@ -2466,6 +5011,44 @@ begin
 end;
 $_$;
 
+CREATE FUNCTION public.mhs_rapikan_231(p_jenis text, p_data jsonb) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'public'
+    AS $_$
+declare out jsonb := '{}'::jsonb; k text; v jsonb;
+        boleh text[] := case p_jenis when 'cuti' then array['semester_cuti', 'ta_cuti', 'alasan', 'angkatan']
+                                     when 'undur_diri' then array['semester_mulai', 'ta_mulai', 'alasan'] end;
+begin
+  if boleh is null then return mhs_rapikan_219(p_jenis, p_data); end if;
+  for k, v in select * from jsonb_each(coalesce(p_data, '{}'::jsonb)) loop
+    continue when not (k = any(boleh));
+    out := out || jsonb_build_object(k, left(btrim(coalesce(v #>> '{}', '')), case when k = 'alasan' then 1500 else 20 end));
+  end loop;
+  if coalesce(out ->> 'semester_cuti', out ->> 'semester_mulai', '') not in ('', 'Ganjil', 'Genap') then
+    raise exception 'Semester harus Ganjil atau Genap.'; end if;
+  if coalesce(out ->> 'ta_cuti', out ->> 'ta_mulai', '') !~ '^(\d{4}/\d{4})?$' then
+    raise exception 'Tahun akademik ditulis seperti 2026/2027.'; end if;
+  if coalesce(out ->> 'angkatan', '') !~ '^(\d{4})?$' then raise exception 'Angkatan ditulis 4 angka, mis. 2023.'; end if;
+  return out;
+end;
+$_$;
+
+CREATE FUNCTION public.mhs_rapikan_257(p_jenis text, p_data jsonb) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'public'
+    AS $_$
+declare out jsonb := mhs_rapikan_231(p_jenis, p_data); v text;
+begin
+  if p_jenis <> 'yudisium' then return out; end if;
+  v := btrim(coalesce(p_data ->> 'periode_id', ''));
+  if v = '' then raise exception 'Pilih periode yudisium.'; end if;
+  if v !~ '^[0-9]{1,12}$' or not exists (select 1 from yudisium_periode y where y.id = v::bigint and y.aktif
+                                           and y.tutup >= (now() at time zone 'Asia/Jakarta')::date) then
+    raise exception 'Periode yudisium itu tidak sedang dibuka; pilih periode lain.'; end if;
+  return out || jsonb_build_object('periode_id', v::bigint);
+end;
+$_$;
+
 CREATE FUNCTION public.mhs_rapikan_selesai(p_data jsonb) RETURNS jsonb
     LANGUAGE plpgsql IMMUTABLE
     SET search_path TO 'public'
@@ -2489,7 +5072,76 @@ begin
 end;
 $_$;
 
+CREATE FUNCTION public.mhs_ta_lanjut(p_token text, p_tahap text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare s pengajuan_mahasiswa; pen pengajuan_mahasiswa; v_lama bigint; v_token text; v_id bigint;
+begin
+  s := mhs_cari(p_token);
+  if s.id is null then raise exception 'Tautan tidak berlaku. Minta tautan baru di halaman pengajuan.'; end if;
+  if p_tahap is null or p_tahap not in ('seminar_proposal', 'seminar_kemajuan', 'sidang_akhir') then
+    raise exception 'Tahap TA tidak dikenal.'; end if;
+  select * into pen from pengajuan_mahasiswa o
+   where o.jenis = 'ta' and upper(btrim(o.nim)) = upper(btrim(s.nim)) and o.data ->> 'tahap_ta' = 'penetapan_pembimbing'
+     and o.status = 'disetujui'
+   order by o.diperbarui desc, o.id desc limit 1;
+  if pen.id is null then raise exception 'Pembimbing TA Anda belum ditetapkan; ajukan pembimbing TA dulu dan tunggu disetujui.'; end if;
+  -- Sudah ada pengajuan tahap ini yang masih berjalan: buka yang itu (mhs_tautan_lain memeriksa NIM yang sama).
+  select o.id into v_lama from pengajuan_mahasiswa o
+   where o.jenis = 'ta' and upper(btrim(o.nim)) = upper(btrim(s.nim)) and o.data ->> 'tahap_ta' = p_tahap
+     and o.status in ('draf', 'dikembalikan', 'pembimbing', 'admin')
+   order by o.dibuat desc, o.id desc limit 1;
+  if v_lama is not null then return mhs_tautan_lain(p_token, v_lama); end if;
+  if (select count(*) from pengajuan_mahasiswa where upper(btrim(nim)) = upper(btrim(s.nim)) and dibuat > now() - interval '24 hours') >= 5 then
+    raise exception 'NIM ini sudah membuat 5 pengajuan dalam 24 jam. Coba lagi besok.'; end if;
+  v_token := mhs_token_baru();
+  insert into pengajuan_mahasiswa (jenis, nim, nama, email, pembimbing_id, data, token_hash)
+  values ('ta', btrim(pen.nim), btrim(pen.nama), lower(btrim(pen.email)), pen.pembimbing_id,
+          mhs_rapikan('ta', jsonb_strip_nulls(jsonb_build_object('tahap_ta', p_tahap, 'judul', pen.data ->> 'judul',
+            'kk_ta', pen.data ->> 'kk_ta', 'pembimbing_2', pen.data ->> 'pembimbing_2',
+            'pembimbing_2_lain', pen.data ->> 'pembimbing_2_lain', 'pembimbing_2_instansi', pen.data ->> 'pembimbing_2_instansi',
+            'pembimbing_2_jabatan', pen.data ->> 'pembimbing_2_jabatan'))),
+          encode(extensions.digest(v_token, 'sha256'), 'hex'))
+  returning id into v_id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan)
+  values (v_id, 'draf', 'mahasiswa', 'Dibuat dari tautan pengajuan TA (pembimbing dan judul dari penetapan pembimbing).');
+  return v_token;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_tanda_terima(p_kunci text, p_token text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_kirim timestamptz;
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  p := mhs_cari(p_token);
+  if p.id is null then raise exception 'Tautan tidak berlaku. Minta tautan baru di halaman pengajuan.'; end if;
+  if p.jenis <> 'ta' or p.status not in ('pembimbing', 'admin') then return null; end if;
+  select max(r.waktu) into v_kirim from pengajuan_riwayat r
+   where r.pengajuan_id = p.id and r.oleh = 'mahasiswa' and r.status in ('pembimbing', 'admin');
+  if v_kirim is null or (p.tanda_terima is not null and p.tanda_terima >= v_kirim) then return null; end if;
+  update pengajuan_mahasiswa set tanda_terima = now() where id = p.id;
+  return jsonb_build_object('id', p.id, 'nim', p.nim, 'nama', p.nama, 'email', p.email, 'status', p.status,
+    'tahap_ta', p.data ->> 'tahap_ta', 'judul', p.data ->> 'judul', 'dikirim', v_kirim,
+    'pembimbing', (select string_agg(d.nama, ', ' order by d.nama) from dosen d
+                    where d.id in (p.pembimbing_id, nullif(p.data ->> 'pembimbing_2', '')::uuid)));
+end;
+$$;
+
 CREATE FUNCTION public.mhs_tautan_berkas(p_token text, p_jenis text, p_nama text, p_url text) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  perform yud_cek_bukan_form(p_token, p_jenis);
+  return mhs_tautan_berkas_258(p_token, p_jenis, p_nama, p_url);
+end;
+$$;
+
+CREATE FUNCTION public.mhs_tautan_berkas_258(p_token text, p_jenis text, p_nama text, p_url text) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $_$
@@ -2498,16 +5150,19 @@ begin
   p := mhs_cari(p_token);
   if p.id is null then raise exception 'Tautan tidak berlaku.'; end if;
   if p.jenis <> 'yudisium' then raise exception 'Tautan berkas hanya untuk berkas yudisium.'; end if;
-  if not mhs_boleh(p) then raise exception 'Pengajuan sedang diperiksa; berkas tidak bisa diubah.'; end if;
+  if not mhs_boleh_berkas(p) then raise exception '%', yudisium_pesan_tutup(p); end if;
   if not mhs_jenis_berkas_sah(p, p_jenis) then raise exception 'Jenis berkas tidak dikenal untuk pengajuan ini.'; end if;
   if length(v_url) > 500 or v_url !~ '^https://(drive|docs)\.google\.com/\S+$' then
     raise exception 'Tempelkan tautan Google Drive (diawali https://drive.google.com/ atau https://docs.google.com/).'; end if;
-  if (select count(*) from pengajuan_berkas where pengajuan_id = p.id) >= 40 then
+  perform yudisium_cek_ganti(p, p_jenis);
+  if (select count(*) from pengajuan_berkas b where b.pengajuan_id = p.id
+        and not (p_jenis <> 'yud_bukti_tambahan' and b.jenis = p_jenis)) >= 40 then
     raise exception 'Paling banyak 40 berkas per pengajuan.'; end if;
   insert into pengajuan_berkas (pengajuan_id, jenis, nama, url, tautan)
   values (p.id, p_jenis, left(coalesce(nullif(btrim(p_nama), ''), 'Tautan Google Drive'), 200), v_url, true)
   returning id into v_id;
   update pengajuan_mahasiswa set diperbarui = now() where id = p.id;
+  perform yudisium_sesudah_unggah(p, p_jenis, v_id);
   return v_id;
 end;
 $_$;
@@ -2522,6 +5177,26 @@ begin
   update pengajuan_mahasiswa set token_hash = encode(extensions.digest(t, 'sha256'), 'hex'), tautan_dikirim = now()
    where id = p_id;
   if not found then raise exception 'Pengajuan tidak ditemukan.'; end if;
+  return t;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_tautan_lain(p_token text, p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare s pengajuan_mahasiswa; v_id bigint; t text;
+begin
+  s := mhs_cari(p_token);
+  if s.id is null then raise exception 'Tautan tidak berlaku. Minta tautan baru di halaman pengajuan.'; end if;
+  select o.id into v_id from pengajuan_mahasiswa o where o.id = p_id and upper(btrim(o.nim)) = upper(btrim(s.nim));
+  if v_id is null then raise exception 'Pengajuan tidak ditemukan.'; end if;
+  if v_id = s.id then return p_token; end if;
+  t := mhs_token_baru();
+  delete from pengajuan_token_lain where pengajuan_id = v_id and asal_id = s.id;
+  delete from pengajuan_token_lain where dibuat < now() - interval '180 days';
+  insert into pengajuan_token_lain (token_hash, pengajuan_id, asal_id)
+    values (encode(extensions.digest(t, 'sha256'), 'hex'), v_id, s.id);
   return t;
 end;
 $$;
@@ -2625,19 +5300,40 @@ CREATE FUNCTION public.mhs_ubah(p_token text, p_nama text, p_pembimbing uuid, p_
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
+declare p pengajuan_mahasiswa; v_simpan jsonb; r text;
+begin
+  p := mhs_cari(p_token);
+  if p.jenis = 'yudisium' then
+    v_simpan := jsonb_strip_nulls(jsonb_build_object('form', p.data -> 'form', 'ttd_mhs', p.data -> 'ttd_mhs',
+                                                     'hapus_mk', p.data -> 'hapus_mk', 'fpi', p.data -> 'fpi',
+                                                     'foto_hardcopy', p.data -> 'foto_hardcopy'));
+  end if;
+  r := mhs_ubah_258(p_token, p_nama, p_pembimbing, p_data);
+  if v_simpan is not null and v_simpan <> '{}'::jsonb then
+    update pengajuan_mahasiswa set data = coalesce(data, '{}'::jsonb) || v_simpan where id = p.id;
+  end if;
+  return r;
+end;
+$$;
+
+CREATE FUNCTION public.mhs_ubah_258(p_token text, p_nama text, p_pembimbing uuid, p_data jsonb) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
 declare p pengajuan_mahasiswa; tanpa boolean;
 begin
   p := mhs_cari(p_token);
   if p.id is null then raise exception 'Tautan tidak berlaku.'; end if;
   if p.tahap <> 'pengajuan' or p.status not in ('draf', 'dikembalikan') then
     raise exception 'Pengajuan sedang diperiksa atau sudah disetujui; isian tidak bisa diubah.'; end if;
-  tanpa := p.jenis in ('surat', 'yudisium');
-  -- 144: kabar boleh tanpa dosen pendamping; bila diisi harus dari daftar.
-  if not tanpa and not (p.jenis = 'kabar' and p_pembimbing is null)
-     and not exists (select 1 from pembimbing_pilihan() x where x.id = p_pembimbing) then
-    raise exception 'Pilih dosen pembimbing dari daftar.'; end if;
+  tanpa := p.jenis in ('surat', 'yudisium', 'cuti', 'undur_diri');   -- 231: dosen wali ditentukan sistem saat dikirim
+  -- 219: dosen pembimbing KP yang sudah ditetapkan koordinator KP/admin (kp_tetapkan_pembimbing) tidak diganti dari formulir.
+  if p.jenis = 'kp' and p.pembimbing_id is not null and p_pembimbing is distinct from p.pembimbing_id
+     and exists (select 1 from pengajuan_riwayat r where r.pengajuan_id = p.id and r.catatan like 'Dosen pembimbing ditetapkan:%') then
+    raise exception 'Dosen pembimbing KP sudah ditetapkan koordinator KP; hubungi koordinator KP bila perlu diganti.'; end if;
+  if not tanpa then perform mhs_pembimbing_cek(p.jenis, p_pembimbing, mhs_rapikan(p.jenis, p_data), p.pembimbing_id, p.data ->> 'pembimbing_2'); end if;
   update pengajuan_mahasiswa set nama = btrim(p_nama), pembimbing_id = case when tanpa then null else p_pembimbing end,
-         data = mhs_rapikan(p.jenis, p_data), diperbarui = now() where id = p.id;
+         data = case when p_pembimbing is null then mhs_rapikan(p.jenis, p_data) else mhs_rapikan(p.jenis, p_data) - 'pembimbing_lain' end, diperbarui = now() where id = p.id;
   return 'ok';
 end;
 $$;
@@ -2663,6 +5359,145 @@ CREATE FUNCTION public.mhs_waktu_tahap(p public.pengajuan_mahasiswa) RETURNS tim
   select coalesce((select r.waktu from pengajuan_riwayat r where r.pengajuan_id = p.id and r.status = p.status order by r.id desc limit 1),
                   p.diperbarui)
 $$;
+
+CREATE FUNCTION public.mhs_yud_form_simpan(p_token text, p_form jsonb, p_ttd text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare p pengajuan_mahasiswa; k text; v text; n int; f jsonb := '{}'::jsonb;
+  batas jsonb := '{"nama_ijazah":120,"tempat_lahir":80,"tanggal_lahir":10,"judul":600,"judul_en":600,"tempat_penelitian":200,
+                   "pembimbing_1":150,"pembimbing_2":150,"penguji_1":150,"penguji_2":150,"tanggal_sidang":10,"nilai_sidang":3,
+                   "tahun_masuk":4,"lama_studi":2}';
+begin
+  p := mhs_cari(p_token);
+  if p.id is null or p.jenis <> 'yudisium' then raise exception 'Tautan tidak berlaku.'; end if;
+  if p.status not in ('draf', 'admin', 'dikembalikan') then raise exception '%', yudisium_pesan_tutup(p); end if;
+  if exists (select 1 from pengajuan_berkas b where b.pengajuan_id = p.id and b.jenis = 'yud_form_pendaftaran'
+               and b.periksa = 'benar' and b.url is not null) then
+    raise exception 'Form pendaftaran sudah dibuat dan benar; isiannya tidak bisa diubah lagi.'; end if;
+  for k, n in select key, value::int from jsonb_each_text(batas) loop
+    v := left(btrim(coalesce(p_form ->> k, '')), n);
+    if k in ('tanggal_lahir', 'tanggal_sidang') and v <> '' and v !~ '^\d{4}-\d{2}-\d{2}$' then raise exception 'Tanggal ditulis TTTT-BB-HH.'; end if;
+    if k = 'tahun_masuk' and v <> '' and v !~ '^\d{4}$' then raise exception 'Tahun masuk ditulis 4 angka.'; end if;
+    if k = 'lama_studi' and v <> '' and v !~ '^\d{1,2}$' then raise exception 'Lama studi ditulis dalam angka semester.'; end if;
+    f := f || jsonb_build_object(k, v);
+  end loop;
+  if p_ttd is not null and (p_ttd !~ '^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$' or length(p_ttd) > 200000) then
+    raise exception 'Spesimen tanda tangan harus gambar PNG/JPG, paling besar ±150 KB.'; end if;
+  update pengajuan_mahasiswa
+     set data = coalesce(data, '{}'::jsonb) || jsonb_build_object('form', f)
+                || case when p_ttd is null then '{}'::jsonb else jsonb_build_object('ttd_mhs', p_ttd) end,
+         diperbarui = now()
+   where id = p.id;
+  return 'ok';
+end;
+$_$;
+
+CREATE FUNCTION public.mhs_yud_fpi(p_token text, p_judul text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare p pengajuan_mahasiswa; t pengajuan_mahasiswa; h jsonb; v_pb2 uuid; v_judul text := btrim(coalesce(p_judul, ''));
+begin
+  p := mhs_cari(p_token);
+  if p.id is null or p.jenis <> 'yudisium' then raise exception 'Tautan tidak berlaku.'; end if;
+  if p.status not in ('draf', 'admin', 'dikembalikan') then raise exception '%', yudisium_pesan_tutup(p); end if;
+  h := p.data -> 'fpi';
+  if h ? 'sah_pb1' or h ? 'sah_pb2' then
+    raise exception 'Form draft publikasi sedang/sudah disetujui pembimbing; hubungi admin prodi bila perlu diubah.'; end if;
+  if p_judul is null then
+    update pengajuan_mahasiswa set data = data - 'fpi', diperbarui = now() where id = p.id;
+    return 'batal';
+  end if;
+  if length(v_judul) not between 5 and 400 then raise exception 'Tulis judul publikasi (5–400 huruf).'; end if;
+  if not exists (select 1 from pengajuan_berkas b where b.pengajuan_id = p.id and b.jenis = 'yud_artikel' and b.url is not null
+                   and b.periksa is distinct from 'ditolak') then
+    raise exception 'Unggah draft publikasi Anda dulu pada butir Artikel Ilmiah; pembimbing memeriksanya sebelum menyetujui.'; end if;
+  t := yud_ta_terakhir(p.nim);
+  if t.id is null then raise exception 'Pembimbing TA Anda belum tercatat di prodi (pengajuan pembimbing TA); hubungi admin prodi.'; end if;
+  v_pb2 := case when coalesce(t.data ->> 'pembimbing_2', '') ~ '^[0-9a-f-]{36}$' then (t.data ->> 'pembimbing_2')::uuid end;
+  if v_pb2 is not null and not exists (select 1 from dosen where id = v_pb2) then v_pb2 := null; end if;
+  update pengajuan_mahasiswa set data = coalesce(data, '{}'::jsonb) || jsonb_build_object('fpi', jsonb_strip_nulls(jsonb_build_object(
+      'judul_publikasi', v_judul, 'judul_ta', coalesce(nullif(p.data #>> '{form,judul}', ''), t.data ->> 'judul'),
+      'pb1_id', t.pembimbing_id, 'pb2_id', v_pb2, 'diajukan', now()))),
+      diperbarui = now()
+   where id = p.id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+  values (p.id, p.status, 'mahasiswa', 'pengajuan', 'Form pengumpulan draft publikasi diajukan ke dosen pembimbing.');
+  return 'ok';
+end;
+$_$;
+
+CREATE FUNCTION public.mhs_yud_hapus_mk(p_token text, p_isi jsonb) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare p pengajuan_mahasiswa; h jsonb; v_wali uuid; mk jsonb := '[]'::jsonb; x jsonb; k text;
+begin
+  p := mhs_cari(p_token);
+  if p.id is null or p.jenis <> 'yudisium' then raise exception 'Tautan tidak berlaku.'; end if;
+  if p.status not in ('draf', 'admin', 'dikembalikan') then raise exception '%', yudisium_pesan_tutup(p); end if;
+  h := p.data -> 'hapus_mk';
+  if h ? 'sah_wali' or h ? 'sah_kaprodi' then
+    raise exception 'Form penghapusan MK sedang/sudah disetujui; hubungi admin prodi bila perlu diubah.'; end if;
+  if p_isi is null then   -- dibatalkan mahasiswa sebelum disetujui
+    update pengajuan_mahasiswa set data = data - 'hapus_mk', diperbarui = now() where id = p.id;
+    return 'batal';
+  end if;
+  if coalesce(p.data ->> 'ttd_mhs', '') = '' then raise exception 'Simpan spesimen tanda tangan Anda dulu (bagian Form Pendaftaran Yudisium).'; end if;
+  v_wali := mhs_dosen_wali(p.nim);
+  if v_wali is null then raise exception 'Dosen wali Anda belum tercatat di prodi; hubungi admin prodi.'; end if;
+  if jsonb_typeof(p_isi -> 'mk') <> 'array' or jsonb_array_length(p_isi -> 'mk') not between 1 and 15 then
+    raise exception 'Isi 1–15 mata kuliah yang diajukan untuk dihapus.'; end if;
+  for x in select * from jsonb_array_elements(p_isi -> 'mk') loop
+    if btrim(coalesce(x ->> 'nama', '')) = '' or coalesce(x ->> 'sks', '') !~ '^[1-6]$' then
+      raise exception 'Tiap mata kuliah perlu nama dan SKS (1–6).'; end if;
+    mk := mk || jsonb_build_array(jsonb_build_object('kode', left(btrim(coalesce(x ->> 'kode', '')), 20),
+      'nama', left(btrim(x ->> 'nama'), 150), 'semester', left(btrim(coalesce(x ->> 'semester', '')), 30),
+      'sks', (x ->> 'sks')::int, 'nilai', left(btrim(coalesce(x ->> 'nilai', '')), 3)));
+  end loop;
+  foreach k in array array['sks_sebelum', 'sks_dihapus', 'sks_sesudah'] loop
+    if coalesce(p_isi ->> k, '') !~ '^\d{1,3}$' then raise exception 'Jumlah SKS ditulis angka.'; end if;
+  end loop;
+  foreach k in array array['ipk_sebelum', 'ipk_sesudah'] loop
+    if coalesce(p_isi ->> k, '') !~ '^[0-4]([.,]\d{1,2})?$' then raise exception 'IPK ditulis 0,00–4,00.'; end if;
+  end loop;
+  update pengajuan_mahasiswa set data = coalesce(data, '{}'::jsonb) || jsonb_build_object('hapus_mk', jsonb_build_object(
+      'mk', mk, 'sks_sebelum', (p_isi ->> 'sks_sebelum')::int, 'sks_dihapus', (p_isi ->> 'sks_dihapus')::int,
+      'sks_sesudah', (p_isi ->> 'sks_sesudah')::int, 'ipk_sebelum', replace(p_isi ->> 'ipk_sebelum', '.', ','),
+      'ipk_sesudah', replace(p_isi ->> 'ipk_sesudah', '.', ','), 'wali_id', v_wali, 'diajukan', now())),
+      diperbarui = now()
+   where id = p.id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+  values (p.id, p.status, 'mahasiswa', 'pengajuan', 'Form penghapusan MK diajukan ke dosen wali.');
+  return 'ok';
+end;
+$_$;
+
+CREATE FUNCTION public.mhs_yud_isian_awal(p_token text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare p pengajuan_mahasiswa; t pengajuan_mahasiswa; j record; v_pb2 uuid; v_penguji text[];
+begin
+  p := mhs_cari(p_token);
+  if p.id is null or p.jenis <> 'yudisium' then raise exception 'Tautan tidak berlaku.'; end if;
+  t := yud_ta_terakhir(p.nim);
+  v_pb2 := case when coalesce(t.data ->> 'pembimbing_2', '') ~ '^[0-9a-f-]{36}$' then (t.data ->> 'pembimbing_2')::uuid end;
+  select tanggal, penguji into j from jadwal_ta where nim = p.nim and tahap = 'sidang_akhir' order by tanggal desc nulls last limit 1;
+  v_penguji := coalesce((select s.ta_penguji from pengajuan_mahasiswa s where s.jenis = 'ta' and s.nim = p.nim
+                           and s.data ->> 'tahap_ta' = 'sidang_akhir' and s.ta_penguji is not null order by s.dibuat desc limit 1), j.penguji);
+  return jsonb_build_object(
+    'nama', p.nama, 'nim', p.nim,
+    'tahun_masuk', (select angkatan from mahasiswa where nim = p.nim),
+    'judul', coalesce(nullif(t.data ->> 'judul', ''), p.data ->> 'judul'),
+    'pembimbing_1', yud_nama_dosen(t.pembimbing_id), 'pembimbing_2', yud_nama_dosen(v_pb2),
+    'penguji_1', (select coalesce(nullif(nama_gelar, ''), nama) from dosen where nidn = v_penguji[1]),
+    'penguji_2', (select coalesce(nullif(nama_gelar, ''), nama) from dosen where nidn = v_penguji[2]),
+    'tanggal_sidang', j.tanggal,
+    'wali', yud_nama_dosen(mhs_dosen_wali(p.nim)));
+end;
+$_$;
 
 CREATE FUNCTION public.mk_atur_pengampu(p_kurikulum text, p_kode text, p_nidn text[]) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2715,8 +5550,8 @@ CREATE FUNCTION public.mk_simpan_rps(p_kurikulum text, p_kode text, p_url text, 
     SET search_path TO 'public'
     AS $_$
 begin
-  if not public.boleh_mk(p_kurikulum, p_kode) then
-    raise exception 'RPS diisi koordinator/pengampu mata kuliah ini, GKM, atau admin prodi.'; end if;
+  if not public.boleh_susun_mk(p_kurikulum, p_kode) then
+    raise exception 'RPS diisi koordinator mata kuliah ini, Kaprodi, atau admin prodi.'; end if;
   if coalesce(p_url, '') <> '' and p_url !~* '^https://\S+$' then raise exception 'Tautan RPS harus diawali https://'; end if;
   update public.ref_mata_kuliah
      set rps_url = nullif(btrim(coalesce(p_url, '')), ''), rps_ada = (nullif(btrim(coalesce(p_url, '')), '') is not null),
@@ -2738,6 +5573,10 @@ CREATE FUNCTION public.nidn_saya() RETURNS text
     AS $$
   select d.nidn from public.dosen d where d.id = public.me()
 $$;
+
+CREATE FUNCTION public.nim_baku(t text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    AS $$ select regexp_replace(coalesce(t, ''), '[^0-9]', '', 'g') $$;
 
 CREATE FUNCTION public.padanan_berubah() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2929,13 +5768,38 @@ CREATE FUNCTION public.pejabat_aktif(p_jabatan text) RETURNS uuid
    order by k.mulai desc limit 1
 $$;
 
+CREATE FUNCTION public.pejabat_pada(p_jabatan text, p_tanggal date) RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select k.dosen_id from koordinator k
+   where k.jabatan = p_jabatan and k.mulai <= p_tanggal and (k.selesai is null or k.selesai >= p_tanggal)
+   order by k.mulai desc limit 1
+$$;
+
+CREATE FUNCTION public.pemakaian_dosen() RETURNS TABLE(dosen_id uuid, terakhir date, hari_aktif_30 integer, pernah_masuk boolean)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select d.id,
+         (select max(p.tanggal) from pemakaian_halaman p where p.dosen_id = d.id),
+         (select count(distinct p.tanggal)::int from pemakaian_halaman p
+           where p.dosen_id = d.id and p.tanggal > (now() at time zone 'Asia/Jakarta')::date - 30),
+         exists (select 1 from pemakaian_halaman p where p.dosen_id = d.id)
+           or exists (select 1 from auth.users u where lower(u.email) = lower(btrim(d.email)) and u.last_sign_in_at is not null)
+    from dosen d
+   where (is_admin() or koordinator_aktif('kaprodi'))
+     and coalesce(d.aktif, true) and d.peran in ('dosen', 'admin')
+   order by d.nama
+$$;
+
 CREATE FUNCTION public.pemakaian_rekap(p_hari integer DEFAULT 60) RETURNS jsonb
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
 declare v_dari date := (now() at time zone 'Asia/Jakarta')::date - greatest(1, least(coalesce(p_hari, 60), 180));
 begin
-  if not is_admin() then raise exception 'Rekap pemakaian hanya untuk admin.'; end if;
+  if not (is_admin() or koordinator_aktif('kaprodi')) then raise exception 'Rekap pemakaian hanya untuk admin dan Kaprodi.'; end if;
   return jsonb_build_object('dari', v_dari, 'mulai_catat', (select min(tanggal) from pemakaian_halaman),
     'halaman', (select coalesce(jsonb_agg(x order by x->>'halaman'), '[]'::jsonb) from (
       select jsonb_build_object('halaman', p.halaman, 'kunjungan', sum(p.n), 'pengguna', count(distinct p.dosen_id),
@@ -2948,12 +5812,46 @@ begin
     'pengguna_aktif', (select count(distinct dosen_id) from pemakaian_halaman where tanggal >= v_dari));
 end $$;
 
-CREATE FUNCTION public.pembimbing_pilihan() RETURNS TABLE(id uuid, nama text)
+CREATE FUNCTION public.pemangku_baca() RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select d.id, d.nama from dosen d
-   where d.aktif and d.peran <> 'asesor' and (d.dtps or d.kategori is not null) and d.tugas_belajar is null
+  select public.pemangku_kelola() or exists (select 1 from public.dosen d where d.id = public.me() and d.peran = 'pimpinan')
+$$;
+
+CREATE FUNCTION public.pemangku_kelola() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.is_admin() or public.koordinator_aktif('kaprodi') or public.koordinator_aktif('gkm')
+$$;
+
+CREATE FUNCTION public.pemangku_rapikan() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  new.diperbarui := now();
+  if tg_table_name = 'pemangku' then
+    new.email := nullif(lower(btrim(coalesce(new.email, ''))), '');
+  else
+    new.sumber_nama := nullif(btrim(coalesce(new.sumber_nama, '')), '');
+    new.tindak_lanjut := nullif(btrim(coalesce(new.tindak_lanjut, '')), '');
+    new.alasan := nullif(btrim(coalesce(new.alasan, '')), '');
+  end if;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.pembimbing_pilihan() RETURNS TABLE(id uuid, nama text, dtps boolean)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select d.id, d.nama, coalesce(d.dtps, false) from dosen d
+   where d.aktif and d.peran <> 'asesor'
+     and (coalesce(d.dtps, false) or (d.peran = 'dosen' and d.kategori is not null))
+     and not dosen_sedang_tb(d)
    order by d.nama
 $$;
 
@@ -2992,6 +5890,20 @@ begin
 end;
 $$;
 
+CREATE FUNCTION public.pengajuan_bukan_sipil(p_nim text, p_nama text, p_data jsonb) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('nim', a.nim, 'nama', a.nama) order by a.n), '[]'::jsonb)
+    from (select 0 as n, btrim(coalesce(p_nim, '')) as nim, btrim(coalesce(p_nama, '')) as nama
+          union all
+          select o.n, btrim(coalesce(x ->> 'nim', '')), btrim(coalesce(x ->> 'nama', ''))
+            from jsonb_array_elements(case when jsonb_typeof(p_data -> 'anggota') = 'array' then p_data -> 'anggota' else '[]'::jsonb end)
+                 with ordinality as o(x, n)
+           where nim_baku(x ->> 'nim') is distinct from nim_baku(p_nim) or nim_baku(x ->> 'nim') = '') a
+   where not exists (select 1 from mahasiswa m where m.nim = nim_baku(a.nim) and nim_baku(a.nim) <> '')
+$$;
+
 CREATE FUNCTION public.pengajuan_catat_berkas(p_id bigint, p_jenis text, p_nama text, p_url text) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
@@ -3012,46 +5924,119 @@ begin
 end;
 $$;
 
-CREATE FUNCTION public.pengajuan_jadwalkan(p_id bigint, p_tanggal date, p_jam text, p_ruang text, p_tautan text, p_penguji text[], p_penguji_luar text DEFAULT NULL::text) RETURNS bigint
+CREATE FUNCTION public.pengajuan_jadwalkan(p_id bigint, p_tanggal date, p_jam text, p_ruang text, p_tautan text) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare
+  p pengajuan_mahasiswa; j jadwal_ta; v_j bigint; v_pb text[]; v_nama text; v_baru boolean;
+  v_jam text := nullif(btrim(coalesce(p_jam, '')), '');
+  v_ruang text := nullif(btrim(coalesce(p_ruang, '')), '');
+  v_tautan text := nullif(btrim(coalesce(p_tautan, '')), '');
+  v_ket text;
+begin
+  if not boleh_pengajuan('ta') then raise exception 'Jadwal seminar/sidang diisi admin prodi atau Koordinator TA.'; end if;
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  if p.id is null or p.jenis <> 'ta' or coalesce(p.data ->> 'tahap_ta', '') not in ('seminar_proposal', 'seminar_kemajuan', 'sidang_akhir') then
+    raise exception 'Pengajuan seminar/sidang TA tidak ditemukan.'; end if;
+  select * into j from jadwal_ta where pengajuan_id = p.id;
+  if p.status = 'admin' then v_baru := true;
+  elsif p.status = 'disetujui' and j.id is not null and j.status in ('terjadwal', 'ditunda') then v_baru := false;
+  else raise exception 'Pengajuan belum dinyatakan layak maju oleh pembimbing, atau seminar/sidangnya sudah selesai.';
+  end if;
+  if v_baru and not ta_penguji_lengkap(p) then
+    raise exception 'Penguji belum ditetapkan Koordinator TA (penguji 1 dan penguji 2).'; end if;
+  if p_tanggal is null then raise exception 'Isi tanggal.'; end if;
+  if v_ruang is null and v_tautan is null then raise exception 'Isi ruang, atau tautan daring bila seminar/sidang daring.'; end if;
+  if v_tautan is not null and v_tautan !~* '^https://\S+$' then raise exception 'Tautan daring harus diawali https://'; end if;
+  if v_jam is not null and length(v_jam) > 40 then raise exception 'Jam terlalu panjang (tulis seperti 09.00–10.30).'; end if;
+  if v_ruang is not null and length(v_ruang) > 120 then raise exception 'Nama ruang paling banyak 120 huruf.'; end if;
+  v_pb := array_remove(array[(select nidn from dosen where id = p.pembimbing_id),
+                             (select nidn from dosen where id::text = p.data ->> 'pembimbing_2')], null);
+  if j.id is null then
+    insert into jadwal_ta (pengajuan_id, tahap, nama_mahasiswa, nim, judul, pembimbing, penguji, penguji_luar, tanggal, jam, ruang,
+                           tautan_daring, status, tampil_nama, oleh)
+    values (p.id, p.data ->> 'tahap_ta', p.nama, p.nim, p.data ->> 'judul', v_pb, p.ta_penguji, p.ta_penguji_luar, p_tanggal, v_jam,
+            v_ruang, v_tautan, 'terjadwal', coalesce((p.data ->> 'tampil_nama')::boolean, false), (select email from dosen where id = me()))
+    returning id into v_j;
+  elsif v_baru then
+    -- Jadwal lama dari pengajuan yang dibuka lagi: penguji dari penetapan Koordinator TA.
+    update jadwal_ta set tanggal = p_tanggal, jam = v_jam, ruang = v_ruang, tautan_daring = v_tautan, status = 'terjadwal',
+           penguji = p.ta_penguji, penguji_luar = p.ta_penguji_luar, diperbarui = now(), oleh = (select email from dosen where id = me())
+     where id = j.id
+    returning id into v_j;
+  else
+    -- Ubah jadwal: penguji tidak disentuh (hanya Koordinator TA, lewat ta_tetapkan_penguji).
+    update jadwal_ta set tanggal = p_tanggal, jam = v_jam, ruang = v_ruang, tautan_daring = v_tautan, status = 'terjadwal',
+           diperbarui = now(), oleh = (select email from dosen where id = me())
+     where id = j.id
+    returning id into v_j;
+  end if;
+  select nama into v_nama from dosen where id = me();
+  v_ket := to_char(p_tanggal, 'DD-MM-YYYY') || coalesce(' ' || v_jam, '') || coalesce(', ' || v_ruang, '') || case when v_tautan is not null then ', daring' else '' end;
+  if v_baru then
+    update pengajuan_mahasiswa set status = 'disetujui', diperbarui = now() where id = p.id;
+    insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+    values (p.id, 'disetujui', coalesce(v_nama, 'prodi'), 'Dijadwalkan ' || v_ket, 'pengajuan');
+  else
+    update pengajuan_mahasiswa set diperbarui = now() where id = p.id;
+    insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+    values (p.id, 'disetujui', coalesce(v_nama, 'prodi'), 'Jadwal diubah: ' || v_ket, 'pengajuan');
+  end if;
+  return v_j;
+end;
+$_$;
+
+CREATE FUNCTION public.pengajuan_lkps_hanya_sipil(p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare p pengajuan_mahasiswa; v_tabel text; v_baris bigint; v_nm text; v_nim text; v_luar text; v_sipil int;
+begin
+  select * into p from pengajuan_mahasiswa where id = p_id;
+  if p.id is null or p.status <> 'disetujui' then return null; end if;
+  if p.jenis = 'lomba' then v_tabel := 'lkps_prestasi_mahasiswa'; v_baris := p.prestasi_id;
+  elsif p.jenis = 'luaran' then
+    v_tabel := case when p.data ->> 'kategori' = 'publikasi' then 'lkps_publikasi_mahasiswa' else 'lkps_luaran_mahasiswa' end;
+    v_baris := p.luaran_id;
+  else return null; end if;
+  if v_baris is null then return null; end if;   -- luaran bersama dosen: dicatat lewat karya dosen
+
+  -- Anggota sama dengan yang dimasukkan 218: pengaju lalu anggota (NIM sama dengan pengaju dilewati).
+  with a as (
+    select 0 as n, p.nim as nim, p.nama as nama
+    union all
+    select o.n, x ->> 'nim', x ->> 'nama'
+      from jsonb_array_elements(coalesce(p.data -> 'anggota', '[]'::jsonb)) with ordinality as o(x, n)
+     where coalesce(x ->> 'nim', '') <> p.nim),
+  b as (select a.*, exists (select 1 from mahasiswa m where m.nim = nim_baku(a.nim) and nim_baku(a.nim) <> '') as sipil from a)
+  select string_agg(b.nama, '; ' order by b.n) filter (where b.sipil),
+         string_agg(nullif(b.nim, ''), '; ' order by b.n) filter (where b.sipil),
+         string_agg(b.nama || coalesce(' (' || nullif(b.nim, '') || ')', ' (tanpa NIM)'), ', ' order by b.n) filter (where not b.sipil),
+         count(*) filter (where b.sipil)
+    into v_nm, v_nim, v_luar, v_sipil
+    from b;
+
+  if v_luar is null then return null; end if;
+  if v_sipil = 0 then
+    return 'Tidak ada mahasiswa prodi ini (NIM tidak ada di data mahasiswa); baris LKPS tetap dibuat apa adanya, periksa di Data prodi.';
+  end if;
+  execute format('update %I set nama_mahasiswa = $1, nim = $2 where id = $3', v_tabel) using v_nm, v_nim, v_baris;
+  return 'Tidak dimasukkan ke tabel LKPS (bukan mahasiswa prodi ini): ' || v_luar || '.';
+end;
+$_$;
+
+CREATE FUNCTION public.pengajuan_putuskan(p_id bigint, p_aksi text, p_catatan text DEFAULT NULL::text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare p pengajuan_mahasiswa; v_j bigint; v_pb text[]; v_nama text;
 begin
-  if not boleh_pengajuan('ta') then raise exception 'Menjadwalkan khusus koordinator TA atau admin.'; end if;
-  select * into p from pengajuan_mahasiswa where id = p_id for update;
-  if p.id is null or p.jenis <> 'ta' then raise exception 'Pengajuan TA tidak ditemukan.'; end if;
-  if p.status <> 'admin' then raise exception 'Pengajuan belum disetujui pembimbing atau sudah dijadwalkan.'; end if;
-  if p_tanggal is null then raise exception 'Isi tanggal.'; end if;
-  if cardinality(coalesce(p_penguji, '{}')) = 0 and coalesce(btrim(p_penguji_luar), '') = '' then
-    raise exception 'Tetapkan minimal satu penguji.'; end if;
-  v_pb := array_remove(array[(select nidn from dosen where id = p.pembimbing_id),
-                             (select nidn from dosen where id::text = p.data ->> 'pembimbing_2')], null);
-  select id into v_j from jadwal_ta where pengajuan_id = p.id;
-  if v_j is null then
-    insert into jadwal_ta (pengajuan_id, tahap, nama_mahasiswa, nim, judul, pembimbing, penguji, penguji_luar, tanggal, jam, ruang,
-                           tautan_daring, status, tampil_nama, oleh)
-    values (p.id, p.data ->> 'tahap_ta', p.nama, p.nim, p.data ->> 'judul', v_pb, coalesce(p_penguji, '{}'),
-            nullif(btrim(coalesce(p_penguji_luar, '')), ''), p_tanggal, nullif(btrim(coalesce(p_jam, '')), ''),
-            nullif(btrim(coalesce(p_ruang, '')), ''), nullif(btrim(coalesce(p_tautan, '')), ''), 'terjadwal',
-            coalesce((p.data ->> 'tampil_nama')::boolean, false), (select email from dosen where id = me()))
-    returning id into v_j;
-  else
-    update jadwal_ta set tanggal = p_tanggal, jam = nullif(btrim(coalesce(p_jam, '')), ''), ruang = nullif(btrim(coalesce(p_ruang, '')), ''),
-           tautan_daring = nullif(btrim(coalesce(p_tautan, '')), ''), penguji = coalesce(p_penguji, '{}'),
-           penguji_luar = nullif(btrim(coalesce(p_penguji_luar, '')), ''), status = 'terjadwal', diperbarui = now()
-     where id = v_j;
-  end if;
-  select nama into v_nama from dosen where id = me();
-  update pengajuan_mahasiswa set status = 'disetujui', diperbarui = now() where id = p.id;
-  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
-  values (p.id, 'disetujui', coalesce(v_nama, 'prodi'), 'Dijadwalkan ' || to_char(p_tanggal, 'DD-MM-YYYY')
-          || coalesce(' ' || nullif(btrim(p_jam), ''), '') || coalesce(', ' || nullif(btrim(p_ruang), ''), ''), 'pengajuan');
-  return v_j;
-end;
-$$;
+  if p_aksi = 'setujui' and exists (select 1 from pengajuan_mahasiswa where id = p_id and jenis = 'yudisium') then
+    raise exception 'Yudisium lengkap otomatis setelah semua berkas wajib diperiksa benar (halaman Berkas yudisium).'; end if;
+  return pengajuan_putuskan_250(p_id, p_aksi, p_catatan);
+end $$;
 
-CREATE FUNCTION public.pengajuan_putuskan(p_id bigint, p_aksi text, p_catatan text DEFAULT NULL::text) RETURNS text
+CREATE FUNCTION public.pengajuan_putuskan_218(p_id bigint, p_aksi text, p_catatan text DEFAULT NULL::text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -3079,6 +6064,9 @@ begin
                         -- 144: kabar juga (dosen pendamping bila dipilih, pembina kemahasiswaan, atau admin).
                         when 'setujui' then case when p.status = 'pembimbing' and p.jenis not in ('lomba', 'kabar') then 'admin' else 'disetujui' end end;
   if v_baru is null then raise exception 'Aksi tidak dikenal.'; end if;
+  -- 218: KP disahkan hanya bila dosen pembimbing sudah ada di sistem (mahasiswa bisa menulis pembimbing di luar daftar, 217).
+  if v_baru = 'disetujui' and p.jenis = 'kp' and p.pembimbing_id is null then
+    raise exception 'Tetapkan dosen pembimbing KP dulu (mahasiswa menulis pembimbing di luar daftar).'; end if;
   if v_baru = 'disetujui' and p.jenis = 'surat'
      and not exists (select 1 from pengajuan_berkas where pengajuan_id = p.id and jenis = 'surat_jadi') then
     raise exception 'Unggah surat yang sudah ditandatangani dulu.'; end if;
@@ -3169,6 +6157,58 @@ begin
 end;
 $$;
 
+CREATE FUNCTION public.pengajuan_putuskan_238(p_id bigint, p_aksi text, p_catatan text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_sejak timestamptz;
+begin
+  select * into p from pengajuan_mahasiswa where id = p_id;
+  if p.id is not null and p.status = 'pembimbing' and p.jenis in ('ta', 'kp') and p.pembimbing_id is distinct from me() then
+    v_sejak := pengajuan_sejak_pembimbing(p.id);
+    if not pengganti_pembimbing_boleh(case p.jenis when 'ta' then 'koordinator_ta' else 'koordinator_kp' end, v_sejak) then
+      raise exception 'Tahap pembimbing diputuskan dosen pembimbing. Koordinator % dapat menggantikan mulai % (7 hari menunggu).',
+        upper(p.jenis), to_char((v_sejak + interval '7 days') at time zone 'Asia/Jakarta', 'DD-MM-YYYY HH24:MI'); end if;
+  end if;
+  return pengajuan_putuskan_218(p_id, p_aksi, p_catatan);
+end $$;
+
+CREATE FUNCTION public.pengajuan_putuskan_250(p_id bigint, p_aksi text, p_catatan text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v text; v_ket text;
+begin
+  v := pengajuan_putuskan_238(p_id, p_aksi, p_catatan);
+  if v = 'disetujui' then
+    v_ket := pengajuan_lkps_hanya_sipil(p_id);
+    if v_ket is not null then
+      update pengajuan_riwayat set catatan = left(concat_ws(' ', nullif(catatan, ''), v_ket), 2000)
+       where id = (select max(r.id) from pengajuan_riwayat r where r.pengajuan_id = p_id);
+    end if;
+  end if;
+  return v;
+end $$;
+
+CREATE FUNCTION public.pengajuan_sejak_pembimbing(p_id bigint) RETURNS timestamp with time zone
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce((select max(r.waktu) from pengajuan_riwayat r where r.pengajuan_id = p_id and r.status = 'pembimbing'),
+                  (select o.dibuat from pengajuan_mahasiswa o where o.id = p_id))
+$$;
+
+CREATE FUNCTION public.pengajuan_tandai_sipil() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.data := (coalesce(new.data, '{}'::jsonb) - 'bukan_sipil')
+              || jsonb_build_object('bukan_sipil', pengajuan_bukan_sipil(new.nim, new.nama, new.data));
+  return new;
+end;
+$$;
+
 CREATE FUNCTION public.pengampu_evaluasi(e bigint) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -3208,6 +6248,13 @@ CREATE FUNCTION public.pengelola_insentif() RETURNS boolean
   select is_admin() or koordinator_aktif('kaprodi')
 $$;
 
+CREATE FUNCTION public.pengganti_pembimbing_boleh(p_jabatan text, p_sejak timestamp with time zone) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(koordinator_aktif(p_jabatan) and p_sejak <= now() - interval '7 days', false)
+$$;
+
 CREATE FUNCTION public.pengumuman_mahasiswa_aktif() RETURNS TABLE(id bigint, judul text, isi text, berlaku_sampai date, diperbarui timestamp with time zone)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -3225,6 +6272,13 @@ CREATE FUNCTION public.penulis_karya(k uuid) RETURNS boolean
     AS $$
   select exists (select 1 from public.karya_penulis kp
     where kp.karya_id = k and kp.dosen_id = public.me())
+$$;
+
+CREATE FUNCTION public.penulis_luar_sah(a text[]) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  select a is null or (cardinality(a) <= 20
+    and not exists (select 1 from unnest(a) x where x is null or length(btrim(x)) not between 2 and 120))
 $$;
 
 CREATE FUNCTION public.perbarui_tindak_lanjut(p_id bigint, p_status text, p_catatan text) RETURNS void
@@ -3313,6 +6367,168 @@ begin
   return null;
 end $$;
 
+CREATE FUNCTION public.perwalian_atur_minimal(p_n integer) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not (is_admin() or koordinator_aktif('kaprodi')) then raise exception 'Minimal pertemuan diatur admin atau Kaprodi.'; end if;
+  if p_n is null or p_n not between 1 and 10 then raise exception 'Minimal pertemuan: 1 sampai 10.'; end if;
+  update pengaturan set nilai = p_n where kunci = 'perwalian_minimal';
+  return 'ok';
+end;
+$$;
+
+CREATE FUNCTION public.perwalian_atur_wali(p_ts integer, p_sm text, p_nim text[], p_dosen uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare n int;
+begin
+  if not is_admin() then raise exception 'Dosen wali ditetapkan admin prodi.'; end if;
+  if p_dosen is not null and not exists (select 1 from dosen d where d.id = p_dosen and d.aktif) then
+    raise exception 'Pilih dosen wali dari daftar.'; end if;
+  if coalesce(array_length(p_nim, 1), 0) = 0 then raise exception 'Pilih mahasiswa dulu.'; end if;
+  update mahasiswa_semester s set wali_id = p_dosen
+   where s.nim = any(p_nim) and semester_ke(s.ts, s.semester) >= semester_ke(p_ts, p_sm);
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+
+CREATE FUNCTION public.perwalian_cari_dosen(p text) RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select d.id from dosen d
+   where nullif(btrim(coalesce(p, '')), '') is not null and d.aktif
+     and (lower(d.email) = lower(btrim(p)) or lower(coalesce(d.email_alternatif, '')) = lower(btrim(p))
+          or d.nidn = btrim(p) or lower(d.nama) = lower(btrim(p)))
+   order by (lower(d.email) = lower(btrim(p))) desc, d.nama limit 1
+$$;
+
+CREATE FUNCTION public.perwalian_daftar(p_ts integer, p_sm text) RETURNS TABLE(nim text, nama text, angkatan integer, email text, sks_total integer, ipk numeric, wali_id uuid, wali text, pertemuan integer, terakhir date, minimal integer)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select m.nim, m.nama, m.angkatan, m.email, s.sks_total, s.ipk, s.wali_id, d.nama,
+         (select count(*)::int from perwalian_catatan c where c.nim = s.nim and c.ts = s.ts and c.semester = s.semester),
+         (select max(c.tanggal) from perwalian_catatan c where c.nim = s.nim and c.ts = s.ts and c.semester = s.semester),
+         coalesce((select nilai::int from pengaturan where kunci = 'perwalian_minimal'), 2)
+    from mahasiswa_semester s join mahasiswa m on m.nim = s.nim left join dosen d on d.id = s.wali_id
+   where s.ts = p_ts and s.semester = p_sm and (boleh_perwalian_semua() or s.wali_id = me())
+   order by d.nama nulls first, m.angkatan, m.nama
+$$;
+
+CREATE FUNCTION public.perwalian_impor(p_ts integer, p_sm text, p_baris jsonb, p_ganti boolean DEFAULT true) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare x jsonb; v_nim text; v_nama text; v_wali uuid; v_teks text; v_lama uuid; v_ke int := semester_ke(p_ts, p_sm);
+        n int := 0; n_baru int := 0; n_berkas int := 0; n_bawa int := 0; n_tanpa int := 0; n_hapus int := 0; n_tahan int := 0;
+        tak_dikenal text[] := '{}'; salah text[] := '{}'; v_nims text[] := '{}';
+begin
+  if not is_admin() then raise exception 'Daftar mahasiswa diunggah admin prodi.'; end if;
+  if p_sm not in ('Ganjil', 'Genap') or p_ts not between 2000 and 2100 then raise exception 'Semester tidak dikenal.'; end if;
+  if jsonb_typeof(p_baris) <> 'array' or jsonb_array_length(p_baris) = 0 then raise exception 'Berkas tidak berisi mahasiswa.'; end if;
+  for x in select * from jsonb_array_elements(p_baris) loop
+    v_nim := regexp_replace(coalesce(x ->> 'nim', ''), '\s', '', 'g');
+    v_nama := btrim(coalesce(x ->> 'nama', ''));
+    if v_nim !~ '^[0-9]{6,15}$' or v_nama = '' then salah := salah || coalesce(nullif(v_nim, ''), '(kosong)'); continue; end if;
+    if v_nim = any(v_nims) then continue; end if;
+    v_nims := v_nims || v_nim;
+    if not exists (select 1 from mahasiswa where nim = v_nim) then n_baru := n_baru + 1; end if;
+    insert into mahasiswa (nim, nama, email, angkatan, diperbarui)
+    values (v_nim, left(v_nama, 200), nullif(left(btrim(coalesce(x ->> 'email', '')), 200), ''),
+            nullif(x ->> 'angkatan', '')::int, now())
+    on conflict (nim) do update set nama = excluded.nama, email = coalesce(excluded.email, mahasiswa.email),
+      angkatan = coalesce(excluded.angkatan, mahasiswa.angkatan), diperbarui = now();
+    -- Wali: dari berkas; bila kosong, wali semester ini yang sudah ada; bila belum, semester terakhir sebelumnya.
+    v_teks := nullif(btrim(coalesce(x ->> 'wali', '')), '');
+    v_wali := perwalian_cari_dosen(v_teks);
+    if v_teks is not null and v_wali is null then tak_dikenal := tak_dikenal || (v_nim || ': ' || left(v_teks, 80)); end if;
+    if v_wali is not null then n_berkas := n_berkas + 1;
+    else
+      select wali_id into v_lama from mahasiswa_semester where nim = v_nim and ts = p_ts and semester = p_sm;
+      if v_lama is null then
+        select s.wali_id into v_lama from mahasiswa_semester s
+         where s.nim = v_nim and s.wali_id is not null and semester_ke(s.ts, s.semester) < v_ke
+         order by semester_ke(s.ts, s.semester) desc limit 1;
+      end if;
+      v_wali := v_lama;
+      if v_wali is not null then n_bawa := n_bawa + 1; else n_tanpa := n_tanpa + 1; end if;
+    end if;
+    insert into mahasiswa_semester (nim, ts, semester, sks_total, ipk, wali_id, diimpor)
+    values (v_nim, p_ts, p_sm, nullif(x ->> 'sks', '')::int, nullif(replace(x ->> 'ipk', ',', '.'), '')::numeric, v_wali, now())
+    on conflict (nim, ts, semester) do update set sks_total = excluded.sks_total, ipk = excluded.ipk,
+      wali_id = excluded.wali_id, diimpor = now();
+    n := n + 1;
+  end loop;
+  if n = 0 then raise exception 'Tidak ada baris yang sah (NIM angka dan nama wajib).'; end if;
+  -- Berkas = potret semester itu: baris semester ini yang tidak ada di berkas dihapus, kecuali sudah punya catatan.
+  if p_ganti then
+    select count(*) into n_tahan from mahasiswa_semester s where s.ts = p_ts and s.semester = p_sm and not (s.nim = any(v_nims))
+       and exists (select 1 from perwalian_catatan c where c.nim = s.nim and c.ts = s.ts and c.semester = s.semester);
+    delete from mahasiswa_semester s where s.ts = p_ts and s.semester = p_sm and not (s.nim = any(v_nims))
+       and not exists (select 1 from perwalian_catatan c where c.nim = s.nim and c.ts = s.ts and c.semester = s.semester);
+    get diagnostics n_hapus = row_count;
+  end if;
+  return jsonb_build_object('jumlah', n, 'baru', n_baru, 'wali_berkas', n_berkas, 'wali_terbawa', n_bawa, 'tanpa_wali', n_tanpa,
+    'dihapus', n_hapus, 'tertahan', n_tahan, 'wali_tak_dikenal', to_jsonb(tak_dikenal), 'baris_salah', to_jsonb(salah));
+end;
+$_$;
+
+CREATE FUNCTION public.perwalian_semester() RETURNS TABLE(ts integer, semester text, jumlah integer, tanpa_wali integer)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select s.ts, s.semester, count(*)::int, count(*) filter (where s.wali_id is null)::int
+    from mahasiswa_semester s
+   where boleh_perwalian_semua() or s.wali_id = me()
+   group by s.ts, s.semester
+   order by semester_ke(s.ts, s.semester) desc
+$$;
+
+CREATE FUNCTION public.perwalian_tugas() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  with kini as (
+    select (now() at time zone 'Asia/Jakarta')::date as hari,
+           case when extract(month from (now() at time zone 'Asia/Jakarta')) >= 9
+                then extract(year from (now() at time zone 'Asia/Jakarta'))::int + 1
+                else extract(year from (now() at time zone 'Asia/Jakarta'))::int end as ts,
+           case when extract(month from (now() at time zone 'Asia/Jakarta')) between 3 and 8 then 'Genap' else 'Ganjil' end as sm
+  ), x as (
+    select s.nim, m.nama,
+           (select count(*) from perwalian_catatan c where c.nim = s.nim and c.ts = s.ts and c.semester = s.semester) as n
+      from mahasiswa_semester s join mahasiswa m on m.nim = s.nim, kini
+     where s.ts = kini.ts and s.semester = kini.sm and s.wali_id = me()
+  )
+  select jsonb_build_object('ts', kini.ts, 'semester', kini.sm, 'hari', kini.hari,
+           'awal', semester_awal(kini.ts, kini.sm), 'akhir', semester_akhir(kini.ts, kini.sm),
+           'minimal', coalesce((select nilai::int from pengaturan where kunci = 'perwalian_minimal'), 2),
+           'total', (select count(*) from x),
+           'belum', coalesce((select jsonb_agg(jsonb_build_object('nim', x.nim, 'nama', x.nama, 'n', x.n) order by x.n, x.nama)
+                               from x where x.n < coalesce((select nilai::int from pengaturan where kunci = 'perwalian_minimal'), 2)),
+                             '[]'::jsonb))
+    from kini
+$$;
+
+CREATE FUNCTION public.pintasan_saya_periksa() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $_$
+declare h text;
+begin
+  foreach h in array coalesce(new.halaman, '{}') loop
+    if h !~ '^[a-z0-9-]{1,60}\.html([?#][A-Za-z0-9=&_.#-]{0,60})?$' then raise exception 'Alamat pintasan tidak dikenal: %', left(h, 80); end if;
+  end loop;
+  if (select count(distinct x) from unnest(new.halaman) x) <> cardinality(new.halaman) then raise exception 'Pintasan ganda.'; end if;
+  new.diperbarui := now();
+  return new;
+end $_$;
+
 CREATE FUNCTION public.portofolio_ringkas() RETURNS jsonb
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -3390,6 +6606,15 @@ CREATE FUNCTION public.rapat_buka_hadir(p_token text) RETURNS jsonb
        where p.rapat_id = r.id and p.dosen_id is not null and p.hadir), '[]'::jsonb))
   from public.rapat r
   where length(coalesce(p_token, '')) >= 32 and r.token_hadir = p_token and r.hadir_sampai > now()
+$$;
+
+CREATE FUNCTION public.rapat_draf_kosong(p_id bigint) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select exists (select 1 from rapat r where r.id = p_id and r.status = 'draf' and coalesce(trim(r.pembahasan), '') = '')
+     and not exists (select 1 from rapat_tindak t where t.rapat_id = p_id)
+     and not exists (select 1 from rapat_peserta p where p.rapat_id = p_id and p.cara = 'daring');
 $$;
 
 CREATE FUNCTION public.rapat_editor(r bigint) RETURNS boolean
@@ -3546,13 +6771,48 @@ CREATE FUNCTION public.rekap_evaluasi() RETURNS TABLE(tahun_akademik text, semes
   group by 1, 2 order by 1 desc, 2 desc;
 $$;
 
+CREATE FUNCTION public.rekap_masukan_publik() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  with m as (select * from masukan_mahasiswa where dikirim >= now() - interval '12 months')
+  select jsonb_build_object(
+    'dari', ((now() - interval '12 months') at time zone 'Asia/Jakarta')::date,
+    'per_jenis', (select coalesce(jsonb_agg(jsonb_build_object('jenis', jenis, 'masuk', masuk, 'selesai', selesai,
+                    'proses', proses, 'rerata_hari', rerata_hari) order by jenis), '[]'::jsonb) from (
+                    select jenis, count(*)::int masuk, count(*) filter (where status = 'selesai')::int selesai,
+                           count(*) filter (where status = 'ditindaklanjuti')::int proses,
+                           round(avg(extract(epoch from selesai_pada - dikirim) / 86400) filter (where status = 'selesai'), 1) rerata_hari
+                      from m group by jenis) x),
+    'per_kategori', (select coalesce(jsonb_object_agg(kategori, n), '{}'::jsonb) from (
+                    select kategori, count(*)::int n from m where kategori is not null group by kategori) y),
+    'tindakan', (select coalesce(jsonb_agg(jsonb_build_object('tanggal', (selesai_pada at time zone 'Asia/Jakarta')::date,
+                    'jenis', jenis, 'kategori', kategori, 'tindak', tindak_publik) order by selesai_pada desc), '[]'::jsonb) from (
+                    select * from m where status = 'selesai' and tindak_publik is not null order by selesai_pada desc limit 30) z));
+$$;
+
+CREATE FUNCTION public.rekap_nilai_layanan_publik() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  with n as (select * from layanan_nilai where dinilai >= now() - interval '12 months')
+  select jsonb_build_object(
+    'dari', ((now() - interval '12 months') at time zone 'Asia/Jakarta')::date,
+    'n', (select count(*)::int from n), 'rerata', (select round(avg(skor), 2) from n),
+    'per_jenis', (select coalesce(jsonb_agg(jsonb_build_object('jenis', jenis, 'n', c, 'rerata', r, 'sebaran', s) order by jenis), '[]'::jsonb)
+      from (select jenis, count(*)::int c, round(avg(skor), 2) r,
+                   jsonb_build_array(count(*) filter (where skor = 1), count(*) filter (where skor = 2), count(*) filter (where skor = 3),
+                                     count(*) filter (where skor = 4), count(*) filter (where skor = 5)) s
+              from n group by jenis) x));
+$$;
+
 CREATE FUNCTION public.rps_ajukan(p_kurikulum text, p_kode text, p_catatan text DEFAULT NULL::text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
 declare r mk_rps; v_catatan text := nullif(btrim(coalesce(p_catatan, '')), '');
 begin
-  if not boleh_rps(p_kurikulum, p_kode) then raise exception 'RPS diajukan koordinator MK atau dosen pengampu MK ini.'; end if;
+  if not boleh_susun_mk(p_kurikulum, p_kode) then raise exception 'RPS diajukan koordinator MK ini (atau Kaprodi/admin).'; end if;
   select * into r from mk_rps where kurikulum = p_kurikulum and kode_mk = p_kode for update;
   if r.kode_mk is null then raise exception 'Simpan RPS dulu.'; end if;
   if r.status = 'diajukan' then raise exception 'RPS sudah diajukan; menunggu pemeriksaan Kaprodi.'; end if;
@@ -3581,7 +6841,7 @@ CREATE FUNCTION public.rps_boleh_saya() RETURNS TABLE(kurikulum text, kode_mk te
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select m.kurikulum, m.kode from public.ref_mata_kuliah m where public.boleh_rps(m.kurikulum, m.kode)
+  select m.kurikulum, m.kode from public.ref_mata_kuliah m where public.koordinator_mk_saya(m.kurikulum, m.kode)
 $$;
 
 CREATE FUNCTION public.rps_dokumen(p_kode uuid) RETURNS jsonb
@@ -3637,10 +6897,11 @@ CREATE FUNCTION public.rps_putuskan(p_kurikulum text, p_kode text, p_aksi text, 
     SET search_path TO 'public'
     AS $_$
 declare r mk_rps; v_catatan text := nullif(btrim(coalesce(p_catatan, '')), ''); v_url text := nullif(btrim(coalesce(p_url, '')), '');
-  v_sendiri boolean; v_kaprodi uuid := pejabat_aktif('kaprodi');
+  v_sendiri boolean; v_kaprodi uuid;
 begin
-  if not (koordinator_aktif('kaprodi') or is_admin()) then
-    raise exception 'RPS diperiksa dan disahkan Kaprodi aktif atau admin atas nama Kaprodi (Penugasan koordinator).'; end if;
+  v_kaprodi := coalesce(pejabat_pada('kaprodi', rps_tanggal_acuan(p_kurikulum, p_kode)), pejabat_aktif('kaprodi'));
+  if not (koordinator_aktif('kaprodi') or is_admin() or me() = v_kaprodi) then
+    raise exception 'RPS diperiksa dan disahkan Kaprodi pada periode tanggal RPS, Kaprodi aktif, atau admin atas nama Kaprodi (Penugasan koordinator).'; end if;
   if v_kaprodi is null then raise exception 'Kaprodi aktif belum ditetapkan (Admin › Penugasan koordinator).'; end if;
   select * into r from mk_rps where kurikulum = p_kurikulum and kode_mk = p_kode for update;
   if r.kode_mk is null or r.status <> 'diajukan' then raise exception 'RPS tidak sedang diajukan.'; end if;
@@ -3648,7 +6909,6 @@ begin
   if p_aksi = 'kembalikan' and v_catatan is null then raise exception 'Tulis catatan untuk dosen.'; end if;
   if v_url is not null and v_url !~* '^https://\S+$' then raise exception 'Tautan RPS harus diawali https://'; end if;
   -- 114: Kaprodi yang juga penyusun ditandai (dihitung terhadap Kaprodi tercantum, bukan pelaku admin).
-  --      Kaprodi sendiri: boleh_rps (koordinator MK/pengampu, sama dengan 114); admin a.n.: pengampu MK memuat NIDN Kaprodi.
   v_sendiri := case when me() = v_kaprodi then boleh_rps(p_kurikulum, p_kode)
                     else coalesce((select (m.pengampu @> array[(select nidn from dosen where id = v_kaprodi)]) from ref_mata_kuliah m
                                     where m.kurikulum = p_kurikulum and m.kode = p_kode), false) end
@@ -3818,14 +7078,40 @@ begin
     'penunjuk', (select coalesce(x.nama_gelar, x.nama) from dosen x where x.id = me()));
 end $$;
 
+CREATE FUNCTION public.rps_tanggal_acuan(p_kurikulum text, p_kode text) RETURNS date
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare v_sem text; v_par text; v_n numeric; v_t text;
+begin
+  select coalesce((select m.semester::text from ref_mata_kuliah m where m.kurikulum = p_kurikulum and m.kode = p_kode),
+                  (select r.data -> 'identitas' ->> 'semester' from mk_rps r where r.kurikulum = p_kurikulum and r.kode_mk = p_kode))
+    into v_sem;
+  v_sem := btrim(coalesce(v_sem, ''));
+  v_par := case when v_sem ~ '^[1-8]$' then case when v_sem::int % 2 = 1 then 'ganjil' else 'genap' end
+                when lower(v_sem) in ('ganjil', 'genap') then lower(v_sem) end;
+  if v_par is not null then
+    select p.nilai into v_n from pengaturan p where p.kunci = 'rps_tanggal_' || v_par;
+    if v_n is not null and v_n::bigint::text ~ '^\d{8}$' then
+      begin return to_date(v_n::bigint::text, 'YYYYMMDD'); exception when others then null; end;
+    end if;
+  end if;
+  select r.data -> 'identitas' ->> 'tanggal' into v_t from mk_rps r where r.kurikulum = p_kurikulum and r.kode_mk = p_kode;
+  if v_t ~ '^\d{4}-\d{2}-\d{2}' then
+    begin return left(v_t, 10)::date; exception when others then null; end;
+  end if;
+  return (now() at time zone 'Asia/Jakarta')::date;
+end $_$;
+
 CREATE FUNCTION public.rps_tetapkan(p_kurikulum text, p_kode text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare r mk_rps; v_dekan uuid := pejabat_aktif('dekan');
+declare r mk_rps; v_dekan uuid;
 begin
-  if not (koordinator_aktif('dekan') or is_admin()) then
-    raise exception 'RPS ditetapkan Dekan aktif atau admin atas nama Dekan (Penugasan koordinator).'; end if;
+  v_dekan := coalesce(pejabat_pada('dekan', rps_tanggal_acuan(p_kurikulum, p_kode)), pejabat_aktif('dekan'));
+  if not (koordinator_aktif('dekan') or is_admin() or me() = v_dekan) then
+    raise exception 'RPS ditetapkan Dekan pada periode tanggal RPS, Dekan aktif, atau admin atas nama Dekan (Penugasan koordinator).'; end if;
   if v_dekan is null then raise exception 'Dekan aktif belum ditetapkan (Admin › Penugasan koordinator).'; end if;
   select * into r from mk_rps where kurikulum = p_kurikulum and kode_mk = p_kode for update;
   if r.kode_mk is null or r.status <> 'disahkan' then raise exception 'RPS belum disahkan Kaprodi.'; end if;
@@ -3934,6 +7220,48 @@ CREATE FUNCTION public.saya_dtps() RETURNS boolean
   select coalesce((select d.dtps from public.dosen d where d.id = public.me()), false)
 $$;
 
+CREATE FUNCTION public.saya_masuk() RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  with i as (select public.id_dosen_login() as id)
+  select jsonb_build_object(
+    'dosen', (select to_jsonb(d) from public.dosen d, i where d.id = i.id),
+    'koordinator', coalesce((select jsonb_agg(jsonb_build_object('jabatan', k.jabatan, 'laboratorium_id', k.laboratorium_id,
+                                                                 'mulai', k.mulai, 'selesai', k.selesai))
+                               from public.koordinator k, i where k.dosen_id = i.id), '[]'::jsonb))
+$$;
+
+CREATE FUNCTION public.sdm_kelola() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.is_admin() or public.koordinator_aktif('kaprodi')
+$$;
+
+CREATE FUNCTION public.sdm_rencana_rapikan() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.uraian := btrim(new.uraian);
+  new.catatan := nullif(btrim(coalesce(new.catatan, '')), '');
+  new.bukti_url := nullif(btrim(coalesce(new.bukti_url, '')), '');
+  if new.status <> 'selesai' then new.selesai_pada := null; end if;
+  new.diperbarui := now();
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.sdm_tendik_daftar() RETURNS TABLE(id bigint, nama text, jabatan text, unit_kerja text)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select t.id, t.nama, t.jabatan, t.unit_kerja from lkps_tendik t
+   where (public.sdm_kelola() or public.koordinator_aktif('gkm')) and coalesce(t.aktif, true) order by t.nama
+$$;
+
 CREATE FUNCTION public.sebutan_pada(p_dosen uuid, p_jabatan text, p_waktu timestamp with time zone) RETURNS text
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -3953,6 +7281,19 @@ CREATE FUNCTION public.semester_awal(p_ts integer, p_sm text) RETURNS date
     LANGUAGE sql IMMUTABLE
     AS $$
   select case p_sm when 'Ganjil' then make_date(p_ts - 1, 9, 1) when 'Genap' then make_date(p_ts, 3, 1) end
+$$;
+
+CREATE FUNCTION public.semester_ke(p_ts integer, p_sm text) RETURNS integer
+    LANGUAGE sql IMMUTABLE
+    AS $$ select p_ts * 2 + case p_sm when 'Genap' then 1 else 0 end $$;
+
+CREATE FUNCTION public.semester_kini_teks(OUT tahun_akademik text, OUT semester text) RETURNS record
+    LANGUAGE sql STABLE
+    AS $$
+  select case when m >= 9 then y || '/' || (y + 1) else (y - 1) || '/' || y end,
+         case when m >= 9 or m <= 2 then 'Ganjil' else 'Genap' end
+    from (select extract(year from (now() at time zone 'Asia/Jakarta'))::int as y,
+                 extract(month from (now() at time zone 'Asia/Jakarta'))::int as m) t
 $$;
 
 CREATE FUNCTION public.semester_kini_urut() RETURNS integer
@@ -4063,6 +7404,11 @@ begin
     if d ? 'topik_keahlian' and jsonb_typeof(d -> 'topik_keahlian') not in ('array', 'null') then
       raise exception 'Topik keahlian tidak sah.';
     end if;
+    -- 275: pangkat/golongan dari daftar baku
+    if d ? 'pangkat_golongan' and nullif(d ->> 'pangkat_golongan', '') is not null
+       and d ->> 'pangkat_golongan' not in ('III/a', 'III/b', 'III/c', 'III/d', 'IV/a', 'IV/b', 'IV/c', 'IV/d', 'IV/e') then
+      raise exception 'Pangkat/golongan tidak sah.';
+    end if;
     -- 146: tautan lain
     if d ? 'tautan_lain' and jsonb_typeof(d -> 'tautan_lain') not in ('array', 'null') then
       raise exception 'Tautan lain tidak sah.';
@@ -4074,6 +7420,7 @@ begin
       orcid      = case when d ? 'orcid'      then nullif(trim(d ->> 'orcid'), '')     else orcid      end,
       pendidikan = case when d ? 'pendidikan' then nullif(d ->> 'pendidikan', '')      else pendidikan end,
       jabatan    = case when d ? 'jabatan'    then nullif(d ->> 'jabatan', '')         else jabatan    end,
+      pangkat_golongan = case when d ? 'pangkat_golongan' then nullif(d ->> 'pangkat_golongan', '') else pangkat_golongan end,   -- 275
       riwayat_pendidikan = case when d ? 'riwayat_pendidikan' then d -> 'riwayat_pendidikan' else riwayat_pendidikan end,
       bidang_keahlian = case when d ? 'bidang_keahlian' then nullif(trim(d ->> 'bidang_keahlian'), '') else bidang_keahlian end,
       perusahaan   = case when d ? 'perusahaan'   then nullif(trim(d ->> 'perusahaan'), '')   else perusahaan   end,
@@ -4093,13 +7440,58 @@ begin
   delete from public.ajuan_ubah where id = a;
 end $$;
 
+CREATE FUNCTION public.sidik_catat(p_sumber text, p_kode text, p_sidik text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare v_kode text := lower(btrim(coalesce(p_kode, ''))); v_sidik text := lower(btrim(coalesce(p_sidik, '')));
+        q ttd_qr; p pengajuan_mahasiswa; v_ket text; v_form text;
+begin
+  if me() is null then raise exception 'Masuk dulu.'; end if;
+  if v_sidik !~ '^[0-9a-f]{64}$' then raise exception 'Sidik berkas tidak sah.'; end if;
+  if v_kode !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then raise exception 'Kode QR tidak sah.'; end if;
+  if p_sumber = 'ttd' then
+    select * into q from ttd_qr where kode = v_kode::uuid and dicabut is null;
+    if q.kode is not null and q.jenis = 'insentif' and q.ditandatangani is not null
+       and (q.penanda_id = me() or pengelola_insentif()) then v_ket := 'insentif';
+    elsif q.kode is not null and q.jenis = 'dokumen' and q.penanda_id = me() then v_ket := 'dokumen';
+    else raise exception 'Sidik berkas dicatat penanda tangannya (atau pemeriksa insentif) selama tanda tangannya berlaku.'; end if;
+  elsif p_sumber = 'mhs' then
+    select * into p from pengajuan_mahasiswa where data ->> 'kode_verifikasi' = v_kode and jenis in ('cuti', 'undur_diri');
+    v_ket := case when p.id is not null then formulir_peran(p) end;
+    if v_ket is null then
+      raise exception 'Sidik formulir dicatat dosen wali (tahap dosen wali) atau Kaprodi yang sedang menjabat (tahap Kaprodi).'; end if;
+  elsif p_sumber = 'yudisium' then
+    select f.form into v_form from pengajuan_mahasiswa y cross join (values ('hapus_mk'), ('fpi')) f(form)
+     where y.jenis = 'yudisium' and y.data #>> array[f.form, 'kode'] = v_kode;
+    select y.* into p from pengajuan_mahasiswa y where y.jenis = 'yudisium' and y.data #>> array[v_form, 'kode'] = v_kode;
+    if p.id is null or yud_form_boleh_simpan(p, v_form) is not null then
+      raise exception 'Sidik form yudisium dicatat yang berhak menyimpan PDF form itu.'; end if;
+    v_ket := v_form;
+  else raise exception 'Sumber berkas tidak dikenal.'; end if;
+  insert into sidik_pdf (sidik, sumber, kode, ket, oleh) values (v_sidik, p_sumber, v_kode, v_ket, me())
+  on conflict (sidik) do nothing;
+  return jsonb_build_object('ok', true, 'ket', v_ket);
+end $_$;
+
+CREATE FUNCTION public.sidik_cek(p_kode text, p_sidik text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select jsonb_build_object(
+    'ada', exists (select 1 from sidik_pdf where kode = lower(btrim(coalesce(p_kode, '')))),
+    'cocok', s.sidik is not null, 'ket', s.ket, 'dibuat', s.dibuat)
+  from (select 1) satu
+  left join sidik_pdf s on s.kode = lower(btrim(coalesce(p_kode, ''))) and s.sidik = lower(btrim(coalesce(p_sidik, '')))
+$$;
+
 CREATE FUNCTION public.silabus_ajukan(p_kurikulum text, p_kode text, p_catatan text DEFAULT NULL::text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
 declare r mk_silabus; v_catatan text := nullif(btrim(coalesce(p_catatan, '')), ''); kurang text[];
 begin
-  if not boleh_silabus() then raise exception 'Silabus diajukan dosen aktif yang terdaftar.'; end if;
+  if not boleh_susun_mk(p_kurikulum, p_kode) then raise exception 'Silabus diajukan koordinator mata kuliah ini, Kaprodi, atau admin.'; end if;
   select * into r from mk_silabus where kurikulum = p_kurikulum and kode_mk = p_kode for update;
   if r.kode_mk is null then raise exception 'Simpan silabus dulu.'; end if;
   if r.status = 'diajukan' then raise exception 'Silabus sudah diajukan; menunggu Kaprodi.'; end if;
@@ -4185,7 +7577,7 @@ CREATE FUNCTION public.silabus_simpan(p_kurikulum text, p_kode text, p_data json
     AS $$
 declare r mk_silabus; d jsonb := silabus_rapikan(p_data);
 begin
-  if not boleh_silabus() then raise exception 'Silabus diisi dosen aktif yang terdaftar.'; end if;
+  if not boleh_susun_mk(p_kurikulum, p_kode) then raise exception 'Silabus diisi koordinator mata kuliah ini, Kaprodi, atau admin.'; end if;
   if not exists (select 1 from ref_mata_kuliah where kurikulum = p_kurikulum and kode = p_kode) then
     raise exception 'Mata kuliah % % tidak ada.', p_kurikulum, p_kode; end if;
   select * into r from mk_silabus where kurikulum = p_kurikulum and kode_mk = p_kode for update;
@@ -4219,7 +7611,8 @@ CREATE FUNCTION public.sistem_kesehatan() RETURNS jsonb
 begin
   if not (is_admin() or exists (select 1 from dosen d where d.id = me() and d.peran = 'pimpinan')) then
     raise exception 'Khusus admin dan pimpinan.'; end if;
-  return sistem_periksa();
+  return sistem_periksa() || jsonb_build_object('apps_script_versi',
+    (select nullif(s.isi ->> 'versi', '') from status_sistem s where s.kunci = 'apps_script'));
 end;
 $$;
 
@@ -4247,7 +7640,65 @@ begin
 end;
 $$;
 
+CREATE FUNCTION public.sistem_pemakaian() RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_db numeric := round(pg_database_size(current_database()) / 1048576.0, 2);
+  v_st numeric; v_bucket jsonb := '[]'::jsonb; v_auth jsonb := null; v_hari date := (now() at time zone 'Asia/Jakarta')::date;
+begin
+  if not public.is_admin() then raise exception 'Rincian pemakaian hanya untuk admin.'; end if;
+  if exists (select 1 from pg_attribute where attrelid = to_regclass('storage.objects') and attname = 'metadata' and not attisdropped) then
+    execute 'select round(coalesce(sum((metadata ->> ''size'')::bigint), 0) / 1048576.0, 2) from storage.objects' into v_st;
+    execute 'select coalesce(jsonb_agg(jsonb_build_object(''bucket'', bucket_id, ''berkas'', n, ''mb'', mb) order by mb desc), ''[]''::jsonb)
+               from (select bucket_id, count(*) as n, round(coalesce(sum((metadata ->> ''size'')::bigint), 0) / 1048576.0, 2) as mb
+                       from storage.objects group by bucket_id) t' into v_bucket;
+  end if;
+  if exists (select 1 from pg_attribute where attrelid = to_regclass('auth.users') and attname = 'last_sign_in_at' and not attisdropped) then
+    execute 'select jsonb_build_object(''pengguna'', count(*), ''aktif_30_hari'', count(*) filter (where last_sign_in_at > now() - interval ''30 days''))
+               from auth.users' into v_auth;
+  end if;
+  insert into pemakaian_harian (tanggal, db_mb, storage_mb) values (v_hari, v_db, v_st)
+  on conflict (tanggal) do update set db_mb = excluded.db_mb, storage_mb = excluded.storage_mb, dicatat = now();
+  return jsonb_build_object(
+    'dibuat', now(), 'batas', jsonb_build_object('db_mb', 500, 'storage_mb', 1024, 'ambang', 0.5),
+    'db_mb', v_db, 'storage_mb', v_st,
+    'skema', (select coalesce(jsonb_agg(jsonb_build_object('skema', skema, 'mb', mb) order by mb desc), '[]'::jsonb)
+                from (select n.nspname as skema, round(sum(pg_total_relation_size(c.oid)) / 1048576.0, 2) as mb
+                        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                       where c.relkind in ('r', 'm', 'p') group by n.nspname) t where mb > 0),
+    'tabel', (select coalesce(jsonb_agg(jsonb_build_object('nama', relname, 'baris', n_live_tup,
+                'mb', round(pg_total_relation_size(relid) / 1048576.0, 3), 'mb_data', round(pg_relation_size(relid) / 1048576.0, 3),
+                'mb_indeks', round(pg_indexes_size(relid) / 1048576.0, 3)) order by pg_total_relation_size(relid) desc), '[]'::jsonb)
+                from pg_stat_user_tables where schemaname = 'public'),
+    'bucket', v_bucket, 'akun', v_auth,
+    'riwayat', (select coalesce(jsonb_agg(jsonb_build_object('tanggal', tanggal, 'db_mb', db_mb, 'storage_mb', storage_mb) order by tanggal), '[]'::jsonb)
+                  from (select * from pemakaian_harian order by tanggal desc limit 366) t));
+end;
+$$;
+
 CREATE FUNCTION public.sistem_periksa() RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  v jsonb := sistem_periksa_170();
+  v_buka int; v_kejadian bigint; v_akhir timestamptz; v_contoh text; v_status text;
+begin
+  select count(*), coalesce(sum(jumlah), 0), max(terakhir) into v_buka, v_kejadian, v_akhir
+    from galat_halaman where not selesai and terakhir > now() - interval '7 days';
+  select halaman || ': ' || left(pesan, 80) into v_contoh
+    from galat_halaman where not selesai and terakhir > now() - interval '7 days' order by jumlah desc, terakhir desc limit 1;
+  v_status := case when v_buka > 0 then 'perlu_dicek' else 'baik' end;
+  v := jsonb_set(v, '{butir}', (v -> 'butir') || jsonb_build_object('kunci', 'galat_halaman',
+    'label', 'Galat di halaman situs (7 hari terakhir)', 'waktu', coalesce(v_akhir, now()), 'status', v_status,
+    'rinci', case when v_buka = 0 then 'tidak ada galat baru'
+      else v_buka || ' galat berbeda, ' || v_kejadian || ' kejadian · terbanyak ' || v_contoh || ' · rincian di Dasbor' end));
+  return jsonb_set(v, '{perlu_dicek}', to_jsonb((v ->> 'perlu_dicek')::int + case when v_status = 'baik' then 0 else 1 end));
+end $$;
+
+CREATE FUNCTION public.sistem_periksa_170() RETURNS jsonb
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -4320,6 +7771,284 @@ begin
     'basis_data_mb', v_db_mb,
     'ringkasan_terakhir', (select waktu from status_sistem where kunci = 'ringkasan_mingguan'));
 end;
+$$;
+
+CREATE FUNCTION public.soal_ajukan(p_ta text, p_sm text, p_kurikulum text, p_kode text, p_asesmen text) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_as text := btrim(coalesce(p_asesmen, '')); v_id bigint; v_lama text;
+begin
+  if not public.boleh_mk(p_kurikulum, p_kode) then raise exception 'Hanya penyusun mata kuliah ini yang bisa mengajukan validasi soal.'; end if;
+  if v_as = '' then raise exception 'Pilih asesmen (mis. UTS, UAS).'; end if;
+  if not exists (select 1 from portofolio_berkas b where b.tahun_akademik = p_ta and b.semester = p_sm
+                    and b.kurikulum = p_kurikulum and b.kode_mk = p_kode and b.komponen = 'soal'
+                    and lower(btrim(coalesce(b.asesmen, ''))) = lower(v_as)) then
+    raise exception 'Unggah dulu berkas soal % di Portofolio mata kuliah.', v_as;
+  end if;
+  select id, status into v_id, v_lama from soal_validasi
+   where tahun_akademik = p_ta and semester = p_sm and kurikulum = p_kurikulum and kode_mk = p_kode and lower(asesmen) = lower(v_as);
+  if v_lama = 'layak' then raise exception 'Soal % sudah dinyatakan layak.', v_as; end if;
+  if v_id is null then
+    insert into soal_validasi (tahun_akademik, semester, kurikulum, kode_mk, asesmen, diajukan_oleh, riwayat)
+    values (p_ta, p_sm, p_kurikulum, p_kode, v_as, auth.jwt() ->> 'email',
+            jsonb_build_array(jsonb_build_object('waktu', now(), 'status', 'diajukan', 'oleh', auth.jwt() ->> 'email')))
+    returning id into v_id;
+  else
+    update soal_validasi set status = 'diajukan', diajukan_oleh = auth.jwt() ->> 'email', diajukan_pada = now(),
+           riwayat = riwayat || jsonb_build_array(jsonb_build_object('waktu', now(), 'status', 'diajukan', 'oleh', auth.jwt() ->> 'email'))
+     where id = v_id;
+  end if;
+  return v_id;
+end;
+$$;
+
+CREATE FUNCTION public.soal_putuskan(p_id bigint, p_status text, p_cek jsonb, p_catatan text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v soal_validasi; v_cat text := nullif(btrim(coalesce(p_catatan, '')), '');
+        k text; kunci text[] := array['cpmk', 'bloom', 'bobot', 'jelas', 'waktu', 'kunci'];
+begin
+  select * into v from soal_validasi where id = p_id;
+  if v.id is null then raise exception 'Pengajuan validasi tidak ditemukan.'; end if;
+  if not public.soal_validator(v.kurikulum, v.kode_mk) then
+    raise exception 'Validator adalah GKM, Kaprodi, atau admin yang bukan pengampu mata kuliah ini.';
+  end if;
+  if v.status <> 'diajukan' then raise exception 'Soal ini tidak sedang menunggu validasi.'; end if;
+  if p_status not in ('layak', 'revisi') then raise exception 'Keputusan harus layak atau revisi.'; end if;
+  if p_cek is null or jsonb_typeof(p_cek) <> 'object' then raise exception 'Daftar periksa tidak sah.'; end if;
+  if p_status = 'layak' then
+    foreach k in array kunci loop
+      if coalesce((p_cek ->> k)::boolean, false) is not true then
+        raise exception 'Soal layak bila semua butir daftar periksa terpenuhi (belum: %).', k;
+      end if;
+    end loop;
+  end if;
+  if p_status = 'revisi' and v_cat is null then raise exception 'Tulis catatan revisi untuk penyusun.'; end if;
+  update soal_validasi set status = p_status, cek = p_cek, catatan = v_cat, validator_id = public.me(), divalidasi_pada = now(),
+         riwayat = riwayat || jsonb_build_array(jsonb_build_object('waktu', now(), 'status', p_status, 'oleh', auth.jwt() ->> 'email',
+                                                                   'catatan', v_cat))
+   where id = p_id;
+  return p_status;
+end;
+$$;
+
+CREATE FUNCTION public.soal_validator(p_kurikulum text, p_kode text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.me() is not null
+     and (public.is_admin() or public.koordinator_aktif('gkm') or public.koordinator_aktif('kaprodi'))
+     and not exists (select 1 from public.ref_mata_kuliah m join public.dosen d on d.id = public.me()
+                      where m.kurikulum = p_kurikulum and m.kode = p_kode and d.nidn = any(m.pengampu))
+     and not public.mengajar_mk(p_kurikulum, p_kode)
+$$;
+
+CREATE FUNCTION public.surat_ajukan(p_id bigint, p_tarik boolean DEFAULT false) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare s surat;
+begin
+  if not public.surat_kelola() then raise exception 'Surat disusun admin atau Kaprodi aktif.'; end if;
+  select * into s from surat where id = p_id for update;
+  if s.id is null then raise exception 'Surat tidak ditemukan.'; end if;
+  perform set_config('surat.fungsi', '1', true);
+  if p_tarik then
+    if s.status <> 'diajukan' then raise exception 'Hanya surat yang sedang diajukan yang bisa ditarik.'; end if;
+    update surat set status = 'draf' where id = p_id;
+    perform surat_catat(p_id, 'tarik', null);
+    return 'draf';
+  end if;
+  if s.status not in ('draf', 'dikembalikan') then raise exception 'Surat ini tidak dalam draf.'; end if;
+  if (select not aktif from surat_jenis where kode = s.jenis) then raise exception 'Jenis surat ini tidak aktif.'; end if;
+  update surat set status = 'diajukan', penandatangan = (select penandatangan from surat_jenis where kode = s.jenis) where id = p_id;
+  perform surat_catat(p_id, 'ajukan', null);
+  return 'diajukan';
+end $$;
+
+CREATE FUNCTION public.surat_baca_semua() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.surat_kelola() or public.koordinator_aktif('dekan')
+      or exists (select 1 from public.dosen d where d.id = public.me() and d.peran = 'pimpinan')
+$$;
+
+CREATE FUNCTION public.surat_batalkan(p_id bigint, p_alasan text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare s surat; v_alasan text := nullif(btrim(coalesce(p_alasan, '')), '');
+begin
+  select * into s from surat where id = p_id for update;
+  if s.id is null then raise exception 'Surat tidak ditemukan.'; end if;
+  if not (public.surat_kelola() or public.surat_boleh_tanda(s.jenis)) then raise exception 'Tidak berwenang membatalkan surat ini.'; end if;
+  if s.status <> 'disahkan' then raise exception 'Hanya surat yang sudah disahkan yang dibatalkan.'; end if;
+  if v_alasan is null or length(v_alasan) < 5 then raise exception 'Tulis alasan pembatalan.'; end if;
+  perform set_config('surat.fungsi', '1', true);
+  update surat set status = 'dibatalkan', alasan_batal = left(v_alasan, 1000), batal_pada = now() where id = p_id;
+  perform surat_catat(p_id, 'batalkan', v_alasan);
+  return 'dibatalkan';
+end $$;
+
+CREATE FUNCTION public.surat_boleh_tanda(p_jenis text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce((select case j.penandatangan
+                            when 'dekan' then public.koordinator_aktif('dekan') and public.me() = public.pejabat_aktif('dekan')
+                            else public.koordinator_aktif('kaprodi') and public.me() = public.pejabat_aktif('kaprodi') end
+                     from public.surat_jenis j where j.kode = p_jenis), false)
+$$;
+
+CREATE FUNCTION public.surat_catat(p_id bigint, p_aksi text, p_catatan text) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  insert into public.surat_jejak (surat_id, aksi, oleh_id, oleh_nama, catatan)
+  values (p_id, p_aksi, public.me(), (select coalesce(d.nama_gelar, d.nama) from public.dosen d where d.id = public.me()), left(p_catatan, 2000))
+$$;
+
+CREATE FUNCTION public.surat_format_nomor(p_pola text, p_urut integer, p_lebar integer, p_kode text, p_tanggal date) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select replace(replace(replace(replace(replace(p_pola,
+    '{urut}', lpad(p_urut::text, greatest(p_lebar, length(p_urut::text)), '0')),
+    '{kode}', coalesce(p_kode, '')),
+    '{bulan_romawi}', (array['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'])[extract(month from p_tanggal)::int]),
+    '{bulan}', to_char(p_tanggal, 'MM')),
+    '{tahun}', to_char(p_tanggal, 'YYYY'))
+$$;
+
+CREATE FUNCTION public.surat_kelola() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.is_admin() or public.koordinator_aktif('kaprodi')
+$$;
+
+CREATE FUNCTION public.surat_putuskan(p_id bigint, p_aksi text, p_catatan text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare s surat; j surat_jenis; v_tgl date := (now() at time zone 'Asia/Jakarta')::date; v_urut integer; v_nomor text;
+  v_catatan text := nullif(btrim(coalesce(p_catatan, '')), ''); v_jabatan text;
+begin
+  select * into s from surat where id = p_id for update;
+  if s.id is null then raise exception 'Surat tidak ditemukan.'; end if;
+  select * into j from surat_jenis where kode = s.jenis;
+  v_jabatan := case j.penandatangan when 'dekan' then 'Dekan' else 'Kaprodi' end;
+  if not public.surat_boleh_tanda(s.jenis) then
+    raise exception '% ditandatangani % aktif sendiri (Penugasan koordinator); tidak bisa diwakilkan.', j.nama, v_jabatan; end if;
+  if s.status <> 'diajukan' then raise exception 'Surat tidak sedang diajukan.'; end if;
+  if p_aksi not in ('sahkan', 'kembalikan') then raise exception 'Aksi tidak dikenal.'; end if;
+  perform set_config('surat.fungsi', '1', true);
+  if p_aksi = 'kembalikan' then
+    if v_catatan is null then raise exception 'Tulis catatan untuk penyusun surat.'; end if;
+    update surat set status = 'dikembalikan', catatan = left(v_catatan, 2000) where id = p_id;
+    perform surat_catat(p_id, 'kembalikan', v_catatan);
+    return 'dikembalikan';
+  end if;
+  if j.kode_nomor is null then
+    raise exception 'Kode nomor jenis "%" belum diatur admin (Surat dan SK › Pengaturan nomor).', j.nama; end if;
+  insert into surat_nomor_urut (urutan, tahun, terakhir) values (j.urutan, extract(year from v_tgl)::int, 1)
+  on conflict (urutan, tahun) do update set terakhir = surat_nomor_urut.terakhir + 1
+  returning terakhir into v_urut;
+  v_nomor := surat_format_nomor(j.pola, v_urut, j.lebar_urut, j.kode_nomor, v_tgl);
+  if exists (select 1 from surat where nomor = v_nomor) then
+    raise exception 'Nomor % sudah dipakai surat lain; periksa nomor urut terakhir di Pengaturan nomor.', v_nomor; end if;
+  update surat set status = 'disahkan', nomor = v_nomor, urut = v_urut, tanggal = v_tgl, penandatangan = j.penandatangan,
+         sah_pada = now(), sah_oleh = me(), kode_verifikasi = gen_random_uuid(), catatan = null,
+         sah = jsonb_build_object('jenis', j.kode, 'jenis_nama', j.nama, 'nomor', v_nomor, 'tanggal', v_tgl, 'perihal', s.perihal,
+                 'tujuan', s.tujuan, 'isi', s.isi,
+                 'dosen', coalesce((select jsonb_agg(jsonb_build_object('nama', coalesce(d.nama_gelar, d.nama), 'nidn', d.nidn) order by d.nama)
+                                      from dosen d where d.id = any (s.dosen_ids)), '[]'::jsonb),
+                 'penandatangan', jsonb_build_object('jabatan', j.penandatangan,
+                    'nama', (select coalesce(d.nama_gelar, d.nama) from dosen d where d.id = me()),
+                    'nip', (select d.nip from dosen d where d.id = me()),
+                    'sebutan', sebutan_pada(me(), j.penandatangan, now())))
+   where id = p_id;
+  perform surat_catat(p_id, 'sahkan', v_nomor);
+  return v_nomor;
+end $$;
+
+CREATE FUNCTION public.surat_rapikan() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_arsip text; v_kat text; v_ta text; v_sem text;
+begin
+  if tg_table_name = 'surat_jenis' or tg_table_name = 'surat_nomor_urut' then
+    new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh); new.diperbarui := now();
+    if tg_table_name = 'surat_jenis' then new.kode_nomor := nullif(btrim(coalesce(new.kode_nomor, '')), ''); end if;
+    return new;
+  end if;
+  new.oleh := coalesce(auth.jwt() ->> 'email', new.oleh);
+  new.diperbarui := now();
+  if current_setting('surat.fungsi', true) = '1' then return new; end if;   -- surat_ajukan / surat_putuskan / surat_batalkan
+  new.perihal := btrim(new.perihal);
+  new.tujuan := nullif(btrim(coalesce(new.tujuan, '')), '');
+  new.nomor := nullif(btrim(coalesce(new.nomor, '')), '');
+  new.dosen_ids := coalesce((select array_agg(distinct x) from unnest(new.dosen_ids) x where x is not null), '{}');
+  -- 203: semester hanya bersama tahun akademiknya.
+  if new.semester is not null and new.tahun_akademik is null then raise exception 'Isi tahun akademik untuk semester SK.'; end if;
+  if tg_op = 'INSERT' then
+    new.dibuat_oleh := public.me();
+    if new.status = 'arsip' then
+      if new.nomor is null or new.tanggal is null then raise exception 'Surat arsip perlu nomor dan tanggal surat.'; end if;
+    else
+      new.status := 'draf'; new.nomor := null; new.tanggal := null;
+    end if;
+    new.urut := null; new.penandatangan := null; new.sah_pada := null; new.sah_oleh := null; new.sah := null;
+    new.kode_verifikasi := null; new.catatan := null; new.alasan_batal := null; new.batal_pada := null;
+    return new;
+  end if;
+  new.id := old.id; new.dibuat_oleh := old.dibuat_oleh;
+  if old.status = 'arsip' then
+    new.status := 'arsip';
+    if new.nomor is null or new.tanggal is null then raise exception 'Surat arsip perlu nomor dan tanggal surat.'; end if;
+    new.urut := null; new.penandatangan := null; new.sah_pada := null; new.sah_oleh := null; new.sah := null; new.kode_verifikasi := null;
+    return new;
+  end if;
+  if old.status in ('diajukan', 'disahkan', 'dibatalkan') then
+    -- Terkunci: hanya berkas akhir dan metadata kategori/semester (203) yang boleh diubah.
+    v_arsip := new.arsip_url; v_kat := new.kategori; v_ta := new.tahun_akademik; v_sem := new.semester;
+    new := old; new.arsip_url := v_arsip; new.kategori := v_kat; new.tahun_akademik := v_ta; new.semester := v_sem;
+    new.oleh := coalesce(auth.jwt() ->> 'email', old.oleh); new.diperbarui := now();
+    return new;
+  end if;
+  new.status := old.status; new.nomor := old.nomor; new.urut := old.urut; new.tanggal := old.tanggal;
+  new.penandatangan := old.penandatangan; new.sah_pada := old.sah_pada; new.sah_oleh := old.sah_oleh; new.sah := old.sah;
+  new.kode_verifikasi := old.kode_verifikasi; new.catatan := old.catatan; new.alasan_batal := old.alasan_batal; new.batal_pada := old.batal_pada;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.surat_sah_rincian() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if new.sah is not null and old.sah is null and new.rincian is not null then
+    new.sah := new.sah || jsonb_build_object('rincian', new.rincian);
+  end if;
+  return new;
+end $$;
+
+CREATE FUNCTION public.surat_verifikasi(p_kode uuid) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce((
+    select jsonb_build_object('ditemukan', true, 'nomor', s.nomor, 'tanggal', s.tanggal, 'jenis', s.sah ->> 'jenis_nama',
+      'perihal', s.sah ->> 'perihal', 'berlaku', s.status = 'disahkan', 'status', s.status, 'batal_pada', s.batal_pada,
+      'penandatangan', jsonb_build_object('nama', s.sah -> 'penandatangan' ->> 'nama', 'sebutan', s.sah -> 'penandatangan' ->> 'sebutan',
+                                          'jabatan', s.penandatangan, 'waktu', s.sah_pada),
+      'sidik', md5(coalesce(s.sah::text, '')))
+      from surat s where s.kode_verifikasi = p_kode and s.status in ('disahkan', 'dibatalkan')), jsonb_build_object('ditemukan', false))
 $$;
 
 CREATE FUNCTION public.survei_buka(p_token text) RETURNS jsonb
@@ -4535,7 +8264,7 @@ CREATE FUNCTION public.ta_arsip_siap() RETURNS TABLE(nim text, nama text, judul 
     select upper(btrim(t.nim)) as nim, (array_agg(t.nama_mahasiswa order by t.tanggal desc))[1] as nama,
            (array_agg(t.judul order by t.tanggal desc))[1] as judul
       from jadwal_ta t
-     where t.nim is not null and t.tahap = 'sidang_akhir' and t.status = 'selesai'
+     where t.nim is not null and t.tahap = 'sidang_akhir' and t.status = 'selesai' and not t.riwayat
        and (t.hasil = 'lulus' or (t.hasil = 'lulus_revisi' and t.revisi_selesai is not null))
      group by 1)
   select s.nim, s.nama, s.judul, ta_lulus_ta(s.nim), a.url, a.dibuat, a.oleh
@@ -4645,25 +8374,29 @@ CREATE FUNCTION public.ta_beban(p_ts integer, p_sm text) RETURNS TABLE(dosen_id 
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select d.id, d.nama, ds.kelompok_keahlian,
-         coalesce(k.kuota, b.kuota), k.kuota is not null,
+  select * from (
+  select d.id, d.nama, ds.kelompok_keahlian as kk,
+         coalesce(k.kuota, b.kuota) as kuota, k.kuota is not null as kuota_sendiri,
          (select count(*)::int from pengajuan_mahasiswa p
            where p.jenis = 'ta' and p.data ->> 'tahap_ta' = 'penetapan_pembimbing'
              and coalesce(nullif(p.data ->> 'pembimbing_awal', ''), p.pembimbing_id::text) = d.id::text
              and p.status not in ('draf', 'ditolak')
              and (p.dibuat at time zone 'Asia/Jakarta')::date >= semester_awal(p_ts, p_sm)
-             and (p.dibuat at time zone 'Asia/Jakarta')::date < semester_akhir(p_ts, p_sm)),
+             and (p.dibuat at time zone 'Asia/Jakarta')::date < semester_akhir(p_ts, p_sm)) as beban,
          (select count(distinct upper(btrim(p.nim)))::int from pengajuan_mahasiswa p
            where p.jenis = 'ta' and p.data ->> 'tahap_ta' = 'penetapan_pembimbing' and p.pembimbing_id = d.id
              and p.status not in ('draf', 'ditolak')
              and (p.dibuat at time zone 'Asia/Jakarta')::date < semester_awal(p_ts, p_sm)
-             and ta_lulus_ta(p.nim) is null)
+             and ta_lulus_ta(p.nim) is null) as dibimbing
     from pembimbing_pilihan() d
     join dosen ds on ds.id = d.id
     left join ta_kuota k on k.ts = p_ts and k.semester = p_sm and k.dosen_id = d.id
     left join ta_kuota b on b.ts = p_ts and b.semester = p_sm and b.dosen_id is null
    where me() is not null and p_sm in ('Ganjil', 'Genap')
-   order by d.nama
+  ) z
+  -- 222 (pemilik 2026-11-30): DTPS saja; dosen bukan DTPS hanya bila sedang punya beban atau mahasiswa bimbingan lama.
+  where z.beban > 0 or z.dibimbing > 0 or exists (select 1 from dosen x where x.id = z.id and coalesce(x.dtps, false))
+  order by z.nama
 $$;
 
 CREATE FUNCTION public.ta_berkas_daftar() RETURNS jsonb
@@ -4686,7 +8419,7 @@ CREATE FUNCTION public.ta_bimbingan_konfirmasi(p_ids bigint[], p_setuju boolean,
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare b ta_bimbingan; v_nama text; v_n int := 0; v_catatan text := nullif(btrim(coalesce(p_catatan, '')), '');
+declare b ta_bimbingan; v_nama text; v_n int := 0; v_catatan text := nullif(btrim(coalesce(p_catatan, '')), ''); v_pb boolean;
 begin
   select nama into v_nama from dosen where id = me();
   if v_nama is null then raise exception 'Masuk sebagai dosen terdaftar dulu.'; end if;
@@ -4694,10 +8427,14 @@ begin
   if not p_setuju and length(coalesce(v_catatan, '')) < 3 then raise exception 'Tulis alasan mengembalikan (minimal 3 huruf).'; end if;
   if length(coalesce(v_catatan, '')) > 1000 then raise exception 'Catatan paling banyak 1000 huruf.'; end if;
   for b in select * from ta_bimbingan where id = any(coalesce(p_ids, '{}')) order by id for update loop
-    if not ta_bimbingan_boleh(b.nim) then
-      raise exception 'Catatan bimbingan % dikonfirmasi pembimbingnya, koordinator TA, atau admin.', b.nama; end if;
+    v_pb := exists (select 1 from ta_pembimbing_nim(b.nim) x where x.id = me());
+    if not v_pb and not pengganti_pembimbing_boleh('koordinator_ta', b.diajukan) then
+      raise exception 'Catatan bimbingan % dikonfirmasi dosen pembimbingnya. Koordinator TA dapat menggantikan mulai % (7 hari menunggu).',
+        b.nama, to_char((b.diajukan + interval '7 days') at time zone 'Asia/Jakarta', 'DD-MM-YYYY HH24:MI'); end if;
     update ta_bimbingan set status = case when p_setuju then 'dikonfirmasi' else 'dikembalikan' end,
-           catatan_pembimbing = v_catatan, konfirmasi_oleh = v_nama, konfirmasi_pada = now(), diperbarui = now()
+           catatan_pembimbing = v_catatan,
+           konfirmasi_oleh = v_nama || case when v_pb then '' else ' (Koordinator TA, pengganti pembimbing)' end,
+           konfirmasi_pada = now(), diperbarui = now()
      where id = b.id;
     v_n := v_n + 1;
   end loop;
@@ -4747,11 +8484,36 @@ CREATE FUNCTION public.ta_bimbingan_sah(p_status text, p_diajukan timestamp with
   select p_status = 'dikonfirmasi' or (p_status = 'menunggu' and p_diajukan <= now() - interval '14 days')
 $$;
 
-CREATE FUNCTION public.ta_ganti_pembimbing(p_id bigint, p_dosen uuid, p_dosen2 uuid, p_judul text, p_alasan text) RETURNS text
+CREATE FUNCTION public.ta_ganti_batal_ulang(p_id bigint, p_alasan text) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare p pengajuan_mahasiswa; v_lama text; v_lama2 text; v_baru text; v_dua text; v_oleh text; v_cocok boolean; v_n int;
+declare p pengajuan_mahasiswa; v_oleh text; v_alasan text := nullif(btrim(coalesce(p_alasan, '')), '');
+begin
+  if not boleh_pengajuan('ta') then raise exception 'Tanda pergantian dibatalkan koordinator TA atau admin.'; end if;
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  if p.id is null or p.jenis <> 'ta' or coalesce(p.data ->> 'tahap_ta', '') <> 'penetapan_pembimbing' or p.status <> 'disetujui' then
+    raise exception 'Hanya untuk penetapan pembimbing TA yang sudah disetujui.'; end if;
+  if coalesce(p.data ->> 'ganti_pada', '') = '' then raise exception 'Penetapan ini tidak bertanda pembimbing/judul diganti.'; end if;
+  if length(coalesce(v_alasan, '')) not between 5 and 300 then raise exception 'Tulis alasan (5–300 huruf), mis. "perbaikan ejaan judul".'; end if;
+  select nama into v_oleh from dosen where id = me();
+  update pengajuan_mahasiswa set diperbarui = now(),
+         data = (data - 'ganti_pada') || jsonb_build_object('ganti_dibatalkan', jsonb_build_object(
+           'tanggal', p.data ->> 'ganti_pada', 'oleh', coalesce(v_oleh, 'prodi'), 'pada', now(), 'alasan', v_alasan))
+   where id = p.id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, coalesce(v_oleh, 'prodi'),
+          'Tanda "pembimbing/judul diganti" (' || to_char((p.data ->> 'ganti_pada')::date, 'DD-MM-YYYY')
+          || ') dibatalkan: perbaikan data, bimbingan dan seminar tidak diulang. Alasan: ' || v_alasan, p.tahap);
+  return 'dibatalkan';
+end;
+$$;
+
+CREATE FUNCTION public.ta_ganti_pembimbing(p_id bigint, p_dosen uuid, p_dosen2 uuid, p_judul text, p_alasan text, p_hapus_lain boolean DEFAULT false) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_luar boolean; v_lama text; v_lama2 text; v_baru text; v_dua text; v_oleh text; v_cocok boolean; v_n int; v_ulang boolean;
         v_alasan text := nullif(btrim(coalesce(p_alasan, '')), ''); v_judul text := nullif(btrim(coalesce(p_judul, '')), '');
 begin
   if not boleh_pengajuan('ta') then raise exception 'Pembimbing TA diganti koordinator TA atau admin.'; end if;
@@ -4767,34 +8529,52 @@ begin
     raise exception 'Pilih pembimbing 2 dari daftar.'; end if;
   if p_dosen2 = p_dosen then raise exception 'Pembimbing 2 harus berbeda dari pembimbing 1.'; end if;
   if p.pembimbing_id = p_dosen and (p.data ->> 'pembimbing_2') is not distinct from p_dosen2::text
-     and (v_judul is null or v_judul = p.data ->> 'judul') then raise exception 'Pembimbing dan judul tidak berubah.'; end if;
+     and (v_judul is null or v_judul = p.data ->> 'judul')
+     and not (coalesce(p_hapus_lain, false) and p.data ? 'pembimbing_2_lain') then raise exception 'Pembimbing dan judul tidak berubah.'; end if;   -- 219
+  v_ulang := p.pembimbing_id is distinct from p_dosen or (v_judul is not null and v_judul is distinct from p.data ->> 'judul');   -- 185
   v_cocok := ta_kk_cocok(p.data ->> 'kk_ta', (select d.kelompok_keahlian from dosen d where d.id = p_dosen));
   select nama into v_lama from dosen where id = p.pembimbing_id;
   select nama into v_lama2 from dosen where id::text = p.data ->> 'pembimbing_2';
+  v_lama2 := coalesce(v_lama2, case when coalesce(p.data ->> 'pembimbing_2_lain', '') <> '' then (p.data ->> 'pembimbing_2_lain') || coalesce(', ' || (p.data ->> 'pembimbing_2_instansi'), '') || ' (di luar daftar)' end);   -- 219
+  v_luar := p_dosen2 is not null or coalesce(p_hapus_lain, false);   -- 219: pembimbing 2 ketikan dibuang
   select nama into v_baru from dosen where id = p_dosen;
   select nama into v_dua from dosen where id = p_dosen2;
   select nama into v_oleh from dosen where id = me();
   update pengajuan_mahasiswa set pembimbing_id = p_dosen, diperbarui = now(),
-         data = (data - 'pembimbing_2')
+         data = ((case when v_luar then data - 'pembimbing_2_lain' - 'pembimbing_2_instansi' - 'pembimbing_2_jabatan' else data end) - 'pembimbing_2')   -- 219
                 || jsonb_build_object('pembimbing_awal', coalesce(nullif(data ->> 'pembimbing_awal', ''), p.pembimbing_id::text))
-                || jsonb_strip_nulls(jsonb_build_object('pembimbing_2', p_dosen2::text, 'judul', v_judul))
+                || jsonb_strip_nulls(jsonb_build_object('pembimbing_2', p_dosen2::text, 'judul', v_judul,
+                     'ganti_pada', case when v_ulang then to_char(now() at time zone 'Asia/Jakarta', 'YYYY-MM-DD') end))
    where id = p.id;
   update pengajuan_mahasiswa set pembimbing_id = p_dosen, diperbarui = now(),
-         data = (data - 'pembimbing_2') || jsonb_strip_nulls(jsonb_build_object('pembimbing_2', p_dosen2::text))
+         data = ((case when v_luar then data - 'pembimbing_2_lain' - 'pembimbing_2_instansi' - 'pembimbing_2_jabatan' else data end) - 'pembimbing_2')   -- 219
+                || jsonb_strip_nulls(jsonb_build_object('pembimbing_2', p_dosen2::text))
    where upper(btrim(nim)) = upper(btrim(p.nim)) and jenis = 'ta' and id <> p.id
      and coalesce(data ->> 'tahap_ta', '') <> 'penetapan_pembimbing' and status in ('draf', 'pembimbing', 'admin', 'dikembalikan');
   get diagnostics v_n = row_count;
   insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
   values (p.id, p.status, coalesce(v_oleh, 'prodi') || ' (koordinator TA/admin)',
           'Bimbingan dibatalkan, pembimbing diganti. Pembimbing 1: ' || coalesce(v_lama, '-') || ' -> ' || v_baru
-          || '; pembimbing 2: ' || coalesce(v_lama2, 'tidak ada') || ' -> ' || coalesce(v_dua, 'tidak ada')
+          || '; pembimbing 2: ' || coalesce(v_lama2, 'tidak ada') || ' -> ' || coalesce(v_dua, case when not v_luar and coalesce(p.data ->> 'pembimbing_2_lain', '') <> '' then (p.data ->> 'pembimbing_2_lain') || coalesce(', ' || (p.data ->> 'pembimbing_2_instansi'), '') || ' (di luar daftar)' end, 'tidak ada')
           || case when v_judul is not null and v_judul is distinct from p.data ->> 'judul'
                   then '; judul: ' || left(coalesce(p.data ->> 'judul', '-'), 300) || ' -> ' || left(v_judul, 300) else '' end
           || case when v_cocok then '' else '; di luar kelompok keahlian TA' end
           || case when v_n > 0 then '; ' || v_n || ' pengajuan TA berjalan ikut dipindah' else '' end
+          || case when v_ulang then '; seminar proposal diulang' else '' end
           || '. Alasan: ' || left(v_alasan, 600), p.tahap);
   return 'diganti';
 end;
+$$;
+
+CREATE FUNCTION public.ta_ganti_terakhir(p_nim text) RETURNS date
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select nullif(o.data ->> 'ganti_pada', '')::date
+    from pengajuan_mahasiswa o
+   where upper(btrim(o.nim)) = upper(btrim(coalesce(p_nim, ''))) and o.jenis = 'ta'
+     and o.data ->> 'tahap_ta' = 'penetapan_pembimbing' and o.status = 'disetujui'
+   order by o.diperbarui desc, o.id desc limit 1
 $$;
 
 CREATE FUNCTION public.ta_jaga_ba() RETURNS trigger
@@ -4828,6 +8608,22 @@ begin
   if old.ba_ditetapkan is null and new.hasil is distinct from old.hasil
      and exists (select 1 from ta_nilai t where t.jadwal_id = old.id) then
     raise exception 'Seminar ini sudah dinilai di situs; hasilnya ditetapkan di Penilaian seminar dan sidang TA.'; end if;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.ta_jaga_kemiripan() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if new.jenis = 'ta' and coalesce(new.data ->> 'tahap_ta', '') = 'sidang_akhir'
+     and ((old.status = 'pembimbing' and new.status = 'admin') or (old.status = 'admin' and new.status = 'disetujui')) then
+    if not (new.data ? 'kemiripan_cek') then
+      raise exception 'Periksa laporan cek kemiripan dulu (isi persennya menurut laporan, lalu centang sudah diperiksa).'; end if;
+    if (new.data -> 'kemiripan_cek' ->> 'persen')::numeric > ta_kemiripan_batas() then
+      raise exception 'Kemiripan di atas batas: kembalikan ke mahasiswa untuk diperbaiki.'; end if;
+  end if;
   return new;
 end;
 $$;
@@ -4871,13 +8667,106 @@ begin
 end;
 $$;
 
+CREATE FUNCTION public.ta_kemiripan_atur(p_batas numeric) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not boleh_pengajuan('ta') then raise exception 'Batas kemiripan diatur koordinator TA atau admin.'; end if;
+  if p_batas is null or p_batas not between 1 and 100 then raise exception 'Batas kemiripan: 1 sampai 100 persen.'; end if;
+  update pengaturan set nilai = p_batas where kunci = 'ta_batas_kemiripan';
+  return 'ok';
+end;
+$$;
+
+CREATE FUNCTION public.ta_kemiripan_batas() RETURNS numeric
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce((select nilai::numeric from pengaturan where kunci = 'ta_batas_kemiripan'), 25)
+$$;
+
+CREATE FUNCTION public.ta_kemiripan_periksa(p_id bigint, p_persen numeric) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_batas numeric := ta_kemiripan_batas(); v_nama text; v_cek jsonb;
+begin
+  if me() is null then raise exception 'Perlu masuk.'; end if;
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  if p.id is null or p.jenis <> 'ta' or coalesce(p.data ->> 'tahap_ta', '') <> 'sidang_akhir' then
+    raise exception 'Pengajuan sidang akhir tidak ditemukan.'; end if;
+  if not (boleh_pengajuan('ta') or coalesce(p.pembimbing_id = me(), false)) then
+    raise exception 'Cek kemiripan diperiksa pembimbing 1, koordinator TA, atau admin.'; end if;
+  if p.status not in ('pembimbing', 'admin') then raise exception 'Pengajuan tidak sedang diperiksa.'; end if;
+  if p_persen is null or p_persen < 0 or p_persen > 100 then raise exception 'Isi persen kemiripan menurut laporan (0 sampai 100).'; end if;
+  if not exists (select 1 from pengajuan_berkas b where b.pengajuan_id = p.id and b.jenis = 'ta_kemiripan') then
+    raise exception 'Laporan cek kemiripan belum diunggah mahasiswa: kembalikan dengan catatan.'; end if;
+  if p_persen > v_batas then
+    raise exception 'Kemiripan % %% di atas batas % %%: kembalikan ke mahasiswa untuk diperbaiki.', round(p_persen, 2), v_batas; end if;
+  select nama into v_nama from dosen where id = me();
+  v_cek := jsonb_build_object('persen', round(p_persen, 2), 'batas', v_batas, 'oleh', coalesce(v_nama, 'prodi'), 'waktu', now());
+  update pengajuan_mahasiswa set data = data || jsonb_build_object('kemiripan_cek', v_cek) where id = p.id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, coalesce(v_nama, 'prodi'),
+          'Cek kemiripan diperiksa: ' || round(p_persen, 2) || ' % (batas ' || v_batas || ' %).', p.tahap);
+  return v_cek;
+end;
+$$;
+
 CREATE FUNCTION public.ta_kk_cocok(p_kk_ta text, p_kk_dosen text) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select coalesce(p_kk_ta, '') <> '' and coalesce(p_kk_dosen, '') <> ''
-     and (p_kk_ta = p_kk_dosen or exists (select 1 from ta_kk_dekat k
-          where (k.kk_a = p_kk_ta and k.kk_b = p_kk_dosen) or (k.kk_a = p_kk_dosen and k.kk_b = p_kk_ta)))
+  select coalesce((select nilai from pengaturan where kunci = 'ta_kk_wajib'), 0) = 0   -- 224: lintas KK boleh
+      or (coalesce(p_kk_ta, '') <> '' and coalesce(p_kk_dosen, '') <> ''
+          and (p_kk_ta = p_kk_dosen or exists (select 1 from ta_kk_dekat k
+               where (k.kk_a = p_kk_ta and k.kk_b = p_kk_dosen) or (k.kk_a = p_kk_dosen and k.kk_b = p_kk_ta))))
+$$;
+
+CREATE FUNCTION public.ta_koordinasi_catat(p_id bigint, p_tembusan integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_nama text;
+begin
+  perform ta_koordinasi_siapkan(p_id);   -- hak dan keadaan sama
+  select * into p from pengajuan_mahasiswa where id = p_id;
+  select nama into v_nama from dosen where id = me();
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, coalesce(v_nama, 'prodi'),
+          'Email koordinasi jadwal dikirim ke mahasiswa' || case when coalesce(p_tembusan, 0) > 0
+            then ' (tembusan ke ' || p_tembusan || ' dosen)' else '' end || '.', p.tahap);
+end;
+$$;
+
+CREATE FUNCTION public.ta_koordinasi_siapkan(p_id bigint) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_dosen jsonb;
+begin
+  if not boleh_pengajuan('ta') then raise exception 'Email koordinasi dikirim Koordinator TA atau admin prodi.'; end if;
+  select * into p from pengajuan_mahasiswa where id = p_id;
+  if p.id is null or p.jenis <> 'ta' or coalesce(p.data ->> 'tahap_ta', '') not in ('seminar_proposal', 'seminar_kemajuan', 'sidang_akhir') then
+    raise exception 'Pengajuan seminar/sidang TA tidak ditemukan.'; end if;
+  if p.status not in ('admin', 'disetujui') then raise exception 'Pembimbing belum menyatakan mahasiswa layak maju.'; end if;
+  if not ta_penguji_lengkap(p) then raise exception 'Penguji belum ditetapkan Koordinator TA.'; end if;
+  if exists (select 1 from jadwal_ta j where j.pengajuan_id = p.id and j.status = 'selesai') then
+    raise exception 'Seminar/sidang ini sudah selesai.'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'nama', x.nama, 'email', x.email, 'peran', x.peran) order by x.u), '[]'::jsonb)
+    into v_dosen
+    from (select d.id, d.nama, d.email, 'Pembimbing 1' peran, 1 u from dosen d where d.id = p.pembimbing_id
+          union all
+          select d.id, d.nama, d.email, 'Pembimbing 2', 2 from dosen d where d.id = nullif(p.data ->> 'pembimbing_2', '')::uuid
+          union all
+          select d.id, d.nama, d.email, 'Penguji ' || o.n || case when o.n = 1 and p.data ->> 'tahap_ta' = 'sidang_akhir' then ' (ketua sidang)' else '' end,
+                 2 + o.n::int
+            from unnest(p.ta_penguji) with ordinality o(nidn, n) join dosen d on d.nidn = o.nidn) x;
+  return jsonb_build_object('id', p.id, 'nim', p.nim, 'nama', p.nama, 'email', p.email, 'tahap_ta', p.data ->> 'tahap_ta',
+    'judul', p.data ->> 'judul', 'dosen', v_dosen, 'pembimbing_2_lain', nullif(p.data ->> 'pembimbing_2_lain', ''),
+    'penguji_luar', p.ta_penguji_luar);
+end;
 $$;
 
 CREATE FUNCTION public.ta_lampiran_dihapus(p_kunci text, p_id bigint) RETURNS text
@@ -4922,6 +8811,44 @@ CREATE FUNCTION public.ta_lulus_ta(p_nim text) RETURNS date
   select max(t.tanggal) from jadwal_ta t
    where upper(btrim(coalesce(t.nim, ''))) = upper(btrim(p_nim)) and t.tahap = 'sidang_akhir' and t.status = 'selesai'
      and (t.hasil = 'lulus' or (t.hasil = 'lulus_revisi' and t.revisi_selesai is not null))
+$$;
+
+CREATE FUNCTION public.ta_metopen() RETURNS TABLE(pengajuan_id bigint, nim text, nama text, judul text, pembimbing text, dibuat timestamp with time zone, status text, tanggal date, status_jadwal text, hasil text, nilai_akhir numeric, ba_ditetapkan timestamp with time zone)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if me() is null or coalesce((select d.peran from dosen d where d.id = me()), '') = 'asesor' then
+    raise exception 'Khusus dosen dan admin prodi.'; end if;
+  return query
+  select o.id, o.nim, o.nama, o.data ->> 'judul',
+         (select string_agg(t.nama, ', ' order by t.ke) from ta_pembimbing_nim(o.nim) t),
+         o.dibuat, o.status, j.tanggal, j.status, j.hasil, j.nilai_akhir::numeric, j.ba_ditetapkan
+    from pengajuan_mahasiswa o
+    left join lateral (select * from jadwal_ta t where t.pengajuan_id = o.id and t.status <> 'batal'
+                        order by t.tanggal desc, t.id desc limit 1) j on true
+   where o.jenis = 'ta' and o.data ->> 'tahap_ta' = 'seminar_proposal' and coalesce((o.data ->> 'metopen')::boolean, false)
+     and o.status not in ('dibatalkan', 'ditolak')
+   order by o.dibuat desc, o.id desc;
+end;
+$$;
+
+CREATE FUNCTION public.ta_mk_pilihan_galat(p_data jsonb) RETURNS text
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_kk text := coalesce(p_data ->> 'kk_ta', ''); v jsonb := p_data -> 'mk_pilihan_ta'; n int;
+begin
+  if coalesce(p_data ->> 'kurikulum_ta', '') <> 'K26' then return null; end if;
+  if v_kk = '' then return 'Pilih kelompok keahlian topik TA.'; end if;
+  if v is null or jsonb_typeof(v) <> 'array' or jsonb_array_length(v) <> 2 then
+    return 'Pilih 2 mata kuliah pilihan sesuai bidang TA yang telah, sedang, atau akan Anda ambil.'; end if;
+  select count(distinct m.kode) into n from ref_mata_kuliah m
+   where m.kurikulum = 'K26' and m.sifat = 'pilihan' and m.peminatan = v_kk
+     and m.kode in (select jsonb_array_elements_text(v));
+  if n <> 2 then return 'Kedua mata kuliah pilihan harus MK pilihan K26 bidang ' || v_kk || ' dan berbeda.'; end if;
+  return null;
+end;
 $$;
 
 CREATE FUNCTION public.ta_nilai_hapus(p_id bigint) RETURNS text
@@ -5103,7 +9030,7 @@ CREATE FUNCTION public.ta_nilai_tugas() RETURNS TABLE(jadwal_id bigint, tahap te
        kini as (select (now() at time zone 'Asia/Jakarta')::date as hari)
   select j.id, j.tahap, j.nama_mahasiswa, j.tanggal, 'nilai'
     from jadwal_ta j, saya, kini
-   where saya.nidn is not null and (saya.nidn = any(j.pembimbing) or saya.nidn = any(j.penguji))
+   where saya.nidn is not null and (saya.nidn = any(j.pembimbing) or saya.nidn = any(j.penguji)) and not j.riwayat
      and j.status in ('terjadwal', 'selesai') and j.ba_ditetapkan is null and j.tanggal <= kini.hari
      and (not exists (select 1 from ta_nilai t where t.jadwal_id = j.id and t.bagian = 'seminar' and t.penilai_nidn = saya.nidn)
           or (saya.nidn = any(j.pembimbing) and coalesce((public.ta_rubrik_jadwal(j)).bobot_bimbingan, 0) > 0
@@ -5111,12 +9038,13 @@ CREATE FUNCTION public.ta_nilai_tugas() RETURNS TABLE(jadwal_id bigint, tahap te
   union all
   select j.id, j.tahap, j.nama_mahasiswa, j.tanggal, 'tetapkan'
     from jadwal_ta j, kini
-   where boleh_tabel('jadwal_ta') and j.status in ('terjadwal', 'selesai') and j.ba_ditetapkan is null and j.tanggal <= kini.hari
-     and exists (select 1 from ta_nilai t where t.jadwal_id = j.id)
+   where boleh_tabel('jadwal_ta') and not j.riwayat and j.status in ('terjadwal', 'selesai') and j.ba_ditetapkan is null
+     and j.tanggal <= kini.hari and exists (select 1 from ta_nilai t where t.jadwal_id = j.id)
   union all
   select j.id, j.tahap, j.nama_mahasiswa, j.tanggal, 'siup'
     from jadwal_ta j, saya
-   where saya.nidn is not null and saya.nidn = any(j.pembimbing) and j.ba_ditetapkan is not null and j.siup_diunggah is null
+   where saya.nidn is not null and saya.nidn = any(j.pembimbing) and not j.riwayat and j.ba_ditetapkan is not null
+     and j.siup_diunggah is null
   union all
   select (select max(t.id) from jadwal_ta t where upper(btrim(coalesce(t.nim, ''))) = a.nim and t.tahap = 'sidang_akhir'),
          'sidang_akhir', a.nama, a.lulus, 'arsip'
@@ -5147,6 +9075,13 @@ CREATE FUNCTION public.ta_pembimbing_nim(p_nim text) RETURNS TABLE(id uuid, nama
   union all
   select d.id, d.nama, 2 from p join dosen d on d.id::text = p.p2 where d.id <> p.pembimbing_id
   order by 3
+$$;
+
+CREATE FUNCTION public.ta_penguji_lengkap(p public.pengajuan_mahasiswa) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select cardinality(p.ta_penguji) >= 2 or (cardinality(p.ta_penguji) = 1 and p.ta_penguji_luar is not null)
 $$;
 
 CREATE FUNCTION public.ta_periksa_berkas() RETURNS trigger
@@ -5184,12 +9119,99 @@ begin
     if not (h ->> 'cukup')::boolean then
       raise exception 'Bimbingan terkonfirmasi%: baru % dari minimal %. Catat bimbingan Anda di bagian Catatan bimbingan dan minta pembimbing mengonfirmasinya (catatan yang 14 hari tidak ditanggapi terkonfirmasi otomatis).',
         case when h ->> 'sejak' is not null then ' sejak ' || case v_tahap when 'seminar_kemajuan' then 'seminar proposal' else 'seminar kemajuan' end
-             || ' (' || to_char((h ->> 'sejak')::date, 'DD-MM-YYYY') || ')' else '' end,
+             || ' (' || to_char((h ->> 'sejak')::date, 'DD-MM-YYYY') || ')'
+             when h ->> 'ganti_pada' is not null then ' sejak pembimbing/judul diganti (' || to_char((h ->> 'ganti_pada')::date, 'DD-MM-YYYY') || ')'
+             else '' end,
         h ->> 'terhitung', h ->> 'minimal';
     end if;
   end if;
   return new;
 end;
+$$;
+
+CREATE FUNCTION public.ta_periksa_kemiripan() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_batas numeric := ta_kemiripan_batas(); v_p numeric;
+begin
+  if new.jenis = 'ta' and coalesce(new.data ->> 'tahap_ta', '') = 'sidang_akhir'
+     and old.status in ('draf', 'dikembalikan') and new.status in ('pembimbing', 'admin') then
+    v_p := nullif(new.data ->> 'kemiripan_persen', '')::numeric;
+    if v_p is null then raise exception 'Isi persen kemiripan laporan akhir (dari laporan cek kemiripan) dulu.'; end if;
+    if v_p > v_batas then
+      raise exception 'Kemiripan % %% di atas batas % %%. Perbaiki laporan akhir dan cek kemiripan ulang sebelum mendaftar sidang akhir.',
+        v_p, v_batas; end if;
+  end if;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.ta_peringatan_atur(p_bimbingan integer, p_tahap integer) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not boleh_pengajuan('ta') then raise exception 'Ambang peringatan diatur koordinator TA atau admin.'; end if;
+  if p_bimbingan is null or p_bimbingan not between 14 and 365 then raise exception 'Hari tanpa bimbingan: 14 sampai 365.'; end if;
+  if p_tahap is null or p_tahap not between 30 and 730 then raise exception 'Hari di satu tahap: 30 sampai 730.'; end if;
+  update pengaturan set nilai = p_bimbingan where kunci = 'ta_peringatan_bimbingan_hari';
+  update pengaturan set nilai = p_tahap where kunci = 'ta_peringatan_tahap_hari';
+  return 'ok';
+end;
+$$;
+
+CREATE FUNCTION public.ta_peringatan_dini() RETURNS TABLE(nim text, nama text, judul text, pembimbing text, tahap text, sinyal text[], hari_bimbingan integer, hari_tahap integer, batas_revisi date, ambang_bimbingan integer, ambang_tahap integer)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  with atur as (
+    select coalesce((select nilai::int from pengaturan where kunci = 'ta_peringatan_bimbingan_hari'), 60) as ab,
+           coalesce((select nilai::int from pengaturan where kunci = 'ta_peringatan_tahap_hari'), 180) as at,
+           (now() at time zone 'Asia/Jakarta')::date as hari_ini
+  ), pen as (   -- penetapan pembimbing terakhir yang disahkan, per NIM
+    select distinct on (upper(btrim(o.nim))) upper(btrim(o.nim)) as nim, o.nama, o.data ->> 'judul' as judul,
+           (o.diperbarui at time zone 'Asia/Jakarta')::date as tgl,
+           coalesce(nullif(o.data ->> 'ganti_pada', '')::date, '-infinity'::date) as ganti
+      from pengajuan_mahasiswa o
+     where o.jenis = 'ta' and o.data ->> 'tahap_ta' = 'penetapan_pembimbing' and o.status = 'disetujui'
+     order by upper(btrim(o.nim)), o.diperbarui desc, o.id desc
+  ), x as (
+    select pen.*,
+      (select max(j.tanggal) from jadwal_ta j where upper(btrim(coalesce(j.nim, ''))) = pen.nim and j.status = 'selesai'
+          and j.hasil in ('lulus', 'lulus_revisi') and j.tanggal >= pen.ganti) as tgl_lulus,
+      (select j.tahap from jadwal_ta j where upper(btrim(coalesce(j.nim, ''))) = pen.nim and j.status = 'selesai'
+          and j.hasil in ('lulus', 'lulus_revisi') and j.tanggal >= pen.ganti order by j.tanggal desc, j.id desc limit 1) as tahap_lulus,
+      (select max(b.tanggal) from ta_bimbingan b where upper(btrim(b.nim)) = pen.nim and b.status <> 'dikembalikan') as tgl_bimb,
+      (select min(j.batas_revisi) from jadwal_ta j where upper(btrim(coalesce(j.nim, ''))) = pen.nim and j.hasil = 'lulus_revisi'
+          and j.revisi_selesai is null and j.batas_revisi < (select hari_ini from atur) and j.tanggal >= pen.ganti) as revisi_lewat,
+      exists (select 1 from jadwal_ta j where upper(btrim(coalesce(j.nim, ''))) = pen.nim and j.tahap = 'sidang_akhir'
+          and j.status = 'selesai' and (j.hasil = 'lulus' or (j.hasil = 'lulus_revisi' and j.revisi_selesai is not null))) as tuntas,
+      exists (select 1 from jadwal_ta j where upper(btrim(coalesce(j.nim, ''))) = pen.nim and j.status in ('terjadwal', 'ditunda'))
+        or exists (select 1 from pengajuan_mahasiswa o where upper(btrim(o.nim)) = pen.nim and o.jenis = 'ta'
+          and o.data ->> 'tahap_ta' in ('seminar_proposal', 'seminar_kemajuan', 'sidang_akhir') and o.status in ('pembimbing', 'admin')) as berjalan,
+      (select string_agg(t.nama, ', ' order by t.ke) from ta_pembimbing_nim(pen.nim) t) as pb
+    from pen
+  ), y as (
+    select x.*, atur.ab, atur.at,
+      greatest(x.tgl, x.tgl_lulus) as tonggak,
+      atur.hari_ini - greatest(x.tgl, x.tgl_lulus, x.tgl_bimb) as hb,
+      atur.hari_ini - greatest(x.tgl, x.tgl_lulus) as ht
+    from x, atur
+    where not x.tuntas
+      and (boleh_pengajuan('ta') or exists (select 1 from ta_pembimbing_nim(x.nim) t where t.id = me()))
+  )
+  select y.nim, y.nama, y.judul, y.pb,
+         case y.tahap_lulus when 'seminar_proposal' then 'seminar_kemajuan' when 'seminar_kemajuan' then 'sidang_akhir'
+           when 'sidang_akhir' then 'revisi' else 'seminar_proposal' end,
+         array_remove(array[
+           case when not y.berjalan and y.hb > y.ab then 'bimbingan_berhenti' end,
+           case when not y.berjalan and y.ht > y.at then 'tahap_lama' end,
+           case when y.revisi_lewat is not null then 'revisi_lewat' end], null),
+         y.hb, y.ht, y.revisi_lewat, y.ab, y.at
+    from y
+   where (not y.berjalan and (y.hb > y.ab or y.ht > y.at)) or y.revisi_lewat is not null
+   order by y.ht desc, y.nim
 $$;
 
 CREATE FUNCTION public.ta_revisi_selesai(p_id bigint, p_selesai boolean DEFAULT true) RETURNS date
@@ -5210,10 +9232,10 @@ end;
 $$;
 
 CREATE FUNCTION public.ta_rubrik_bersih(p_komponen jsonb, p_awalan text) RETURNS jsonb
-    LANGUAGE plpgsql IMMUTABLE
+    LANGUAGE plpgsql STABLE
     SET search_path TO 'public'
     AS $_$
-declare k jsonb; v_kode text[] := '{}'; v_jumlah numeric := 0; v_bersih jsonb := '[]'; v_ur jsonb; i int;
+declare k jsonb; v_kode text[] := '{}'; v_jumlah numeric := 0; v_bersih jsonb := '[]'; v_ur jsonb; i int; v_cpl jsonb; c text;
 begin
   if jsonb_typeof(p_komponen) is distinct from 'array' or jsonb_array_length(p_komponen) not between 1 and 12 then
     raise exception '%Form penilaian berisi 1 sampai 12 komponen.', p_awalan; end if;
@@ -5232,11 +9254,22 @@ begin
       if jsonb_typeof(v_ur -> i) is distinct from 'string' or length(v_ur ->> i) > 600 then
         raise exception '%Uraian rubrik "%" tingkat % berupa teks, paling banyak 600 huruf.', p_awalan, btrim(k ->> 'label'), i + 1; end if;
     end loop;
+    v_cpl := null;
+    if k ? 'cpl' and jsonb_typeof(k -> 'cpl') <> 'null' then
+      if jsonb_typeof(k -> 'cpl') <> 'array' or jsonb_array_length(k -> 'cpl') > 12 then
+        raise exception '%Tanda CPL komponen "%" harus daftar kode CPL (paling banyak 12).', p_awalan, btrim(k ->> 'label'); end if;
+      for c in select jsonb_array_elements_text(k -> 'cpl') loop
+        if c !~ '^[A-Za-z0-9.-]{1,10}$' or not exists (select 1 from ref_cpl r where r.kode = c) then
+          raise exception '%CPL % pada komponen "%" tidak ada di daftar CPL (Data prodi › CPL).', p_awalan, c, btrim(k ->> 'label'); end if;
+      end loop;
+      select jsonb_agg(distinct x order by x) into v_cpl from jsonb_array_elements_text(k -> 'cpl') x;
+    end if;
     v_kode := v_kode || (k ->> 'kode');
     v_jumlah := v_jumlah + (k ->> 'bobot')::numeric;
     v_bersih := v_bersih || jsonb_build_array(jsonb_build_object('kode', k ->> 'kode', 'label', btrim(k ->> 'label'),
       'bobot', (k ->> 'bobot')::numeric,
-      'uraian', (select jsonb_agg(btrim(u.x) order by u.n) from jsonb_array_elements_text(v_ur) with ordinality u(x, n))));
+      'uraian', (select jsonb_agg(btrim(u.x) order by u.n) from jsonb_array_elements_text(v_ur) with ordinality u(x, n)))
+      || case when coalesce(jsonb_array_length(v_cpl), 0) > 0 then jsonb_build_object('cpl', v_cpl) else '{}'::jsonb end);
   end loop;
   if v_jumlah <> 100 then raise exception '%Jumlah bobot komponen harus 100 (sekarang %).', p_awalan, v_jumlah; end if;
   return v_bersih;
@@ -5274,6 +9307,8 @@ CREATE TABLE public.jadwal_ta (
     ba_dibuka text,
     siup_diunggah timestamp with time zone,
     siup_oleh text,
+    riwayat boolean DEFAULT false NOT NULL,
+    pembimbing_luar text,
     CONSTRAINT jadwal_ta_ba_cek CHECK ((((nilai_akhir IS NULL) OR ((nilai_akhir >= (0)::numeric) AND (nilai_akhir <= (100)::numeric))) AND ((ba_dibuka IS NULL) OR (length(ba_dibuka) <= 700)))),
     CONSTRAINT jadwal_ta_bidang_cek CHECK (((bidang IS NULL) OR (bidang ~ '^[A-Z0-9]{2,12}$'::text))),
     CONSTRAINT jadwal_ta_hasil_check CHECK (((hasil IS NULL) OR (hasil = ANY (ARRAY['lulus'::text, 'lulus_revisi'::text, 'mengulang'::text])))),
@@ -5281,6 +9316,7 @@ CREATE TABLE public.jadwal_ta (
     CONSTRAINT jadwal_ta_judul_check CHECK (((length(btrim(judul)) >= 3) AND (length(btrim(judul)) <= 400))),
     CONSTRAINT jadwal_ta_nama_mahasiswa_check CHECK (((length(btrim(nama_mahasiswa)) >= 2) AND (length(btrim(nama_mahasiswa)) <= 200))),
     CONSTRAINT jadwal_ta_nim_check CHECK (((nim IS NULL) OR (length(nim) <= 100))),
+    CONSTRAINT jadwal_ta_pembimbing_luar_cek CHECK (((pembimbing_luar IS NULL) OR (length(pembimbing_luar) <= 300))),
     CONSTRAINT jadwal_ta_penguji_luar_check CHECK (((penguji_luar IS NULL) OR (length(penguji_luar) <= 300))),
     CONSTRAINT jadwal_ta_revisi_check CHECK (((catatan_revisi IS NULL) OR (length(catatan_revisi) <= 2000))),
     CONSTRAINT jadwal_ta_ruang_check CHECK (((ruang IS NULL) OR (length(ruang) <= 120))),
@@ -5381,7 +9417,7 @@ CREATE FUNCTION public.ta_syarat_bimbingan_hitung(p_nim text, p_tahap text) RETU
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare v_min int; v_sejak date; v_n int; v_sebelum text;
+declare v_min int; v_sejak date; v_n int; v_sebelum text; v_ganti date := ta_ganti_terakhir(p_nim);
 begin
   select minimal into v_min from ta_syarat_bimbingan where tahap = p_tahap;
   v_min := coalesce(v_min, 0);
@@ -5389,11 +9425,36 @@ begin
   if v_sebelum is not null then
     select max(t.tanggal) into v_sejak from jadwal_ta t
      where upper(btrim(coalesce(t.nim, ''))) = upper(btrim(p_nim)) and t.tahap = v_sebelum
-       and t.status = 'selesai' and t.hasil in ('lulus', 'lulus_revisi');
+       and t.status = 'selesai' and t.hasil in ('lulus', 'lulus_revisi') and (v_ganti is null or t.tanggal >= v_ganti);
   end if;
   select count(*) into v_n from ta_bimbingan b
-   where upper(btrim(b.nim)) = upper(btrim(p_nim)) and ta_bimbingan_sah(b.status, b.diajukan) and (v_sejak is null or b.tanggal > v_sejak);
-  return jsonb_build_object('tahap', p_tahap, 'minimal', v_min, 'terhitung', v_n, 'sejak', v_sejak, 'cukup', v_n >= v_min);
+   where upper(btrim(b.nim)) = upper(btrim(p_nim)) and ta_bimbingan_sah(b.status, b.diajukan) and (v_sejak is null or b.tanggal > v_sejak)
+     and (v_ganti is null or b.tanggal >= v_ganti);
+  return jsonb_build_object('tahap', p_tahap, 'minimal', v_min, 'terhitung', v_n, 'sejak', v_sejak, 'cukup', v_n >= v_min,
+                            'ganti_pada', v_ganti);
+end;
+$$;
+
+CREATE FUNCTION public.ta_syarat_mk_pilihan() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_galat text;
+begin
+  if new.jenis <> 'ta' or coalesce(new.data ->> 'tahap_ta', '') <> 'penetapan_pembimbing' then return new; end if;
+  -- Dikirim: draf/dikembalikan (atau baris baru) -> diperiksa.
+  if new.status in ('pembimbing', 'admin') and (tg_op = 'INSERT' or old.status in ('draf', 'dikembalikan')) then
+    if coalesce(new.data ->> 'kurikulum_ta', '') = '' then raise exception 'Pilih kurikulum Anda (K21 atau K26).'; end if;
+    v_galat := ta_mk_pilihan_galat(new.data);
+    if v_galat is not null then raise exception '%', v_galat; end if;
+    new.data := new.data - 'mk_pilihan_cek';
+  end if;
+  -- Disetujui: K26 wajib sudah diverifikasi sesuai transkrip.
+  if new.status = 'disetujui' and tg_op = 'UPDATE' and old.status <> 'disetujui' and new.data ->> 'kurikulum_ta' = 'K26'
+     and coalesce((new.data -> 'mk_pilihan_cek' ->> 'sesuai')::boolean, false) is not true then
+    raise exception 'Verifikasi dulu 2 MK pilihan terhadap transkrip, KRS, atau rencana studi (tombol Sesuai).';
+  end if;
+  return new;
 end;
 $$;
 
@@ -5401,23 +9462,27 @@ CREATE FUNCTION public.ta_syarat_urutan(p_nim text, p_tahap text) RETURNS text
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare v_sebelum text; v_nama text; j jadwal_ta; v_nim text := upper(btrim(coalesce(p_nim, '')));
+declare v_sebelum text; v_nama text; j jadwal_ta; v_nim text := upper(btrim(coalesce(p_nim, ''))); v_ganti date := ta_ganti_terakhir(p_nim);
 begin
   v_sebelum := case p_tahap when 'seminar_kemajuan' then 'seminar_proposal' when 'sidang_akhir' then 'seminar_kemajuan' end;
   if v_sebelum is null then return null; end if;                                  -- proposal / penetapan pembimbing
   if exists (select 1 from ta_kecuali_urutan k where upper(btrim(k.nim)) = v_nim and k.tahap = p_tahap) then return null; end if;
   if exists (select 1 from jadwal_ta t where upper(btrim(coalesce(t.nim, ''))) = v_nim and t.tahap = v_sebelum
-               and t.status = 'selesai'
+               and t.status = 'selesai' and (v_ganti is null or t.tanggal >= v_ganti)
                and (t.hasil = 'lulus' or (t.hasil = 'lulus_revisi' and t.revisi_selesai is not null))) then
     return null; end if;
 
   v_nama := case v_sebelum when 'seminar_proposal' then 'seminar proposal' else 'seminar kemajuan' end;
   -- Catatan terakhir tahap sebelumnya (yang batal diabaikan) menentukan pesan.
   select * into j from jadwal_ta t where upper(btrim(coalesce(t.nim, ''))) = v_nim and t.tahap = v_sebelum and t.status <> 'batal'
+     and (v_ganti is null or t.tanggal >= v_ganti)
    order by t.tanggal desc, t.id desc limit 1;
   return (case p_tahap when 'seminar_kemajuan' then 'Seminar kemajuan' else 'Sidang akhir' end)
     || ' baru bisa didaftarkan setelah ' || v_nama || ' lulus dan revisinya dinyatakan selesai. '
     || case
+         when j.id is null and v_ganti is not null then 'Pembimbing 1 atau judul TA Anda diganti pada ' || to_char(v_ganti, 'DD-MM-YYYY')
+                              || ', jadi seminar proposal diulang' || case when v_sebelum = 'seminar_kemajuan' then ' lalu seminar kemajuan' else '' end
+                              || ' (tidak perlu mengambil Metodologi Penelitian lagi).'
          when j.id is null then 'Belum ada catatan ' || v_nama || ' untuk NIM ini. Bila Anda sudah melaluinya sebelum pendaftaran'
                               || ' lewat situs, minta koordinator TA mencatatnya.'
          when j.status in ('terjadwal', 'ditunda') then initcap(v_nama) || ' Anda belum selesai (jadwal '
@@ -5430,7 +9495,7 @@ begin
 end;
 $$;
 
-CREATE FUNCTION public.ta_tetapkan_pembimbing(p_id bigint, p_dosen uuid, p_dosen2 uuid DEFAULT NULL::uuid, p_alasan text DEFAULT NULL::text) RETURNS text
+CREATE FUNCTION public.ta_tetapkan_pembimbing(p_id bigint, p_dosen uuid, p_dosen2 uuid DEFAULT NULL::uuid, p_alasan text DEFAULT NULL::text, p_hapus_lain boolean DEFAULT false) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -5450,22 +9515,487 @@ begin
   if not v_cocok and (v_alasan is null or length(v_alasan) < 5) then
     raise exception 'Pembimbing 1 di luar kelompok keahlian TA: tulis alasannya.'; end if;
   if p.pembimbing_id = p_dosen and (p.data ->> 'pembimbing_2') is not distinct from p_dosen2::text
-     and (v_cocok or (p.data ->> 'alasan_luar_kk') is not distinct from v_alasan) then return 'tetap'; end if;
+     and (v_cocok or (p.data ->> 'alasan_luar_kk') is not distinct from v_alasan)
+     and not (coalesce(p_hapus_lain, false) and p.data ? 'pembimbing_2_lain') then return 'tetap'; end if;   -- 219
   select nama into v_lama from dosen where id = p.pembimbing_id;
   select nama into v_baru from dosen where id = p_dosen;
   select nama into v_dua from dosen where id = p_dosen2;
   select nama into v_oleh from dosen where id = me();
   update pengajuan_mahasiswa set pembimbing_id = p_dosen, diperbarui = now(),
-         data = (data - 'pembimbing_2' - 'alasan_luar_kk')
+         data = ((case when p_dosen2 is null and not coalesce(p_hapus_lain, false) then data else data - 'pembimbing_2_lain' - 'pembimbing_2_instansi' - 'pembimbing_2_jabatan' end) - 'pembimbing_2' - 'alasan_luar_kk')   -- 217, 219
                 || jsonb_strip_nulls(jsonb_build_object('pembimbing_2', p_dosen2::text,
                                                         'alasan_luar_kk', case when v_cocok then null else left(v_alasan, 600) end))
    where id = p.id;
   insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
   values (p.id, p.status, coalesce(v_oleh, 'prodi') || ' (koordinator TA/admin)',
           'Pembimbing 1 ditetapkan: ' || v_baru || case when v_lama is distinct from v_baru then coalesce(' (sebelumnya ' || v_lama || ')', '') else '' end
-          || '; pembimbing 2: ' || coalesce(v_dua, 'tidak ada')
+          || '; pembimbing 2: ' || coalesce(v_dua, case when not coalesce(p_hapus_lain, false) then (p.data ->> 'pembimbing_2_lain') || coalesce(', ' || (p.data ->> 'pembimbing_2_instansi'), '') || ' (di luar daftar)' end, 'tidak ada')
           || case when v_cocok then '' else '. Di luar kelompok keahlian TA: ' || left(v_alasan, 600) end, p.tahap);
   return 'diganti';
+end;
+$$;
+
+CREATE FUNCTION public.ta_tetapkan_penguji(p_id bigint, p_penguji_1 text, p_penguji_2 text DEFAULT NULL::text, p_penguji_2_luar text DEFAULT NULL::text) RETURNS text[]
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  p pengajuan_mahasiswa; j jadwal_ta; v_pb text[]; v_uji text[]; v_nama text; v_teks text;
+  v_p1 text := nullif(btrim(coalesce(p_penguji_1, '')), '');
+  v_p2 text := nullif(btrim(coalesce(p_penguji_2, '')), '');
+  v_luar text := nullif(btrim(regexp_replace(coalesce(p_penguji_2_luar, ''), '\s+', ' ', 'g')), '');
+  x text;
+begin
+  if not koordinator_aktif('koordinator_ta') then
+    raise exception 'Penguji ditetapkan Koordinator TA yang sedang menjabat.'; end if;
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  if p.id is null or p.jenis <> 'ta' or coalesce(p.data ->> 'tahap_ta', '') not in ('seminar_proposal', 'seminar_kemajuan', 'sidang_akhir') then
+    raise exception 'Pengajuan seminar/sidang TA tidak ditemukan.'; end if;
+  select * into j from jadwal_ta where pengajuan_id = p.id;
+  if not (p.status = 'admin' or (p.status = 'disetujui' and j.id is not null and j.status in ('terjadwal', 'ditunda'))) then
+    raise exception 'Penguji ditetapkan setelah pembimbing menyatakan layak maju dan sebelum seminar/sidang selesai.'; end if;
+  if v_p1 is null then raise exception 'Pilih penguji 1.'; end if;
+  if v_p2 is null and v_luar is null then
+    raise exception 'Pilih penguji 2 dari daftar DTPS, atau ketik nama penguji 2 dari luar prodi.'; end if;
+  if v_p2 is not null and v_luar is not null then
+    raise exception 'Penguji 2 cukup satu: pilih dari daftar DTPS atau ketik nama dari luar prodi, bukan keduanya.'; end if;
+  if v_luar is not null and length(v_luar) not between 3 and 300 then
+    raise exception 'Nama penguji 2 dari luar prodi 3 sampai 300 huruf.'; end if;
+  if v_p1 = v_p2 then raise exception 'Penguji 1 dan penguji 2 harus berbeda.'; end if;
+  v_pb := array_remove(array[(select nidn from dosen where id = p.pembimbing_id),
+                             (select nidn from dosen where id::text = p.data ->> 'pembimbing_2')], null);
+  foreach x in array array_remove(array[v_p1, v_p2], null) loop
+    if not exists (select 1 from dosen d where d.nidn = x and d.aktif and d.dtps is true) then
+      raise exception 'Penguji dari prodi harus dosen DTPS aktif (NIDN %).', x; end if;
+    if x = any(v_pb) then raise exception 'Pembimbing tidak bisa menjadi penguji mahasiswanya sendiri.'; end if;
+  end loop;
+  v_uji := array_remove(array[v_p1, v_p2], null);
+  select nama into v_nama from dosen where id = me();
+  update pengajuan_mahasiswa set ta_penguji = v_uji, ta_penguji_luar = v_luar, ta_penguji_oleh = v_nama,
+         ta_penguji_waktu = now(), diperbarui = now()
+   where id = p.id;
+  if j.id is not null then
+    update jadwal_ta set penguji = v_uji, penguji_luar = v_luar, diperbarui = now(), oleh = (select email from dosen where id = me())
+     where id = j.id;
+  end if;
+  v_teks := (select nama from dosen where nidn = v_p1)
+    || case when p.data ->> 'tahap_ta' = 'sidang_akhir' then ' (penguji 1, ketua sidang)' else ' (penguji 1)' end
+    || ', ' || coalesce((select nama from dosen where nidn = v_p2), v_luar) || ' (penguji 2)';
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, coalesce(v_nama, 'Koordinator TA'),
+          case when cardinality(p.ta_penguji) > 0 or p.ta_penguji_luar is not null then 'Penguji diubah: ' else 'Penguji ditetapkan: ' end
+          || v_teks, 'pengajuan');
+  return v_uji;
+end;
+$$;
+
+CREATE FUNCTION public.ta_tolak_nilai_riwayat() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  if exists (select 1 from jadwal_ta j where j.id = new.jadwal_id and j.riwayat) then
+    raise exception 'Sidang ini riwayat dari daftar yudisium; nilainya tidak diisi di situs.';
+  end if;
+  return new;
+end;
+$$;
+
+CREATE FUNCTION public.ta_ubah_ajukan(p_token text, p_jenis text, p_alasan text, p_judul text DEFAULT NULL::text, p_baru1 uuid DEFAULT NULL::uuid, p_pb2 text DEFAULT NULL::text, p_baru2 uuid DEFAULT NULL::uuid) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare s pengajuan_mahasiswa; pen pengajuan_mahasiswa; v_id bigint; v_l1 uuid; v_l2 uuid; v_lain text; v_b2 uuid;
+        v_alasan text := nullif(btrim(coalesce(p_alasan, '')), ''); v_judul text := nullif(btrim(regexp_replace(coalesce(p_judul, ''), '\s+', ' ', 'g')), '');
+begin
+  s := mhs_cari(p_token);
+  if s.id is null then raise exception 'Tautan tidak berlaku. Minta tautan baru di halaman pengajuan.'; end if;
+  pen := ta_ubah_penetapan(s.nim);
+  if pen.id is null then raise exception 'Pembimbing TA Anda belum ditetapkan.'; end if;
+  if exists (select 1 from ta_ubah where pengajuan_id = pen.id and status = 'menunggu') then
+    raise exception 'Masih ada formulir perubahan yang menunggu persetujuan; tunggu atau batalkan dulu.'; end if;
+  if (select count(*) from ta_ubah where pengajuan_id = pen.id and dibuat > now() - interval '24 hours') >= 3 then
+    raise exception 'Sudah 3 formulir dalam 24 jam. Coba lagi besok.'; end if;
+  if length(coalesce(v_alasan, '')) not between 5 and 600 then raise exception 'Tulis alasan (5–600 huruf).'; end if;
+  v_l1 := pen.pembimbing_id;
+  v_l2 := case when coalesce(pen.data ->> 'pembimbing_2', '') ~* '^[0-9a-f-]{36}$' then (pen.data ->> 'pembimbing_2')::uuid end;
+  v_lain := nullif(btrim(coalesce(pen.data ->> 'pembimbing_2_lain', '')), '');
+
+  if p_jenis = 'judul' then
+    if length(coalesce(v_judul, '')) not between 3 and 300 then raise exception 'Tulis judul baru (3–300 huruf).'; end if;
+    if lower(v_judul) = lower(btrim(coalesce(pen.data ->> 'judul', ''))) then raise exception 'Judul baru sama dengan judul sekarang.'; end if;
+    insert into ta_ubah (pengajuan_id, nim, nama, jenis, alasan, judul_lama, judul_baru, lama1, lama2, lama2_lain)
+    values (pen.id, btrim(pen.nim), btrim(pen.nama), 'judul', v_alasan, pen.data ->> 'judul', v_judul, v_l1, v_l2, v_lain)
+    returning id into v_id;
+    insert into ta_ubah_ttd (ubah_id, urut, peran, ke, dosen_id) values (v_id, 1, 'pembimbing', 1, v_l1);
+    if v_l2 is not null then insert into ta_ubah_ttd (ubah_id, urut, peran, ke, dosen_id) values (v_id, 2, 'pembimbing', 2, v_l2); end if;
+  elsif p_jenis = 'pembimbing' then
+    if p_baru1 is null or not exists (select 1 from pembimbing_pilihan() x where x.id = p_baru1) then
+      raise exception 'Pilih pembimbing 1 baru dari daftar.'; end if;
+    if not ta_kk_cocok(pen.data ->> 'kk_ta', (select d.kelompok_keahlian from dosen d where d.id = p_baru1)) then
+      raise exception 'Pembimbing 1 baru harus dari kelompok keahlian TA Anda atau yang berdekatan.'; end if;
+    if coalesce(p_pb2, '') not in ('tetap', 'ganti', 'tanpa') then raise exception 'Pilih pembimbing 2: tetap, ganti, atau tanpa.'; end if;
+    v_b2 := case p_pb2 when 'tetap' then v_l2 when 'ganti' then p_baru2 end;
+    if p_pb2 = 'ganti' and (p_baru2 is null or not exists (select 1 from pembimbing_pilihan() x where x.id = p_baru2)) then
+      raise exception 'Pilih pembimbing 2 baru dari daftar.'; end if;
+    if v_b2 = p_baru1 then raise exception 'Pembimbing 2 harus berbeda dari pembimbing 1.'; end if;
+    if p_baru1 = v_l1 and v_b2 is not distinct from v_l2 and not (p_pb2 = 'tanpa' and v_lain is not null) then
+      raise exception 'Pembimbing tidak berubah.'; end if;
+    insert into ta_ubah (pengajuan_id, nim, nama, jenis, alasan, judul_lama, lama1, lama2, lama2_lain, baru1, baru2, pb2)
+    values (pen.id, btrim(pen.nim), btrim(pen.nama), 'pembimbing', v_alasan, pen.data ->> 'judul', v_l1, v_l2, v_lain, p_baru1, v_b2, p_pb2)
+    returning id into v_id;
+    if v_l1 is not null and v_l1 is distinct from p_baru1 and v_l1 is distinct from v_b2 then
+      insert into ta_ubah_ttd (ubah_id, urut, peran, ke, dosen_id) values (v_id, 1, 'pembimbing_lama', 1, v_l1); end if;
+    if v_l2 is not null and v_l2 is distinct from p_baru1 and v_l2 is distinct from v_b2 then
+      insert into ta_ubah_ttd (ubah_id, urut, peran, ke, dosen_id) values (v_id, 2, 'pembimbing_lama', 2, v_l2); end if;
+    if p_baru1 is distinct from v_l1 and p_baru1 is distinct from v_l2 then
+      insert into ta_ubah_ttd (ubah_id, urut, peran, ke, dosen_id) values (v_id, 3, 'pembimbing_baru', 1, p_baru1); end if;
+    if v_b2 is not null and v_b2 is distinct from v_l1 and v_b2 is distinct from v_l2 then
+      insert into ta_ubah_ttd (ubah_id, urut, peran, ke, dosen_id) values (v_id, 4, 'pembimbing_baru', 2, v_b2); end if;
+  else
+    raise exception 'Jenis perubahan tidak dikenal.';
+  end if;
+  insert into ta_ubah_ttd (ubah_id, urut, peran) values (v_id, 9, 'koordinator');
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (pen.id, pen.status, btrim(pen.nama) || ' (mahasiswa)',
+          case when p_jenis = 'judul' then 'Mengajukan perubahan judul (formulir #' || v_id || '): ' || left(v_judul, 300)
+               else 'Mengajukan penggantian pembimbing (formulir #' || v_id || ')' end || '. Alasan: ' || left(v_alasan, 300), pen.tahap);
+  return v_id;
+end;
+$_$;
+
+CREATE FUNCTION public.ta_ubah_batal(p_token text, p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare s pengajuan_mahasiswa; u ta_ubah;
+begin
+  s := mhs_cari(p_token);
+  if s.id is null then raise exception 'Tautan tidak berlaku.'; end if;
+  select * into u from ta_ubah where id = p_id for update;
+  if u.id is null or upper(btrim(u.nim)) <> upper(btrim(s.nim)) then raise exception 'Formulir tidak ditemukan.'; end if;
+  if u.status <> 'menunggu' then raise exception 'Formulir ini sudah diputuskan.'; end if;
+  update ta_ubah set status = 'dibatalkan', diputuskan = now() where id = u.id;
+  perform ta_ubah_cabut_qr(u.id, 'Formulir dibatalkan mahasiswa');
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  select p.id, p.status, btrim(u.nama) || ' (mahasiswa)', 'Membatalkan formulir perubahan #' || u.id || '.', p.tahap
+    from pengajuan_mahasiswa p where p.id = u.pengajuan_id;
+  return 'dibatalkan';
+end;
+$$;
+
+CREATE FUNCTION public.ta_ubah_cabut_qr(p_id bigint, p_alasan text) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  update ttd_qr set dicabut = now(), alasan_cabut = left(p_alasan, 200)
+   where jenis = 'ta_ubah' and ref_id = p_id and dicabut is null
+$$;
+
+CREATE FUNCTION public.ta_ubah_daftar() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(jsonb_agg(ta_ubah_isi(u) order by (u.status = 'menunggu') desc, u.dibuat desc), '[]'::jsonb)
+    from ta_ubah u
+   where u.id in (select x.id from ta_ubah x
+                   where me() is not null
+                     and (koordinator_aktif('koordinator_ta') or is_admin()
+                          or exists (select 1 from ta_ubah_ttd t where t.ubah_id = x.id and t.dosen_id = me()))
+                     and (x.status = 'menunggu' or x.dibuat > now() - interval '365 days')
+                   order by x.dibuat desc limit 300)
+$$;
+
+CREATE TABLE public.ta_ubah (
+    id bigint NOT NULL,
+    pengajuan_id bigint NOT NULL,
+    nim text NOT NULL,
+    nama text NOT NULL,
+    jenis text NOT NULL,
+    alasan text NOT NULL,
+    judul_lama text,
+    judul_baru text,
+    lama1 uuid,
+    lama2 uuid,
+    lama2_lain text,
+    baru1 uuid,
+    baru2 uuid,
+    pb2 text,
+    status text DEFAULT 'menunggu'::text NOT NULL,
+    catatan text,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    diputuskan timestamp with time zone,
+    CONSTRAINT ta_ubah_alasan_check CHECK (((char_length(alasan) >= 5) AND (char_length(alasan) <= 600))),
+    CONSTRAINT ta_ubah_catatan_check CHECK ((char_length(catatan) <= 600)),
+    CONSTRAINT ta_ubah_jenis_check CHECK ((jenis = ANY (ARRAY['pembimbing'::text, 'judul'::text]))),
+    CONSTRAINT ta_ubah_judul_baru_check CHECK (((judul_baru IS NULL) OR ((char_length(judul_baru) >= 3) AND (char_length(judul_baru) <= 300)))),
+    CONSTRAINT ta_ubah_pb2_check CHECK (((pb2 IS NULL) OR (pb2 = ANY (ARRAY['tetap'::text, 'ganti'::text, 'tanpa'::text])))),
+    CONSTRAINT ta_ubah_status_check CHECK ((status = ANY (ARRAY['menunggu'::text, 'disahkan'::text, 'ditolak'::text, 'dibatalkan'::text])))
+);
+
+CREATE FUNCTION public.ta_ubah_isi(u public.ta_ubah) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select jsonb_build_object(
+    'id', u.id, 'pengajuan_id', u.pengajuan_id, 'nim', u.nim, 'nama', u.nama, 'jenis', u.jenis, 'alasan', u.alasan,
+    'judul_lama', u.judul_lama, 'judul_baru', u.judul_baru, 'pb2', u.pb2, 'status', u.status, 'catatan', u.catatan,
+    'dibuat', u.dibuat, 'diputuskan', u.diputuskan,
+    'kk_ta', (select p.data ->> 'kk_ta' from pengajuan_mahasiswa p where p.id = u.pengajuan_id),
+    'lama1', jsonb_build_object('id', u.lama1, 'nama', ta_ubah_nama(u.lama1)),
+    'lama2', case when u.lama2 is not null then jsonb_build_object('id', u.lama2, 'nama', ta_ubah_nama(u.lama2))
+                  when coalesce(u.lama2_lain, '') <> '' then jsonb_build_object('id', null, 'nama', u.lama2_lain) end,
+    'baru1', case when u.baru1 is not null then jsonb_build_object('id', u.baru1, 'nama', ta_ubah_nama(u.baru1)) end,
+    'baru2', case when u.baru2 is not null then jsonb_build_object('id', u.baru2, 'nama', ta_ubah_nama(u.baru2)) end,
+    'lewat_7_hari', u.dibuat <= now() - interval '7 days',
+    'ttd', coalesce((select jsonb_agg(jsonb_build_object('urut', t.urut, 'peran', t.peran, 'ke', t.ke, 'dosen_id', t.dosen_id,
+        'nama', ta_ubah_nama(t.dosen_id), 'label', ta_ubah_label(t.peran, t.ke, u.jenis), 'keputusan', t.keputusan, 'skala', t.skala,
+        'waktu', t.waktu, 'catatan', t.catatan, 'terlewati', t.terlewati,
+        'kode', case when t.keputusan = 'setuju' then t.kode end) order by t.urut)
+      from ta_ubah_ttd t where t.ubah_id = u.id), '[]'::jsonb))
+$$;
+
+CREATE FUNCTION public.ta_ubah_judul_qr(u public.ta_ubah) RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  select left(case when u.jenis = 'judul' then 'Formulir perubahan judul TA: ' else 'Formulir penggantian pembimbing TA: ' end
+              || u.nama || ' (' || u.nim || ')', 400)
+$$;
+
+CREATE FUNCTION public.ta_ubah_label(p_peran text, p_ke smallint, p_jenis text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select case p_peran when 'pembimbing_lama' then 'Pembimbing ' || p_ke || ' lama'
+                      when 'pembimbing_baru' then 'Pembimbing ' || p_ke || ' baru'
+                      when 'pembimbing' then 'Pembimbing ' || p_ke
+                      else 'Koordinator Tugas Akhir (' || case when p_jenis = 'judul' then 'mengetahui' else 'mengesahkan' end || ')' end
+$$;
+
+CREATE FUNCTION public.ta_ubah_mhs(p_token text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare s pengajuan_mahasiswa; pen pengajuan_mahasiswa; v_p2 uuid;
+begin
+  s := mhs_cari(p_token);
+  if s.id is null or s.jenis <> 'ta' then return null; end if;
+  pen := ta_ubah_penetapan(s.nim);
+  if pen.id is null then return null; end if;
+  v_p2 := case when coalesce(pen.data ->> 'pembimbing_2', '') ~* '^[0-9a-f-]{36}$' then (pen.data ->> 'pembimbing_2')::uuid end;
+  return jsonb_build_object(
+    'penetapan', jsonb_build_object('id', pen.id, 'judul', pen.data ->> 'judul', 'kk_ta', pen.data ->> 'kk_ta',
+      'p1', jsonb_build_object('id', pen.pembimbing_id, 'nama', ta_ubah_nama(pen.pembimbing_id)),
+      'p2', case when v_p2 is not null then jsonb_build_object('id', v_p2, 'nama', ta_ubah_nama(v_p2))
+                 when coalesce(pen.data ->> 'pembimbing_2_lain', '') <> '' then jsonb_build_object('id', null, 'nama', pen.data ->> 'pembimbing_2_lain') end),
+    'ubah', coalesce((select jsonb_agg(ta_ubah_isi(u) order by u.dibuat desc) from ta_ubah u
+                      where u.id in (select id from ta_ubah where pengajuan_id = pen.id order by dibuat desc limit 10)), '[]'::jsonb));
+end;
+$_$;
+
+CREATE FUNCTION public.ta_ubah_nama(p_id uuid) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(nullif(btrim(nama_gelar), ''), nama) from dosen where id = p_id
+$$;
+
+CREATE FUNCTION public.ta_ubah_pembimbing_luar(p_id bigint, p_nama text, p_jabatan text, p_instansi text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  p pengajuan_mahasiswa; v_oleh text; v_lama text; v_baru text;
+  v_nama text := btrim(regexp_replace(coalesce(p_nama, ''), '\s+', ' ', 'g'));
+  v_jab text := nullif(btrim(regexp_replace(coalesce(p_jabatan, ''), '\s+', ' ', 'g')), '');
+  v_ins text := btrim(regexp_replace(coalesce(p_instansi, ''), '\s+', ' ', 'g'));
+  v_luar jsonb;
+begin
+  if not boleh_pengajuan('ta') then raise exception 'Pembimbing 2 diperbaiki koordinator TA atau admin.'; end if;
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  if p.id is null or p.jenis <> 'ta' or coalesce(p.data ->> 'tahap_ta', '') <> 'penetapan_pembimbing' then
+    raise exception 'Pengajuan pembimbing TA tidak ditemukan.'; end if;
+  if p.status in ('ditolak', 'dibatalkan') then raise exception 'Pengajuan ini sudah ditolak atau dibatalkan.'; end if;
+  if coalesce(p.data ->> 'pembimbing_2', '') <> '' or coalesce(p.data ->> 'pembimbing_2_lain', '') = '' then
+    raise exception 'Pembimbing 2 pengajuan ini bukan nama yang diketik mahasiswa.'; end if;
+  if length(v_nama) < 3 or length(v_nama) > 120 then raise exception 'Nama pembimbing 2: 3 sampai 120 huruf.'; end if;
+  if length(v_ins) < 2 or length(v_ins) > 120 then raise exception 'Instansi pembimbing 2: 2 sampai 120 huruf.'; end if;
+  if length(coalesce(v_jab, '')) > 120 then raise exception 'Jabatan pembimbing 2: paling banyak 120 huruf.'; end if;
+  v_lama := concat_ws(', ', p.data ->> 'pembimbing_2_lain', nullif(p.data ->> 'pembimbing_2_jabatan', ''), nullif(p.data ->> 'pembimbing_2_instansi', ''));
+  v_baru := concat_ws(', ', v_nama, v_jab, v_ins);
+  if v_lama = v_baru then return 'tetap'; end if;
+  v_luar := jsonb_strip_nulls(jsonb_build_object('pembimbing_2_lain', v_nama, 'pembimbing_2_jabatan', v_jab, 'pembimbing_2_instansi', v_ins));
+  update pengajuan_mahasiswa set diperbarui = now(),
+         data = (data - 'pembimbing_2_lain' - 'pembimbing_2_jabatan' - 'pembimbing_2_instansi') || v_luar
+   where id = p.id;
+  -- Seminar/sidang berjalan yang memuat pembimbing 2 ketikan (disalin dari penetapan saat dikirim, 217/218).
+  update pengajuan_mahasiswa set diperbarui = now(),
+         data = (data - 'pembimbing_2_lain' - 'pembimbing_2_jabatan' - 'pembimbing_2_instansi') || v_luar
+   where upper(btrim(nim)) = upper(btrim(p.nim)) and jenis = 'ta' and id <> p.id
+     and coalesce(data ->> 'tahap_ta', '') <> 'penetapan_pembimbing' and coalesce(data ->> 'pembimbing_2_lain', '') <> ''
+     and status in ('draf', 'pembimbing', 'admin', 'dikembalikan');
+  select nama into v_oleh from dosen where id = me();
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, coalesce(v_oleh, 'prodi') || ' (koordinator TA/admin)',
+          'Pembimbing 2 (di luar daftar) diperbaiki: ' || v_lama || ' -> ' || v_baru, p.tahap);
+  return 'diubah';
+end;
+$$;
+
+CREATE FUNCTION public.ta_ubah_penetapan(p_nim text) RETURNS public.pengajuan_mahasiswa
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select o.* from pengajuan_mahasiswa o
+   where o.jenis = 'ta' and upper(btrim(o.nim)) = upper(btrim(p_nim)) and o.data ->> 'tahap_ta' = 'penetapan_pembimbing'
+     and o.status = 'disetujui'
+   order by o.diperbarui desc, o.id desc limit 1
+$$;
+
+CREATE FUNCTION public.ta_ubah_putus(p_id bigint, p_setuju boolean, p_skala text DEFAULT NULL::text, p_catatan text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare u ta_ubah; t ta_ubah_ttd; v_kode uuid; v_nama text := ta_ubah_nama(me());
+        v_cat text := nullif(btrim(coalesce(p_catatan, '')), '');
+begin
+  if me() is null then raise exception 'Masuk dulu.'; end if;
+  select * into u from ta_ubah where id = p_id for update;
+  if u.id is null then raise exception 'Formulir tidak ditemukan.'; end if;
+  if u.status <> 'menunggu' then raise exception 'Formulir ini sudah diputuskan.'; end if;
+  select * into t from ta_ubah_ttd where ubah_id = u.id and dosen_id = me() and peran <> 'koordinator'
+     and keputusan is null and not terlewati order by urut limit 1 for update;
+  if t.id is null then raise exception 'Tidak ada tanda tangan Anda yang menunggu pada formulir ini.'; end if;
+  if not coalesce(p_setuju, false) then
+    if length(coalesce(v_cat, '')) < 5 then raise exception 'Tulis alasan penolakan (paling sedikit 5 huruf).'; end if;
+    update ta_ubah_ttd set keputusan = 'tolak', waktu = now(), catatan = left(v_cat, 600) where id = t.id;
+    perform ta_ubah_tolak(u, v_cat, coalesce(v_nama, 'dosen') || ' (' || ta_ubah_label(t.peran, t.ke, u.jenis) || ')');
+    return 'ditolak';
+  end if;
+  if u.jenis = 'judul' and coalesce(p_skala, '') not in ('kecil', 'besar') then
+    raise exception 'Pilih perubahan kecil (seminar tidak diulang) atau besar (seminar proposal diulang).'; end if;
+  insert into ttd_qr (jenis, ref_id, penanda_id, nama, peran, judul, ditandatangani)
+  values ('ta_ubah', u.id, me(), coalesce(v_nama, 'Dosen'), ta_ubah_label(t.peran, t.ke, u.jenis), ta_ubah_judul_qr(u), now())
+  returning kode into v_kode;
+  update ta_ubah_ttd set keputusan = 'setuju', waktu = now(), kode = v_kode, catatan = left(v_cat, 600),
+         skala = case when u.jenis = 'judul' then p_skala end where id = t.id;
+  return 'disetujui';
+end;
+$$;
+
+CREATE FUNCTION public.ta_ubah_sahkan(p_id bigint, p_setuju boolean, p_catatan text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare u ta_ubah; pen pengajuan_mahasiswa; v_kode uuid; v_nama text := ta_ubah_nama(me()); v_besar boolean; v_hari date;
+        v_cat text := nullif(btrim(coalesce(p_catatan, '')), '');
+begin
+  if not koordinator_aktif('koordinator_ta') then raise exception 'Formulir ini disahkan Koordinator TA.'; end if;
+  select * into u from ta_ubah where id = p_id for update;
+  if u.id is null then raise exception 'Formulir tidak ditemukan.'; end if;
+  if u.status <> 'menunggu' then raise exception 'Formulir ini sudah diputuskan.'; end if;
+  if not coalesce(p_setuju, false) then
+    if length(coalesce(v_cat, '')) < 5 then raise exception 'Tulis alasan penolakan (paling sedikit 5 huruf).'; end if;
+    update ta_ubah_ttd set dosen_id = me(), keputusan = 'tolak', waktu = now(), catatan = left(v_cat, 600)
+     where ubah_id = u.id and peran = 'koordinator';
+    perform ta_ubah_tolak(u, v_cat, coalesce(v_nama, 'Koordinator TA') || ' (Koordinator TA)');
+    return 'ditolak';
+  end if;
+  if exists (select 1 from ta_ubah_ttd where ubah_id = u.id and peran in ('pembimbing_baru', 'pembimbing') and keputusan is distinct from 'setuju') then
+    raise exception '%', case when u.jenis = 'judul' then 'Menunggu persetujuan semua pembimbing.' else 'Menunggu persetujuan pembimbing baru.' end; end if;
+  if exists (select 1 from ta_ubah_ttd where ubah_id = u.id and peran = 'pembimbing_lama' and keputusan is null and not terlewati) then
+    v_hari := (u.dibuat + interval '7 days')::date;
+    if u.dibuat > now() - interval '7 days' then
+      raise exception 'Pembimbing lama belum menanggapi. Koordinator TA boleh mengesahkan tanpa tanda tangannya mulai %.', to_char(v_hari, 'DD-MM-YYYY'); end if;
+    update ta_ubah_ttd set terlewati = true, catatan = 'Tidak menanggapi 7 hari sejak diajukan'
+     where ubah_id = u.id and peran = 'pembimbing_lama' and keputusan is null;
+  end if;
+  select * into pen from pengajuan_mahasiswa where id = u.pengajuan_id for update;
+  if pen.id is null or pen.status <> 'disetujui' then raise exception 'Penetapan pembimbing TA mahasiswa ini tidak lagi berlaku.'; end if;
+  if u.jenis = 'pembimbing' then
+    perform ta_ganti_pembimbing(u.pengajuan_id, u.baru1, u.baru2, null,
+      'Formulir penggantian pembimbing #' || u.id || ' (disetujui pembimbing, disahkan Koordinator TA). Alasan: ' || u.alasan,
+      u.pb2 <> 'tetap');
+  else
+    v_besar := exists (select 1 from ta_ubah_ttd where ubah_id = u.id and skala = 'besar');
+    update pengajuan_mahasiswa set diperbarui = now(),
+           data = data || jsonb_build_object('judul', u.judul_baru, 'judul_awal', coalesce(nullif(data ->> 'judul_awal', ''), data ->> 'judul'))
+                       || case when v_besar then jsonb_build_object('ganti_pada', to_char(now() at time zone 'Asia/Jakarta', 'YYYY-MM-DD')) else '{}'::jsonb end
+     where id = pen.id;
+    update pengajuan_mahasiswa set diperbarui = now(), data = data || jsonb_build_object('judul', u.judul_baru)
+     where upper(btrim(nim)) = upper(btrim(pen.nim)) and jenis = 'ta' and id <> pen.id
+       and coalesce(data ->> 'tahap_ta', '') <> 'penetapan_pembimbing' and status in ('draf', 'pembimbing', 'admin', 'dikembalikan');
+    insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+    values (pen.id, pen.status, coalesce(v_nama, 'Koordinator TA') || ' (Koordinator TA)',
+            'Judul diubah (formulir #' || u.id || ', perubahan ' || case when v_besar then 'besar: seminar proposal diulang' else 'kecil' end
+            || '): ' || left(coalesce(u.judul_lama, '-'), 300) || ' -> ' || left(u.judul_baru, 300), pen.tahap);
+  end if;
+  insert into ttd_qr (jenis, ref_id, penanda_id, nama, peran, judul, ditandatangani)
+  values ('ta_ubah', u.id, me(), coalesce(v_nama, 'Koordinator TA'), ta_ubah_label('koordinator', null, u.jenis), ta_ubah_judul_qr(u), now())
+  returning kode into v_kode;
+  update ta_ubah_ttd set dosen_id = me(), keputusan = 'setuju', waktu = now(), kode = v_kode, catatan = left(v_cat, 600)
+   where ubah_id = u.id and peran = 'koordinator';
+  update ta_ubah set status = 'disahkan', diputuskan = now(), catatan = left(v_cat, 600) where id = u.id;
+  return 'disahkan';
+end;
+$$;
+
+CREATE FUNCTION public.ta_ubah_tolak(u public.ta_ubah, p_catatan text, p_oleh text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  update ta_ubah set status = 'ditolak', diputuskan = now(), catatan = left(p_catatan, 600) where id = u.id;
+  perform ta_ubah_cabut_qr(u.id, 'Formulir ditolak');
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  select p.id, p.status, p_oleh, 'Formulir perubahan #' || u.id || ' ditolak: ' || left(p_catatan, 300), p.tahap
+    from pengajuan_mahasiswa p where p.id = u.pengajuan_id;
+end;
+$$;
+
+CREATE FUNCTION public.ta_ubah_tugas() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(jsonb_agg(x order by x ->> 'dibuat'), '[]'::jsonb) from (
+    select jsonb_build_object('id', u.id, 'jenis', u.jenis, 'nama', u.nama, 'nim', u.nim, 'tugas', 'setujui', 'dibuat', u.dibuat) x
+      from ta_ubah u join ta_ubah_ttd t on t.ubah_id = u.id
+     where u.status = 'menunggu' and t.dosen_id = me() and t.peran <> 'koordinator' and t.keputusan is null and not t.terlewati
+    union all
+    select jsonb_build_object('id', u.id, 'jenis', u.jenis, 'nama', u.nama, 'nim', u.nim, 'tugas', 'sahkan', 'dibuat', u.dibuat)
+      from ta_ubah u
+     where u.status = 'menunggu' and koordinator_aktif('koordinator_ta')
+       and not exists (select 1 from ta_ubah_ttd t where t.ubah_id = u.id and t.peran in ('pembimbing_baru', 'pembimbing')
+                         and t.keputusan is distinct from 'setuju')
+       and (u.dibuat <= now() - interval '7 days' or not exists (select 1 from ta_ubah_ttd t where t.ubah_id = u.id
+             and t.peran = 'pembimbing_lama' and t.keputusan is null and not t.terlewati))) s
+$$;
+
+CREATE FUNCTION public.ta_verifikasi_mk_pilihan(p_id bigint, p_sesuai boolean, p_catatan text DEFAULT NULL::text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_cat text := nullif(btrim(coalesce(p_catatan, '')), ''); v_oleh text;
+begin
+  if not boleh_pengajuan('ta') then raise exception 'Verifikasi dilakukan koordinator TA atau admin.'; end if;
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  if p.id is null or p.jenis <> 'ta' or coalesce(p.data ->> 'tahap_ta', '') <> 'penetapan_pembimbing' then
+    raise exception 'Pengajuan pembimbing TA tidak ditemukan.'; end if;
+  if coalesce(p.data ->> 'kurikulum_ta', '') <> 'K26' then raise exception 'Syarat 2 MK pilihan hanya untuk mahasiswa K26.'; end if;
+  if p.status not in ('pembimbing', 'admin') then raise exception 'Verifikasi hanya untuk pengajuan yang sedang diperiksa.'; end if;
+  if p_sesuai is null then raise exception 'Pilih sesuai atau tidak sesuai.'; end if;
+  if not p_sesuai and (v_cat is null or length(v_cat) < 5) then raise exception 'Tulis catatan bila tidak sesuai transkrip, KRS, atau rencana studi.'; end if;
+  select nama into v_oleh from dosen where id = me();
+  update pengajuan_mahasiswa set diperbarui = now(),
+         data = data || jsonb_build_object('mk_pilihan_cek', jsonb_strip_nulls(jsonb_build_object('sesuai', p_sesuai,
+                  'oleh', coalesce(v_oleh, 'prodi'), 'waktu', now(), 'catatan', left(v_cat, 600))))
+   where id = p.id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, catatan, tahap)
+  values (p.id, p.status, coalesce(v_oleh, 'prodi') || ' (koordinator TA/admin)',
+          '2 MK pilihan ' || case when p_sesuai then 'sesuai' else 'TIDAK sesuai' end || ' transkrip/KRS/rencana studi'
+          || coalesce(': ' || left(v_cat, 600), ''), p.tahap);
+  return case when p_sesuai then 'sesuai' else 'tidak_sesuai' end;
 end;
 $$;
 
@@ -5596,6 +10126,361 @@ CREATE FUNCTION public.ts_dari(p date) RETURNS integer
   select extract(year from p)::int + case when extract(month from p) >= 9 then 1 else 0 end
 $$;
 
+CREATE FUNCTION public.ttd_atur_simpan(p_hari integer) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not is_admin() then raise exception 'Lama simpan diatur admin.'; end if;
+  if p_hari is null or p_hari not between 7 and 365 then raise exception 'Lama simpan: 7 sampai 365 hari.'; end if;
+  insert into pengaturan (kunci, nilai, keterangan) values ('ttd_dokumen_simpan_hari', p_hari,
+    'Tanda tangan dokumen: hari berkas disimpan di Drive setelah diputuskan, lalu dihapus otomatis (254, pemilik 2026-12-03)')
+  on conflict (kunci) do update set nilai = excluded.nilai;
+  return p_hari;
+end;
+$$;
+
+CREATE FUNCTION public.ttd_boleh_ajukan() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select is_admin() or (not hanya_baca()
+    and exists (select 1 from dosen d where d.id = me() and d.aktif and d.peran <> 'asesor'));   -- pola 131
+$$;
+
+CREATE FUNCTION public.ttd_dokumen_ajukan(p_judul text, p_catatan text, p_nama text, p_url text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare pj uuid := pejabat_aktif('kaprodi'); baru bigint;
+begin
+  if not ttd_boleh_ajukan() then raise exception 'Dokumen diajukan dosen atau admin prodi yang sudah masuk.'; end if;
+  if pj is null then raise exception 'Belum ada Kaprodi aktif (Penugasan koordinator).'; end if;
+  if char_length(btrim(coalesce(p_judul, ''))) < 3 then raise exception 'Tulis judul dokumen (paling sedikit 3 huruf).'; end if;
+  if coalesce(p_url, '') !~ '^https://(drive|docs)\.google\.com/' then raise exception 'Tautan berkas tidak sah.'; end if;
+  insert into ttd_dokumen (judul, catatan, jabatan, nama_berkas, url, diajukan_oleh)
+  values (btrim(p_judul), nullif(btrim(coalesce(p_catatan, '')), ''), 'kaprodi', left(coalesce(nullif(btrim(p_nama), ''), 'dokumen.pdf'), 200), p_url, me())
+  returning id into baru;
+  return jsonb_build_object('id', baru, 'penanda', ttd_orang(pj));
+end;
+$$;
+
+CREATE FUNCTION public.ttd_dokumen_batalkan(p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  update ttd_dokumen set status = 'dibatalkan', diputuskan = now(), diputuskan_oleh = me()
+   where id = p_id and status = 'menunggu' and (is_admin() or diajukan_oleh = me());
+  if not found then raise exception 'Hanya ajuan Anda yang masih menunggu yang bisa dibatalkan.'; end if;
+  return 'dibatalkan';
+end;
+$$;
+
+CREATE FUNCTION public.ttd_dokumen_dihapus(p_kunci text, p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  update ttd_dokumen d set url = null, dihapus = now()
+   where d.id = p_id and d.url is not null and d.status <> 'menunggu' and d.diputuskan + make_interval(days => ttd_simpan_hari()) <= now();
+  return case when found then 'dihapus' else 'tidak' end;
+end;
+$$;
+
+CREATE FUNCTION public.ttd_dokumen_diunduh(p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  update ttd_dokumen set diunduh = now(), diunduh_oleh = me()
+   where id = p_id and status = 'ditandatangani' and diunduh is null and (is_admin() or diajukan_oleh = me());
+  return case when found then 'dicatat' else 'tidak' end;
+end;
+$$;
+
+CREATE FUNCTION public.ttd_dokumen_hapus(p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_url text; v_oleh uuid;
+begin
+  select url, diajukan_oleh into v_url, v_oleh from ttd_dokumen where id = p_id for update;
+  if not found then raise exception 'Dokumen tidak ditemukan.'; end if;
+  if not (is_admin() or (v_oleh is not null and v_oleh = me())) then raise exception 'Berkas dihapus pengajunya atau admin prodi.'; end if;
+  if v_url is null then raise exception 'Berkas ini sudah dihapus.'; end if;
+  update ttd_dokumen set url = null, dihapus = now(), dihapus_oleh = me(),
+         status = case when status = 'menunggu' then 'dibatalkan' else status end,
+         diputuskan = coalesce(diputuskan, now()), diputuskan_oleh = coalesce(diputuskan_oleh, me())
+   where id = p_id;
+  return v_url;
+end;
+$$;
+
+CREATE FUNCTION public.ttd_dokumen_kedaluwarsa(p_kunci text) RETURNS TABLE(id bigint, url text)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  return query select d.id, d.url from ttd_dokumen d
+    where d.url is not null and d.status <> 'menunggu' and d.diputuskan + make_interval(days => ttd_simpan_hari()) <= now()
+    order by d.id limit 200;
+end;
+$$;
+
+CREATE FUNCTION public.ttd_dokumen_kembalikan(p_id bigint, p_catatan text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare r ttd_dokumen; c text := btrim(coalesce(p_catatan, ''));
+begin
+  select * into r from ttd_dokumen where id = p_id for update;
+  if not found then raise exception 'Dokumen tidak ditemukan.'; end if;
+  if me() is null or pejabat_aktif(r.jabatan) is distinct from me() then
+    raise exception 'Dokumen ini dikembalikan Kaprodi yang sedang menjabat.'; end if;
+  if r.status <> 'menunggu' then raise exception 'Dokumen ini tidak sedang menunggu tanda tangan.'; end if;
+  if char_length(c) < 5 then raise exception 'Tulis alasan dikembalikan untuk admin (paling sedikit 5 huruf).'; end if;
+  update ttd_dokumen set status = 'dikembalikan', diputuskan = now(), diputuskan_oleh = me(), catatan_penanda = left(c, 2000)
+   where id = p_id;
+  return jsonb_build_object('judul', r.judul, 'pengaju', ttd_orang(r.diajukan_oleh));
+end;
+$$;
+
+CREATE FUNCTION public.ttd_dokumen_kode(p_id bigint) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare r ttd_dokumen; x ttd_qr; v_nama text;
+begin
+  select * into r from ttd_dokumen where id = p_id for update;
+  if not found then raise exception 'Dokumen tidak ditemukan.'; end if;
+  if me() is null or pejabat_aktif(r.jabatan) is distinct from me() then
+    raise exception 'Dokumen ini ditandatangani Kaprodi yang sedang menjabat.'; end if;
+  if r.status <> 'menunggu' then raise exception 'Dokumen ini tidak sedang menunggu tanda tangan.'; end if;
+  delete from ttd_qr where jenis = 'dokumen' and ref_id = p_id and ditandatangani is null and penanda_id is distinct from me();
+  select * into x from ttd_qr where jenis = 'dokumen' and ref_id = p_id and ditandatangani is null and penanda_id = me() limit 1;
+  if not found then
+    select coalesce(nullif(btrim(nama_gelar), ''), nama) into v_nama from dosen where id = me();
+    insert into ttd_qr (jenis, ref_id, penanda_id, nama, peran, judul)
+    values ('dokumen', p_id, me(), v_nama, 'Ketua Program Studi', left(r.judul, 400))
+    returning * into x;
+  end if;
+  return jsonb_build_object('kode', x.kode, 'nama', x.nama, 'peran', x.peran);
+end $$;
+
+CREATE FUNCTION public.ttd_dokumen_mendesak(p_id bigint) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not ttd_boleh_ajukan() then raise exception 'Dokumen diajukan dosen atau admin prodi yang sudah masuk.'; end if;
+  update ttd_dokumen set mendesak = true where id = p_id and diajukan_oleh = me() and status = 'menunggu';
+  if not found then raise exception 'Dokumen tidak ditemukan atau bukan ajuan Anda yang menunggu.'; end if;
+  return true;
+end $$;
+
+CREATE FUNCTION public.ttd_dokumen_tandai(p_id bigint, p_url text, p_ttd integer, p_paraf integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare r ttd_dokumen;
+begin
+  select * into r from ttd_dokumen where id = p_id for update;
+  if not found then raise exception 'Dokumen tidak ditemukan.'; end if;
+  if me() is null or pejabat_aktif(r.jabatan) is distinct from me() then
+    raise exception 'Dokumen ini ditandatangani Kaprodi yang sedang menjabat.'; end if;
+  if r.status <> 'menunggu' then raise exception 'Dokumen ini tidak sedang menunggu tanda tangan.'; end if;
+  if coalesce(p_ttd, 0) < 0 or coalesce(p_paraf, 0) < 0 or coalesce(p_ttd, 0) + coalesce(p_paraf, 0) < 1 then
+    raise exception 'Bubuhkan paling sedikit satu tanda tangan atau paraf.'; end if;
+  if coalesce(p_url, '') !~ '^https://(drive|docs)\.google\.com/' then raise exception 'Tautan berkas tidak sah.'; end if;
+  update ttd_qr set ditandatangani = now()
+   where jenis = 'dokumen' and ref_id = p_id and penanda_id = me() and ditandatangani is null;
+  if not found then
+    raise exception 'Kode tanda tangan QR belum disiapkan. Muat ulang halaman (Ctrl+Shift+R), lalu tanda tangani lagi.'; end if;
+  update ttd_dokumen set url = p_url, status = 'ditandatangani', diputuskan = now(), diputuskan_oleh = me(),
+         jumlah_ttd = coalesce(p_ttd, 0), jumlah_paraf = coalesce(p_paraf, 0), catatan_penanda = null
+   where id = p_id;
+  return jsonb_build_object('url_lama', r.url, 'judul', r.judul, 'pengaju', ttd_orang(r.diajukan_oleh), 'simpan_hari', ttd_simpan_hari());
+end;
+$$;
+
+CREATE FUNCTION public.ttd_insentif(p_id bigint) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare k insentif_publikasi; x ttd_qr;
+begin
+  select * into k from insentif_publikasi where id = p_id for update;
+  if not found then raise exception 'Klaim insentif tidak ditemukan.'; end if;
+  if me() is null or k.pengklaim_id is distinct from me() then raise exception 'Formulir ditandatangani pengklaimnya sendiri.'; end if;
+  if k.status = 'cair' then raise exception 'Insentif klaim ini sudah cair; formulirnya tidak ditandatangani ulang.'; end if;
+  x := ttd_qr_insentif_buat(p_id, now(), 'Ditandatangani ulang');
+  return jsonb_build_object('kode', x.kode, 'nama', x.nama, 'peran', x.peran, 'waktu', x.ditandatangani);
+end $$;
+
+CREATE FUNCTION public.ttd_kabar_antrean(p_kunci text, p_menit integer DEFAULT 240) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  return (select coalesce(jsonb_agg(q.x order by q.waktu), '[]'::jsonb) from (
+    select t.waktu, jsonb_build_object('id', r.id, 'status', r.status, 'judul', r.judul, 'nama_berkas', r.nama_berkas,
+             'catatan', r.catatan, 'catatan_penanda', r.catatan_penanda, 'simpan_hari', ttd_simpan_hari(), 'mendesak', r.mendesak,
+             'pengaju', ttd_orang(r.diajukan_oleh), 'pemutus', ttd_orang(r.diputuskan_oleh), 'ke', ttd_orang(t.ke),
+             'lewat', t.ke is null or coalesce(d.email, '') not like '%@%'
+                      or (not r.mendesak and d.terakhir_aktif >= t.waktu)
+                      or (r.status = 'ditandatangani' and r.diunduh is not null)) as x
+      from ttd_dokumen r
+      cross join lateral (select case when r.status = 'menunggu' then r.diajukan else r.diputuskan end as waktu,
+                                 case when r.status = 'menunggu' then pejabat_aktif(r.jabatan) else r.diajukan_oleh end as ke) t
+      left join dosen d on d.id = t.ke
+     where r.status in ('menunggu', 'ditandatangani', 'dikembalikan') and r.dikabari is distinct from r.status
+       and t.waktu is not null and t.waktu > now() - interval '14 days'
+       and (r.mendesak or t.waktu <= now() - make_interval(mins => greatest(coalesce(p_menit, 240), 0)))
+     order by t.waktu limit 50) q);
+end $$;
+
+CREATE FUNCTION public.ttd_kabar_satu(p_kunci text, p_id bigint) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  return (select jsonb_build_object('id', r.id, 'status', r.status, 'judul', r.judul, 'nama_berkas', r.nama_berkas,
+             'catatan', r.catatan, 'catatan_penanda', r.catatan_penanda, 'simpan_hari', ttd_simpan_hari(), 'mendesak', r.mendesak,
+             'pengaju', ttd_orang(r.diajukan_oleh), 'pemutus', ttd_orang(r.diputuskan_oleh),
+             'ke', ttd_orang(case when r.status = 'menunggu' then pejabat_aktif(r.jabatan) else r.diajukan_oleh end),
+             'perlu', r.mendesak and r.status in ('menunggu', 'ditandatangani', 'dikembalikan') and r.dikabari is distinct from r.status)
+    from ttd_dokumen r where r.id = p_id);
+end $$;
+
+CREATE FUNCTION public.ttd_kabar_tandai(p_kunci text, p_id bigint, p_status text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  update ttd_dokumen set dikabari = p_status where id = p_id and status = p_status;
+end $$;
+
+CREATE FUNCTION public.ttd_orang(p uuid) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select jsonb_build_object('nama', coalesce(d.nama_gelar, d.nama), 'email', d.email) from dosen d where d.id = p
+$$;
+
+CREATE FUNCTION public.ttd_qr_cabut_insentif() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if tg_op = 'INSERT' then
+    perform ttd_qr_insentif_buat(new.id, new.diklaim_pada, 'Klaim dibuat ulang');
+    return new;
+  end if;
+  if tg_op = 'DELETE' then
+    update ttd_qr set dicabut = now(), alasan_cabut = 'Klaim insentif dibatalkan'
+     where jenis = 'insentif' and ref_id = old.id and dicabut is null;
+    return old;
+  end if;
+  if new.formulir is distinct from old.formulir then
+    if me() is not null and me() = new.pengklaim_id then
+      perform ttd_qr_insentif_buat(new.id, now(), 'Isian formulir diperbarui pengaju');
+    else
+      update ttd_qr set dicabut = now(), alasan_cabut = 'Isian formulir diubah pemeriksa sesudah ditandatangani'
+       where jenis = 'insentif' and ref_id = new.id and dicabut is null;
+    end if;
+  end if;
+  return new;
+end $$;
+
+CREATE FUNCTION public.ttd_qr_cek(p_kode text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare x ttd_qr; v_bentuk text;
+begin
+  if coalesce(p_kode, '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return jsonb_build_object('ditemukan', false); end if;
+  select * into x from ttd_qr where kode = p_kode::uuid and ditandatangani is not null;
+  if not found then return jsonb_build_object('ditemukan', false); end if;
+  if x.jenis = 'dokumen' then
+    select case when coalesce(d.jumlah_ttd, 0) > 0 and coalesce(d.jumlah_paraf, 0) > 0 then 'ttd_paraf'
+                when coalesce(d.jumlah_paraf, 0) > 0 then 'paraf' else 'ttd' end
+      into v_bentuk from ttd_dokumen d where d.id = x.ref_id;
+  end if;
+  return jsonb_build_object('ditemukan', true, 'jenis', x.jenis, 'judul', x.judul, 'nama', x.nama, 'peran', x.peran,
+    'waktu', x.ditandatangani, 'berlaku', x.dicabut is null, 'dicabut', x.dicabut, 'alasan', x.alasan_cabut, 'bentuk', v_bentuk);
+end $_$;
+
+CREATE TABLE public.ttd_qr (
+    kode uuid DEFAULT gen_random_uuid() NOT NULL,
+    jenis text NOT NULL,
+    ref_id bigint NOT NULL,
+    penanda_id uuid,
+    nama text NOT NULL,
+    peran text NOT NULL,
+    judul text NOT NULL,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    ditandatangani timestamp with time zone,
+    dicabut timestamp with time zone,
+    alasan_cabut text,
+    CONSTRAINT ttd_qr_alasan_cabut_check CHECK ((char_length(alasan_cabut) <= 200)),
+    CONSTRAINT ttd_qr_jenis_check CHECK ((jenis = ANY (ARRAY['insentif'::text, 'dokumen'::text, 'ta_ubah'::text]))),
+    CONSTRAINT ttd_qr_judul_check CHECK ((char_length(judul) <= 400))
+);
+
+CREATE FUNCTION public.ttd_qr_insentif_buat(p_id bigint, p_waktu timestamp with time zone, p_alasan text) RETURNS public.ttd_qr
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare k insentif_publikasi; v_judul text; v_nama text; x ttd_qr;
+begin
+  select * into k from insentif_publikasi where id = p_id;
+  if not found then return null; end if;
+  select judul into v_judul from karya where id = k.karya_id;
+  select coalesce(nullif(btrim(nama_gelar), ''), nama) into v_nama from dosen where id = k.pengklaim_id;
+  update ttd_qr set dicabut = now(), alasan_cabut = p_alasan where jenis = 'insentif' and ref_id = p_id and dicabut is null;
+  insert into ttd_qr (jenis, ref_id, penanda_id, nama, peran, judul, ditandatangani)
+  values ('insentif', p_id, k.pengklaim_id, coalesce(v_nama, 'Pengaju'), 'Pengaju',
+          left('Formulir Pengajuan Insentif Publikasi Dosen: ' || coalesce(v_judul, 'publikasi'), 400), coalesce(p_waktu, now()))
+  returning * into x;
+  return x;
+end $$;
+
+CREATE FUNCTION public.ttd_simpan_hari() RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce((select nilai::int from pengaturan where kunci = 'ttd_dokumen_simpan_hari'), 30)
+$$;
+
+CREATE FUNCTION public.ttd_spesimen_catat(p_jenis text, p_url text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare saya uuid := me(); lama text;
+begin
+  if saya is null then raise exception 'Masuk sebagai dosen terdaftar.'; end if;
+  if p_jenis not in ('ttd', 'paraf') then raise exception 'Jenis spesimen: ttd atau paraf.'; end if;
+  if p_url is null and p_jenis = 'ttd' then raise exception 'Spesimen tanda tangan diganti, tidak dibuang.'; end if;
+  if p_url is not null and p_url !~ '^https://(drive|docs)\.google\.com/' then raise exception 'Tautan spesimen tidak sah.'; end if;
+  insert into ttd_spesimen (dosen_id) values (saya) on conflict (dosen_id) do nothing;
+  if p_jenis = 'ttd' then
+    select ttd_url into lama from ttd_spesimen where dosen_id = saya;
+    update ttd_spesimen set ttd_url = p_url, diperbarui = now() where dosen_id = saya;
+  else
+    select paraf_url into lama from ttd_spesimen where dosen_id = saya;
+    update ttd_spesimen set paraf_url = p_url, diperbarui = now() where dosen_id = saya;
+  end if;
+  return lama;
+end;
+$$;
+
 CREATE FUNCTION public.turunkan_kategori_lkps() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
@@ -5644,6 +10529,13 @@ begin
   end if;
 end $$;
 
+CREATE FUNCTION public.ujian_kelola() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.is_admin() or public.koordinator_aktif('kaprodi')
+$$;
+
 CREATE FUNCTION public.unsur_bukti() RETURNS TABLE(tabel text, baris_id bigint, unsur smallint)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
@@ -5660,14 +10552,581 @@ CREATE FUNCTION public.unsur_bukti() RETURNS TABLE(tabel text, baris_id bigint, 
      and public.me() is not null;
 $$;
 
+CREATE FUNCTION public.usul_lowongan(p_judul text, p_organisasi text, p_jenis text, p_lokasi text, p_deskripsi text, p_tautan text, p_kontak_email text, p_batas date, p_pengusul_nama text, p_pengusul_email text, p_sumber text DEFAULT 'alumni'::text, p_jebakan text DEFAULT NULL::text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare v_judul text := btrim(coalesce(p_judul, '')); v_org text := btrim(coalesce(p_organisasi, ''));
+  v_email text := nullif(lower(btrim(coalesce(p_pengusul_email, ''))), ''); v_nama text := nullif(btrim(coalesce(p_pengusul_nama, '')), '');
+begin
+  if coalesce(btrim(p_jebakan), '') <> '' then return true; end if;
+  if length(v_judul) < 3 or length(v_org) < 2 then raise exception 'Tulis judul lowongan dan nama organisasi.'; end if;
+  if v_nama is null or v_email is null or v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'Tulis nama dan email Anda (tidak ditampilkan; untuk konfirmasi admin prodi).'; end if;
+  if coalesce(p_sumber, 'alumni') not in ('mitra', 'alumni', 'pemangku', 'lainnya') then raise exception 'Sumber tidak dikenal.'; end if;
+  if nullif(btrim(coalesce(p_tautan, '')), '') is null and nullif(btrim(coalesce(p_kontak_email, '')), '') is null then
+    raise exception 'Tulis tautan lamaran atau email kontak perusahaan.'; end if;
+  if nullif(btrim(coalesce(p_tautan, '')), '') !~* '^https://\S+$' then raise exception 'Tautan lamaran harus diawali https://'; end if;
+  if nullif(btrim(coalesce(p_kontak_email, '')), '') !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Email kontak tidak sah.'; end if;
+  if p_batas is not null and p_batas < current_date then raise exception 'Batas lamaran sudah lewat.'; end if;
+  if exists (select 1 from lowongan l where l.status = 'usulan' and lower(l.judul) = lower(v_judul) and lower(l.organisasi) = lower(v_org)
+              and l.diusulkan > now() - interval '24 hours') then raise exception 'Usulan yang sama sudah diterima.'; end if;
+  if (select count(*) from lowongan l where l.diusulkan > now() - interval '1 hour') >= 30 then
+    raise exception 'Terlalu banyak usulan saat ini. Coba lagi satu jam lagi.'; end if;
+  insert into lowongan (judul, organisasi, jenis, lokasi, deskripsi, tautan, kontak_email, batas, sumber, status, pengusul_nama, pengusul_email, diusulkan)
+  values (left(v_judul, 200), left(v_org, 200), coalesce(nullif(p_jenis, ''), 'kerja'), left(nullif(btrim(coalesce(p_lokasi, '')), ''), 200),
+          left(nullif(btrim(coalesce(p_deskripsi, '')), ''), 4000), nullif(btrim(coalesce(p_tautan, '')), ''), nullif(btrim(coalesce(p_kontak_email, '')), ''),
+          p_batas, coalesce(p_sumber, 'alumni'), 'usulan', left(v_nama, 120), left(v_email, 200), now());
+  return true;
+end;
+$_$;
+
+CREATE FUNCTION public.wali_nim(p_nim text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select me() is not null and exists (select 1 from mahasiswa_semester s where s.nim = p_nim and s.wali_id = me())
+$$;
+
+CREATE FUNCTION public.wali_riwayat_mahasiswa(p_nim text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not (boleh_perwalian_semua() or wali_nim(p_nim)) then
+    raise exception 'Riwayat ini hanya untuk dosen wali mahasiswa tersebut, Kaprodi, atau admin prodi.'; end if;
+  return jsonb_build_object(
+    'semester', coalesce((select jsonb_agg(jsonb_build_object('ts', s.ts, 'semester', s.semester, 'sks_total', s.sks_total, 'ipk', s.ipk,
+                    'wali', d.nama) order by s.ts, s.semester = 'Genap')
+                  from mahasiswa_semester s left join dosen d on d.id = s.wali_id where s.nim = p_nim), '[]'::jsonb),
+    'pengajuan', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'jenis', p.jenis, 'judul', mhs_judul(p.jenis, p.data),
+                    'tahap', p.tahap, 'tahap_ta', p.data ->> 'tahap_ta', 'status', p.status, 'dibuat', p.dibuat, 'diperbarui', p.diperbarui)
+                    order by p.dibuat)
+                  from pengajuan_mahasiswa p where p.nim = p_nim and p.status <> 'dibatalkan'), '[]'::jsonb),
+    'dispensasi', coalesce((select jsonb_agg(jsonb_build_object('mulai', x.mulai, 'selesai', x.selesai, 'status', x.status) order by x.mulai)
+                  from kp_dispensasi x join pengajuan_mahasiswa p on p.id = x.pengajuan_id
+                 where p.nim = p_nim and x.status <> 'dibatalkan'), '[]'::jsonb),
+    'jadwal', coalesce((select jsonb_agg(jsonb_build_object('tahap', j.tahap, 'tanggal', j.tanggal, 'status', j.status, 'hasil', j.hasil)
+                    order by j.tanggal)
+                  from jadwal_ta j where upper(btrim(coalesce(j.nim, ''))) = upper(btrim(p_nim))), '[]'::jsonb),
+    'lulus', ta_lulus_pada(p_nim));
+end;
+$$;
+
+CREATE FUNCTION public.yud_cek_bukan_form(p_token text, p_jenis text) RETURNS void
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa;
+begin
+  p := mhs_cari(p_token);
+  if p.jenis = 'yudisium' and p_jenis in ('yud_form_pendaftaran', 'yud_hapus_mk', 'yud_form_fpi') then
+    raise exception 'Butir ini dibuat otomatis dari form di halaman yudisium; tidak diunggah.';
+  end if;
+end;
+$$;
+
+CREATE FUNCTION public.yud_form_boleh_simpan(p public.pengajuan_mahasiswa, p_form text) RETURNS text
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if p.id is null or p.jenis <> 'yudisium' then return 'Pengajuan yudisium tidak ditemukan.'; end if;
+  if p.status not in ('draf', 'admin', 'dikembalikan', 'disetujui') then return 'Pengajuan yudisium ini sudah ditutup.'; end if;
+  if p_form = 'daftar' then
+    if not is_admin() then return 'Form pendaftaran dibuat admin prodi.'; end if;
+    if coalesce(p.data ->> 'ttd_mhs', '') = '' or p.data -> 'form' is null then return 'Mahasiswa belum mengisi form pendaftaran dan spesimen tanda tangan.'; end if;
+    if exists (select 1 from yudisium_berkas y where y.aktif and y.wajib and y.kode <> 'yud_form_pendaftaran'
+                 and not exists (select 1 from pengajuan_berkas b where b.pengajuan_id = p.id and b.jenis = y.kode
+                                   and b.periksa = 'benar' and b.url is not null)) then
+      return 'Semua berkas wajib lain harus benar dulu.'; end if;
+    if p.data ? 'hapus_mk' and not exists (select 1 from pengajuan_berkas b where b.pengajuan_id = p.id and b.jenis = 'yud_hapus_mk'
+                                             and b.periksa = 'benar' and b.url is not null) then
+      return 'Form penghapusan MK diajukan mahasiswa; periksa (benar) dulu.'; end if;
+    if not (p.data ? 'foto_hardcopy') then return 'Centang dulu "Foto hard copy diterima".'; end if;
+    return null;
+  end if;
+  if p_form not in ('hapus_mk', 'fpi') then return 'Form tidak dikenal.'; end if;
+  if not yud_form_selesai(p.data -> p_form, p_form) then return 'Form belum disetujui lengkap.'; end if;
+  if is_admin() or (p_form = 'hapus_mk' and koordinator_aktif('kaprodi'))
+     or (p_form = 'fpi' and me() in ((p.data #>> '{fpi,pb1_id}')::uuid, (p.data #>> '{fpi,pb2_id}')::uuid)) then return null; end if;
+  return 'Anda tidak berhak menyimpan form ini.';
+end;
+$$;
+
+CREATE FUNCTION public.yud_form_selesai(h jsonb, p_form text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select case p_form when 'hapus_mk' then h ? 'sah_wali' and h ? 'sah_kaprodi'
+                     when 'fpi' then h ? 'sah_pb1' and (not (h ? 'pb2_id') or h ? 'sah_pb2') else false end
+$$;
+
+CREATE FUNCTION public.yud_fpi_boleh_baca(p_pengajuan bigint) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select exists (select 1 from pengajuan_mahasiswa p where p.id = p_pengajuan and p.jenis = 'yudisium' and p.data ? 'fpi'
+                   and me() in ((p.data #>> '{fpi,pb1_id}')::uuid, (p.data #>> '{fpi,pb2_id}')::uuid))
+$$;
+
+CREATE FUNCTION public.yud_kode_form(p_form text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select case p_form when 'daftar' then 'yud_form_pendaftaran' when 'hapus_mk' then 'yud_hapus_mk' when 'fpi' then 'yud_form_fpi' end
+$$;
+
+CREATE FUNCTION public.yud_nama_dosen(p_id uuid) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(nullif(nama_gelar, ''), nama) from dosen where id = p_id
+$$;
+
+CREATE FUNCTION public.yud_penanda(p_dosen uuid) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select jsonb_build_object('nama', coalesce(nullif(nama_gelar, ''), nama), 'nip', coalesce(nip, ''), 'waktu', now())
+    from dosen where id = p_dosen
+$$;
+
+CREATE FUNCTION public.yud_peran_form(p public.pengajuan_mahasiswa, p_form text) RETURNS text
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare h jsonb := p.data -> p_form; v_saya uuid := me();
+begin
+  if h is null or not (h ? 'diajukan') or v_saya is null then return null; end if;
+  if p_form = 'hapus_mk' then
+    if not (h ? 'sah_wali') and (h ->> 'wali_id')::uuid = v_saya then return 'wali'; end if;
+    if h ? 'sah_wali' and not (h ? 'sah_kaprodi') and koordinator_aktif('kaprodi') then return 'kaprodi'; end if;
+  elsif p_form = 'fpi' then
+    if not (h ? 'sah_pb1') and (h ->> 'pb1_id')::uuid = v_saya then return 'pb1'; end if;
+    if h ? 'pb2_id' and not (h ? 'sah_pb2') and (h ->> 'pb2_id')::uuid = v_saya then return 'pb2'; end if;
+  end if;
+  return null;
+end;
+$$;
+
+CREATE FUNCTION public.yud_ta_terakhir(p_nim text) RETURNS public.pengajuan_mahasiswa
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select * from pengajuan_mahasiswa
+   where jenis = 'ta' and nim = p_nim and pembimbing_id is not null and status not in ('ditolak', 'dibatalkan')
+   order by (status = 'disetujui') desc, dibuat desc limit 1
+$$;
+
 CREATE FUNCTION public.yudisium_berkas_daftar() RETURNS jsonb
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select coalesce(jsonb_agg(jsonb_build_object('kode', kode, 'label', label, 'keterangan', keterangan, 'wajib', wajib)
-                            order by urut, kode), '[]'::jsonb)
+  select coalesce(jsonb_agg(jsonb_build_object('kode', kode, 'label', label, 'keterangan', keterangan, 'wajib', wajib,
+                            'urut', urut, 'info_url', info_url, 'templat_url', templat_url) order by urut, kode), '[]'::jsonb)
     from yudisium_berkas where aktif
 $$;
+
+CREATE FUNCTION public.yudisium_cek_ganti(p public.pengajuan_mahasiswa, p_jenis text) RETURNS void
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if p.jenis = 'yudisium' and p_jenis <> 'yud_bukti_tambahan' and exists (
+      select 1 from pengajuan_berkas b where b.pengajuan_id = p.id and b.jenis = p_jenis and b.periksa = 'benar') then
+    raise exception 'Berkas "%" sudah diperiksa benar; tidak perlu diunggah lagi.',
+      coalesce((select label from yudisium_berkas where kode = p_jenis), p_jenis); end if;
+end;
+$$;
+
+CREATE FUNCTION public.yudisium_folder_id(p_url text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select substring(p_url from 'folders/([A-Za-z0-9_-]{10,})')
+$$;
+
+CREATE FUNCTION public.yudisium_form_catat(p_id bigint, p_form text, p_url text, p_nama text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare p pengajuan_mahasiswa; v_galat text; v_jenis text := yud_kode_form(p_form); v_baru bigint; v_lengkap boolean;
+        v_oleh text := coalesce(yud_nama_dosen(me()), 'prodi');
+begin
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  v_galat := yud_form_boleh_simpan(p, p_form);
+  if v_galat is not null then raise exception '%', v_galat; end if;
+  if coalesce(p_url, '') !~ '^https://\S+$' then raise exception 'Tautan berkas tidak sah.'; end if;
+  insert into pengajuan_berkas (pengajuan_id, jenis, nama, url, oleh, periksa, diperiksa, diperiksa_oleh)
+  values (p.id, v_jenis, left(coalesce(p_nama, ''), 200), p_url, 'prodi',
+          case when p_form = 'daftar' then 'benar' end, case when p_form = 'daftar' then now() end,
+          case when p_form = 'daftar' then me() end)
+  returning id into v_baru;
+  -- Versi sebelumnya (juga yang sudah benar) digantikan PDF baru.
+  with lama as (delete from pengajuan_berkas b where b.pengajuan_id = p.id and b.jenis = v_jenis and b.id <> v_baru returning b.url, b.tautan)
+  insert into berkas_buang_antre (url, alasan)
+  select url, 'yudisium #' || p.id || ' ' || v_jenis || ' dibuat ulang' from lama where url is not null and not tautan;
+  if p.status in ('draf', 'dikembalikan') then
+    update pengajuan_mahasiswa set status = 'admin', diperbarui = now() where id = p.id;
+    insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+    values (p.id, 'admin', v_oleh, 'pengajuan', 'Form dibuat otomatis; berkas diperiksa admin prodi.');
+    p.status := 'admin';
+  end if;
+  v_lengkap := yudisium_lengkap(p.id);
+  if v_lengkap and p.status = 'admin' then
+    update pengajuan_mahasiswa set status = 'disetujui', diperbarui = now() where id = p.id;
+    insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+    values (p.id, 'disetujui', v_oleh, 'pengajuan', 'Form pendaftaran yudisium dibuat; semua berkas wajib benar (lengkap).');
+    insert into yudisium_kabar (pengajuan_id, berubah) values (p.id, now())
+    on conflict (pengajuan_id) do update set berubah = now();
+  end if;
+  return jsonb_build_object('id', v_baru, 'lengkap', v_lengkap);
+end;
+$_$;
+
+CREATE FUNCTION public.yudisium_form_menunggu() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(jsonb_agg(x order by x ->> 'diajukan'), '[]'::jsonb) from (
+    select jsonb_build_object('id', p.id, 'nim', p.nim, 'nama', p.nama, 'form', f.form, 'peran', yud_peran_form(p, f.form),
+             'isi', (p.data -> f.form) - 'wali_id' - 'pb1_id' - 'pb2_id', 'judul_ta', p.data #>> '{form,judul}',
+             'pb2', (p.data -> f.form) ? 'pb2_id', 'diajukan', p.data #>> array[f.form, 'diajukan'],
+             -- spesimen pemohon dicetak di form penghapusan MK (PDF dibuat Kaprodi saat menyetujui)
+             'ttd_mhs', case when f.form = 'hapus_mk' then p.data ->> 'ttd_mhs' end,
+             'perlu_pdf', yud_form_selesai(p.data -> f.form, f.form) and not exists (select 1 from pengajuan_berkas b
+                where b.pengajuan_id = p.id and b.jenis = yud_kode_form(f.form) and b.url is not null),
+             'artikel', (select b.id from pengajuan_berkas b where b.pengajuan_id = p.id and b.jenis = 'yud_artikel'
+                           and b.url is not null and b.periksa is distinct from 'ditolak' order by b.dibuat desc limit 1)) x
+      from pengajuan_mahasiswa p cross join (values ('hapus_mk'), ('fpi')) f(form)
+     where p.jenis = 'yudisium' and p.status in ('draf', 'admin', 'dikembalikan') and p.data ? f.form
+       and (yud_peran_form(p, f.form) is not null
+            or (yud_form_selesai(p.data -> f.form, f.form) and (is_admin()
+                  or (f.form = 'hapus_mk' and koordinator_aktif('kaprodi'))
+                  or (f.form = 'fpi' and me() in ((p.data #>> '{fpi,pb1_id}')::uuid, (p.data #>> '{fpi,pb2_id}')::uuid)))
+                and not exists (select 1 from pengajuan_berkas b where b.pengajuan_id = p.id and b.jenis = yud_kode_form(f.form)
+                                  and b.url is not null)))
+  ) s
+$$;
+
+CREATE FUNCTION public.yudisium_form_setujui(p_id bigint, p_form text, p_setuju boolean, p_catatan text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_peran text; h jsonb; v_cat text := btrim(coalesce(p_catatan, ''));
+        v_nama text := coalesce(yud_nama_dosen(me()), 'dosen');
+        v_label text := case p_form when 'hapus_mk' then 'Form penghapusan MK' else 'Form pengumpulan draft publikasi' end;
+begin
+  if p_form not in ('hapus_mk', 'fpi') then raise exception 'Form tidak dikenal.'; end if;
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  if p.id is null or p.jenis <> 'yudisium' then raise exception 'Pengajuan yudisium tidak ditemukan.'; end if;
+  v_peran := yud_peran_form(p, p_form);
+  if v_peran is null then raise exception 'Form ini tidak menunggu persetujuan Anda.'; end if;
+  h := p.data -> p_form;
+  if not coalesce(p_setuju, false) then
+    if length(v_cat) < 5 then raise exception 'Tulis catatan untuk mahasiswa (paling sedikit 5 huruf).'; end if;
+    h := (h - 'diajukan' - 'sah_wali' - 'sah_kaprodi' - 'sah_pb1' - 'sah_pb2')
+         || jsonb_build_object('dikembalikan', jsonb_build_object('catatan', left(v_cat, 1000), 'oleh', v_nama, 'waktu', now()));
+    update pengajuan_mahasiswa set data = data || jsonb_build_object(p_form, h), diperbarui = now() where id = p.id;
+    insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+    values (p.id, p.status, v_nama, 'pengajuan', left(v_label || ' dikembalikan: ' || v_cat, 2000));
+    return jsonb_build_object('selesai', false, 'dikembalikan', true);
+  end if;
+  h := (h - 'dikembalikan') || jsonb_build_object('sah_' || v_peran, yud_penanda(me()));
+  if yud_form_selesai(h, p_form) then h := h || jsonb_build_object('kode', coalesce(h ->> 'kode', gen_random_uuid()::text)); end if;
+  update pengajuan_mahasiswa set data = data || jsonb_build_object(p_form, h), diperbarui = now() where id = p.id;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+  values (p.id, p.status, v_nama, 'pengajuan', v_label || ' disetujui (' || v_peran || ').');
+  return jsonb_build_object('selesai', yud_form_selesai(h, p_form), 'kode', h ->> 'kode');
+end;
+$$;
+
+CREATE FUNCTION public.yudisium_form_siap(p_id bigint, p_form text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_galat text;
+begin
+  select * into p from pengajuan_mahasiswa where id = p_id;
+  v_galat := yud_form_boleh_simpan(p, p_form);
+  if v_galat is not null then raise exception '%', v_galat; end if;
+  return jsonb_build_object('id', p.id, 'nim', p.nim, 'nama', p.nama, 'tahun', extract(year from p.dibuat)::int,
+                            'label', (select label from yudisium_berkas where kode = yud_kode_form(p_form)));
+end;
+$$;
+
+CREATE FUNCTION public.yudisium_form_verifikasi(p_kode text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+  select jsonb_build_object('form', f.form, 'nama', p.nama, 'nim', p.nim,
+           'isi', (p.data -> f.form) - 'wali_id' - 'pb1_id' - 'pb2_id' - 'kode' - 'dikembalikan')
+    from pengajuan_mahasiswa p cross join (values ('hapus_mk'), ('fpi')) f(form)
+   where p_kode ~ '^[0-9a-f-]{36}$' and p.jenis = 'yudisium' and p.data #>> array[f.form, 'kode'] = p_kode
+     and yud_form_selesai(p.data -> f.form, f.form)
+   limit 1
+$_$;
+
+CREATE FUNCTION public.yudisium_foto_hardcopy(p_id bigint, p_terima boolean) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare p pengajuan_mahasiswa; v_oleh text := coalesce((select nama from dosen where id = me()), 'admin prodi');
+begin
+  if not is_admin() then raise exception 'Foto hard copy dicentang admin prodi.'; end if;
+  select * into p from pengajuan_mahasiswa where id = p_id for update;
+  if p.id is null or p.jenis <> 'yudisium' then raise exception 'Pengajuan yudisium tidak ditemukan.'; end if;
+  if p.status not in ('draf', 'admin', 'dikembalikan', 'disetujui') then raise exception 'Pengajuan yudisium ini sudah ditutup.'; end if;
+  if coalesce(p_terima, false) = (p.data ? 'foto_hardcopy') then
+    return jsonb_build_object('foto_hardcopy', p.data -> 'foto_hardcopy'); end if;
+  update pengajuan_mahasiswa
+     set data = case when p_terima
+                     then coalesce(data, '{}'::jsonb) || jsonb_build_object('foto_hardcopy', jsonb_build_object('oleh', v_oleh, 'waktu', now()))
+                     else data - 'foto_hardcopy' end,
+         diperbarui = now()
+   where id = p.id returning * into p;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+  values (p.id, p.status, v_oleh, 'pengajuan', case when p_terima then 'Foto hard copy diterima admin prodi.'
+                                                    else 'Centang foto hard copy dibatalkan admin prodi.' end);
+  return jsonb_build_object('foto_hardcopy', p.data -> 'foto_hardcopy');
+end;
+$$;
+
+CREATE FUNCTION public.yudisium_kabar_antre(p_kunci text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'nim', p.nim, 'nama', p.nama, 'email', p.email,
+            'lengkap', p.status = 'disetujui',
+            'periode', (select y.nama from yudisium_periode y where y.id::text = p.data ->> 'periode_id'),
+            'ditolak', (select coalesce(jsonb_agg(jsonb_build_object('label', coalesce(y.label, b.jenis), 'catatan', b.periksa_catatan)
+                          order by coalesce(y.urut, 100), b.id), '[]'::jsonb)
+                          from pengajuan_berkas b left join yudisium_berkas y on y.kode = b.jenis
+                         where b.pengajuan_id = p.id and b.periksa = 'ditolak'),
+            'benar', (select count(*) from pengajuan_berkas b join yudisium_berkas y on y.kode = b.jenis
+                       where b.pengajuan_id = p.id and b.periksa = 'benar' and y.wajib and y.aktif),
+            'wajib', (select count(*) from yudisium_berkas y where y.wajib and y.aktif)) order by k.berubah), '[]'::jsonb)
+    from (select * from yudisium_kabar k
+           where k.berubah > coalesce(k.terkirim, '-infinity'::timestamptz)
+             and (k.terkirim is null or k.terkirim <= now() - interval '1 hour')
+           order by k.berubah limit 50) k
+    join pengajuan_mahasiswa p on p.id = k.pengajuan_id
+   where p.jenis = 'yudisium' and p.status in ('admin', 'disetujui'));
+end;
+$$;
+
+CREATE FUNCTION public.yudisium_kabar_terkirim(p_kunci text, p_id bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not mhs_kunci_sah(p_kunci) then raise exception 'Kunci layanan salah.'; end if;
+  update yudisium_kabar set terkirim = now() where pengajuan_id = p_id;
+  return case when found then 'terkirim' else 'tidak' end;
+end;
+$$;
+
+CREATE FUNCTION public.yudisium_lengkap(p_id bigint) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select not exists (select 1 from yudisium_berkas y where y.aktif and y.wajib
+                       and not exists (select 1 from pengajuan_berkas b where b.pengajuan_id = p_id and b.jenis = y.kode
+                                         and b.periksa = 'benar' and b.url is not null))
+$$;
+
+CREATE FUNCTION public.yudisium_periksa(p_berkas bigint, p_benar boolean, p_catatan text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare b pengajuan_berkas; p pengajuan_mahasiswa; v_cat text := nullif(btrim(coalesce(p_catatan, '')), ''); v_lengkap boolean;
+        v_oleh text := coalesce((select nama from dosen where id = me()), 'admin prodi');
+begin
+  if not is_admin() then raise exception 'Berkas yudisium diperiksa admin prodi.'; end if;
+  select * into b from pengajuan_berkas where id = p_berkas for update;
+  if b.id is null then raise exception 'Berkas tidak ditemukan.'; end if;
+  select * into p from pengajuan_mahasiswa where id = b.pengajuan_id for update;
+  if p.jenis <> 'yudisium' then raise exception 'Bukan berkas yudisium.'; end if;
+  if p.status not in ('admin', 'disetujui') then raise exception 'Pengajuan yudisium ini tidak sedang diperiksa.'; end if;
+  if b.url is null then raise exception 'Berkas ini sudah dihapus.'; end if;
+  if not coalesce(p_benar, false) and length(coalesce(v_cat, '')) < 5 then
+    raise exception 'Tulis alasan berkas ditolak untuk mahasiswa (paling sedikit 5 huruf).'; end if;
+  update pengajuan_berkas set periksa = case when p_benar then 'benar' else 'ditolak' end,
+         periksa_catatan = case when p_benar then null else left(v_cat, 1000) end, diperiksa = now(), diperiksa_oleh = me()
+   where id = b.id;
+  v_lengkap := yudisium_lengkap(p.id);
+  if v_lengkap and p.status = 'admin' then
+    update pengajuan_mahasiswa set status = 'disetujui', diperbarui = now() where id = p.id;
+    insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+    values (p.id, 'disetujui', v_oleh, 'pengajuan', 'Semua berkas wajib sudah diperiksa benar (lengkap).');
+  elsif not v_lengkap and p.status = 'disetujui' then
+    update pengajuan_mahasiswa set status = 'admin', diperbarui = now() where id = p.id;
+    insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+    values (p.id, 'admin', v_oleh, 'pengajuan', left('Berkas ' || coalesce((select label from yudisium_berkas where kode = b.jenis), b.jenis)
+      || ' ditolak sesudah lengkap: ' || coalesce(v_cat, ''), 2000));
+  end if;
+  if not p_benar or (v_lengkap and p.status = 'admin') then
+    insert into yudisium_kabar (pengajuan_id, berubah) values (p.id, now())
+    on conflict (pengajuan_id) do update set berubah = now();
+  end if;
+  return jsonb_build_object('lengkap', v_lengkap, 'status', (select status from pengajuan_mahasiswa where id = p.id));
+end;
+$$;
+
+CREATE FUNCTION public.yudisium_periode_buka() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'nama', nama, 'tutup', tutup) order by tutup, id), '[]'::jsonb)
+    from yudisium_periode where aktif and tutup >= (now() at time zone 'Asia/Jakarta')::date
+$$;
+
+CREATE FUNCTION public.yudisium_pesan_tutup(p public.pengajuan_mahasiswa) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select case when p.jenis = 'yudisium' and p.status = 'disetujui'
+              then 'Berkas yudisium Anda sudah lengkap dan benar; tidak ada yang perlu diunggah lagi.'
+              else 'Pengajuan sedang diperiksa; berkas tidak bisa diubah.' end
+$$;
+
+CREATE FUNCTION public.yudisium_pindah_periode(p_id bigint, p_periode bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v_nama text;
+begin
+  if not is_admin() then raise exception 'Periode yudisium diatur admin prodi.'; end if;
+  select nama into v_nama from yudisium_periode where id = p_periode and aktif;
+  if v_nama is null then raise exception 'Periode yudisium tidak ditemukan atau tidak aktif.'; end if;
+  update pengajuan_mahasiswa set data = coalesce(data, '{}'::jsonb) || jsonb_build_object('periode_id', p_periode), diperbarui = now()
+   where id = p_id and jenis = 'yudisium';
+  if not found then raise exception 'Pengajuan yudisium tidak ditemukan.'; end if;
+  insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+  select id, status, coalesce((select nama from dosen where id = me()), 'admin prodi'), tahap, 'Dipindah ke periode ' || v_nama
+    from pengajuan_mahasiswa where id = p_id;
+  return 'dipindah';
+end $$;
+
+CREATE FUNCTION public.yudisium_salin_buang(p_salinan bigint) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not is_admin() then raise exception 'Salinan berkas yudisium diatur admin prodi.'; end if;
+  update yudisium_salinan set dibuang = now() where id = p_salinan and dibuang is null;
+  return case when found then 'dibuang' else 'tidak' end;
+end;
+$$;
+
+CREATE FUNCTION public.yudisium_salin_catat(p_periode bigint, p_berkas bigint, p_url text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare y yudisium_periode; b pengajuan_berkas; v_folder text;
+begin
+  if not is_admin() then raise exception 'Salinan berkas yudisium dibuat admin prodi.'; end if;
+  select * into y from yudisium_periode where id = p_periode;
+  v_folder := yudisium_folder_id(y.folder_tujuan);
+  if v_folder is null then raise exception 'Periode tanpa folder tujuan.'; end if;
+  select * into b from pengajuan_berkas where id = p_berkas;
+  if b.id is null or b.periksa is distinct from 'benar' then raise exception 'Hanya berkas yang sudah benar yang disalin.'; end if;
+  if coalesce(p_url, '') !~ '^https://\S+$' then raise exception 'Alamat salinan tidak sah.'; end if;
+  insert into yudisium_salinan (periode_id, pengajuan_id, berkas_id, jenis, folder_id, salinan_url, oleh)
+  values (y.id, b.pengajuan_id, b.id, b.jenis, v_folder, p_url, me())
+  on conflict (berkas_id, folder_id) where berkas_id is not null do nothing;
+  return case when found then 'dicatat' else 'sudah' end;
+end;
+$_$;
+
+CREATE FUNCTION public.yudisium_salin_daftar(p_periode bigint) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare y yudisium_periode; v_folder text;
+begin
+  if not is_admin() then raise exception 'Salinan berkas yudisium dibuat admin prodi.'; end if;
+  select * into y from yudisium_periode where id = p_periode;
+  if y.id is null then raise exception 'Periode yudisium tidak ditemukan.'; end if;
+  v_folder := yudisium_folder_id(y.folder_tujuan);
+  if v_folder is null then raise exception 'Isi tautan folder Google Drive fakultas untuk periode ini dulu.'; end if;
+  return jsonb_build_object('folder_id', v_folder, 'folder', y.folder_tujuan,
+    'berkas', (select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'url', b.url, 'tautan', b.tautan, 'nama', b.nama,
+                 'jenis', b.jenis, 'label', coalesce(yb.label, b.jenis), 'urut', coalesce(yb.urut, 99),
+                 'pengajuan_id', p.id, 'nim', p.nim, 'mahasiswa', p.nama) order by p.nim, coalesce(yb.urut, 99), b.id), '[]'::jsonb)
+                 from pengajuan_berkas b join pengajuan_mahasiswa p on p.id = b.pengajuan_id
+                 left join yudisium_berkas yb on yb.kode = b.jenis
+                where p.jenis = 'yudisium' and p.data ->> 'periode_id' = y.id::text and p.status in ('admin', 'disetujui')
+                  and b.periksa = 'benar' and b.url is not null
+                  and not exists (select 1 from yudisium_salinan s where s.berkas_id = b.id and s.folder_id = v_folder)),
+    'lama', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'url', s.salinan_url) order by s.id), '[]'::jsonb)
+               from yudisium_salinan s
+              where s.periode_id = y.id and s.folder_id = v_folder and s.dibuang is null
+                and not exists (select 1 from pengajuan_berkas b where b.id = s.berkas_id and b.periksa = 'benar')),
+    -- Nomor Bukti tambahan yang sudah dipakai per mahasiswa (nama berkas _2, _3, ...).
+    'tambahan', (select coalesce(jsonb_object_agg(x.pengajuan_id::text, x.n), '{}'::jsonb)
+                   from (select s.pengajuan_id, count(*) n from yudisium_salinan s
+                          where s.periode_id = y.id and s.folder_id = v_folder and s.jenis = 'yud_bukti_tambahan'
+                          group by s.pengajuan_id) x));
+end;
+$$;
+
+CREATE FUNCTION public.yudisium_sesudah_unggah(p public.pengajuan_mahasiswa, p_jenis text, p_baru bigint) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if p.jenis <> 'yudisium' then return; end if;
+  if p_jenis <> 'yud_bukti_tambahan' then
+    with lama as (
+      delete from pengajuan_berkas b
+       where b.pengajuan_id = p.id and b.jenis = p_jenis and b.id <> p_baru and b.periksa is distinct from 'benar'
+      returning b.url, b.tautan)
+    insert into berkas_buang_antre (url, alasan)
+    select url, 'yudisium #' || p.id || ' ' || p_jenis || ' diganti' from lama where url is not null and not tautan;
+  end if;
+  if p.status in ('draf', 'dikembalikan') then
+    update pengajuan_mahasiswa set status = 'admin', diperbarui = now() where id = p.id;
+    insert into pengajuan_riwayat (pengajuan_id, status, oleh, tahap, catatan)
+    values (p.id, 'admin', 'mahasiswa', 'pengajuan', 'Berkas mulai diunggah; tiap berkas diperiksa admin prodi.');
+  end if;
+end;
+$$;
+
+CREATE TABLE public.agenda_tugas (
+    id bigint NOT NULL,
+    judul text NOT NULL,
+    keterangan text,
+    kelompok text DEFAULT 'lain'::text NOT NULL,
+    mulai date NOT NULL,
+    tenggat date,
+    tautan text,
+    status text DEFAULT 'terbuka'::text NOT NULL,
+    ulang_tahun integer,
+    asal_id bigint,
+    oleh text,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT agenda_tugas_check CHECK (((tenggat IS NULL) OR (tenggat >= mulai))),
+    CONSTRAINT agenda_tugas_judul_check CHECK (((length(btrim(judul)) >= 3) AND (length(btrim(judul)) <= 200))),
+    CONSTRAINT agenda_tugas_kelompok_check CHECK ((kelompok = ANY (ARRAY['survei'::text, 'akreditasi'::text, 'kurikulum'::text, 'lain'::text]))),
+    CONSTRAINT agenda_tugas_keterangan_check CHECK (((keterangan IS NULL) OR (length(keterangan) <= 2000))),
+    CONSTRAINT agenda_tugas_status_check CHECK ((status = ANY (ARRAY['terbuka'::text, 'selesai'::text, 'diabaikan'::text]))),
+    CONSTRAINT agenda_tugas_tautan_check CHECK (((tautan IS NULL) OR (tautan ~* '^(https://\S+|[a-z0-9-]+\.html(\?\S*)?(#\S*)?)$'::text))),
+    CONSTRAINT agenda_tugas_ulang_tahun_check CHECK (((ulang_tahun IS NULL) OR ((ulang_tahun >= 1) AND (ulang_tahun <= 5))))
+);
+
+ALTER TABLE public.agenda_tugas ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.agenda_tugas_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 CREATE TABLE public.ajuan_bkd (
     id bigint NOT NULL,
@@ -5800,6 +11259,83 @@ ALTER TABLE public.ami_temuan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     CACHE 1
 );
 
+CREATE TABLE public.asisten_lamaran (
+    id bigint NOT NULL,
+    rekrutmen_id bigint NOT NULL,
+    nim text NOT NULL,
+    nama text NOT NULL,
+    email text NOT NULL,
+    ipk numeric(3,2),
+    nilai_mk text,
+    motivasi text NOT NULL,
+    pengalaman text,
+    kode text,
+    status text DEFAULT 'masuk'::text NOT NULL,
+    catatan text,
+    dikirim timestamp with time zone DEFAULT now() NOT NULL,
+    diputuskan timestamp with time zone,
+    oleh text,
+    CONSTRAINT asisten_lamaran_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 1000))),
+    CONSTRAINT asisten_lamaran_email_check CHECK (((email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'::text) AND (length(email) <= 200))),
+    CONSTRAINT asisten_lamaran_ipk_check CHECK (((ipk IS NULL) OR ((ipk >= (0)::numeric) AND (ipk <= (4)::numeric)))),
+    CONSTRAINT asisten_lamaran_motivasi_check CHECK (((length(btrim(motivasi)) >= 20) AND (length(btrim(motivasi)) <= 2000))),
+    CONSTRAINT asisten_lamaran_nama_check CHECK (((length(btrim(nama)) >= 2) AND (length(btrim(nama)) <= 120))),
+    CONSTRAINT asisten_lamaran_nilai_mk_check CHECK (((nilai_mk IS NULL) OR (length(nilai_mk) <= 20))),
+    CONSTRAINT asisten_lamaran_nim_check CHECK ((nim ~ '^[0-9]{6,15}$'::text)),
+    CONSTRAINT asisten_lamaran_pengalaman_check CHECK (((pengalaman IS NULL) OR (length(pengalaman) <= 2000))),
+    CONSTRAINT asisten_lamaran_status_check CHECK ((status = ANY (ARRAY['masuk'::text, 'diterima'::text, 'ditolak'::text, 'mundur'::text])))
+);
+
+ALTER TABLE public.asisten_lamaran ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.asisten_lamaran_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.asisten_rekrutmen (
+    id bigint NOT NULL,
+    judul text NOT NULL,
+    jenis text DEFAULT 'praktikum'::text NOT NULL,
+    laboratorium_id bigint,
+    kurikulum text,
+    kode_mk text,
+    tahun_akademik text NOT NULL,
+    semester text NOT NULL,
+    kuota integer DEFAULT 1 NOT NULL,
+    ipk_min numeric(3,2),
+    syarat text,
+    buka date NOT NULL,
+    tutup date NOT NULL,
+    status text DEFAULT 'draf'::text NOT NULL,
+    pj_dosen_id uuid,
+    sk_surat_id bigint,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT asisten_rekrutmen_check CHECK ((tutup >= buka)),
+    CONSTRAINT asisten_rekrutmen_check1 CHECK (((jenis <> 'praktikum'::text) OR (laboratorium_id IS NOT NULL))),
+    CONSTRAINT asisten_rekrutmen_check2 CHECK (((jenis <> 'mk'::text) OR ((kurikulum IS NOT NULL) AND (kode_mk IS NOT NULL)))),
+    CONSTRAINT asisten_rekrutmen_ipk_min_check CHECK (((ipk_min IS NULL) OR ((ipk_min >= (0)::numeric) AND (ipk_min <= (4)::numeric)))),
+    CONSTRAINT asisten_rekrutmen_jenis_check CHECK ((jenis = ANY (ARRAY['praktikum'::text, 'mk'::text]))),
+    CONSTRAINT asisten_rekrutmen_judul_check CHECK (((length(btrim(judul)) >= 3) AND (length(btrim(judul)) <= 200))),
+    CONSTRAINT asisten_rekrutmen_kuota_check CHECK (((kuota >= 1) AND (kuota <= 100))),
+    CONSTRAINT asisten_rekrutmen_semester_check CHECK ((semester = ANY (ARRAY['Ganjil'::text, 'Genap'::text, 'Pendek'::text]))),
+    CONSTRAINT asisten_rekrutmen_status_check CHECK ((status = ANY (ARRAY['draf'::text, 'buka'::text, 'tutup'::text, 'selesai'::text]))),
+    CONSTRAINT asisten_rekrutmen_syarat_check CHECK (((syarat IS NULL) OR (length(syarat) <= 3000))),
+    CONSTRAINT asisten_rekrutmen_tahun_akademik_check CHECK ((tahun_akademik ~ '^\d{4}/\d{4}$'::text))
+);
+
+ALTER TABLE public.asisten_rekrutmen ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.asisten_rekrutmen_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
 CREATE TABLE public.berhalangan_konfirmasi (
     dosen_id uuid NOT NULL,
     tahun_akademik text NOT NULL,
@@ -5807,6 +11343,22 @@ CREATE TABLE public.berhalangan_konfirmasi (
     dikonfirmasi_pada timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT berhalangan_konfirmasi_semester_check CHECK ((semester = ANY (ARRAY['Ganjil'::text, 'Genap'::text]))),
     CONSTRAINT berhalangan_konfirmasi_tahun_akademik_check CHECK ((tahun_akademik ~ '^\d{4}/\d{4}$'::text))
+);
+
+CREATE TABLE public.berkas_buang_antre (
+    id bigint NOT NULL,
+    url text NOT NULL,
+    alasan text DEFAULT ''::text NOT NULL,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE public.berkas_buang_antre ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.berkas_buang_antre_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 CREATE TABLE public.butir_bukti (
@@ -5942,75 +11494,6 @@ ALTER TABLE public.dokumen ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     CACHE 1
 );
 
-CREATE TABLE public.dosen (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    nidn text NOT NULL,
-    nama text NOT NULL,
-    email text,
-    peran text DEFAULT 'dosen'::text NOT NULL,
-    sinta_id text,
-    scopus_id text,
-    orcid text,
-    aktif boolean DEFAULT true NOT NULL,
-    diubah_pada timestamp with time zone DEFAULT now() NOT NULL,
-    dtps boolean DEFAULT true NOT NULL,
-    pendidikan text,
-    jabatan text,
-    kategori text,
-    riwayat_pendidikan jsonb DEFAULT '[]'::jsonb NOT NULL,
-    bidang_keahlian text,
-    perusahaan text,
-    sesuai_kompetensi_inti boolean,
-    nomor_serdos text,
-    sertifikat jsonb DEFAULT '[]'::jsonb NOT NULL,
-    skip text,
-    stri text,
-    mk_ps_lain text,
-    sesuai_keahlian_mk boolean,
-    tim_penyusun boolean DEFAULT false NOT NULL,
-    kata_kunci text[],
-    topik_keahlian text[],
-    email_alternatif text,
-    foto_url text,
-    kelompok_keahlian text,
-    tugas_belajar text,
-    nip text,
-    nama_gelar text,
-    terakhir_aktif timestamp with time zone,
-    nuptk text,
-    tautan_lain jsonb,
-    boleh_masuk boolean DEFAULT true NOT NULL,
-    tugas_belajar_mulai date,
-    tugas_belajar_selesai date,
-    CONSTRAINT dosen_admin_boleh_masuk_check CHECK (((peran <> 'admin'::text) OR boleh_masuk)),
-    CONSTRAINT dosen_email_isi_check CHECK (((email IS NULL) OR (btrim(email) <> ''::text))),
-    CONSTRAINT dosen_foto_url_check CHECK (((foto_url IS NULL) OR (foto_url ~* '^https://drive\.google\.com/\S+$'::text))),
-    CONSTRAINT dosen_jabatan_check CHECK (((jabatan IS NULL) OR (jabatan = ANY (ARRAY['tenaga_pengajar'::text, 'asisten_ahli'::text, 'lektor'::text, 'lektor_kepala'::text, 'guru_besar'::text])))),
-    CONSTRAINT dosen_kata_kunci_check CHECK (((kata_kunci IS NULL) OR (cardinality(kata_kunci) <= 10))),
-    CONSTRAINT dosen_kategori_check CHECK (((kategori IS NULL) OR (kategori = ANY (ARRAY['tetap'::text, 'tidak_tetap'::text, 'industri'::text])))),
-    CONSTRAINT dosen_kelompok_keahlian_check CHECK (((kelompok_keahlian IS NULL) OR (kelompok_keahlian ~ '^[A-Z0-9]{2,12}$'::text))),
-    CONSTRAINT dosen_nama_gelar_panjang CHECK (((nama_gelar IS NULL) OR ((length(nama_gelar) >= 3) AND (length(nama_gelar) <= 200)))),
-    CONSTRAINT dosen_nip_format CHECK (((nip IS NULL) OR (nip ~ '^[0-9A-Za-z][0-9A-Za-z ./-]{1,38}[0-9A-Za-z]$'::text))),
-    CONSTRAINT dosen_nuptk_format CHECK (((nuptk IS NULL) OR (nuptk ~ '^[0-9A-Za-z][0-9A-Za-z ./-]{1,38}[0-9A-Za-z]$'::text))),
-    CONSTRAINT dosen_pendidikan_check CHECK (((pendidikan IS NULL) OR (pendidikan = ANY (ARRAY['S2'::text, 'S3'::text])))),
-    CONSTRAINT dosen_peran_check CHECK ((peran = ANY (ARRAY['dosen'::text, 'admin'::text, 'asesor'::text, 'pimpinan'::text]))),
-    CONSTRAINT dosen_riwayat_pendidikan_check CHECK ((jsonb_typeof(riwayat_pendidikan) = 'array'::text)),
-    CONSTRAINT dosen_sertifikat_check CHECK ((jsonb_typeof(sertifikat) = 'array'::text)),
-    CONSTRAINT dosen_skip_check CHECK (((skip IS NULL) OR (skip = ANY (ARRAY['IPM'::text, 'IPU'::text])))),
-    CONSTRAINT dosen_tautan_lain_check CHECK (((tautan_lain IS NULL) OR ((jsonb_typeof(tautan_lain) = 'array'::text) AND (jsonb_array_length(tautan_lain) <= 5)))),
-    CONSTRAINT dosen_topik_keahlian_check CHECK (((topik_keahlian IS NULL) OR (cardinality(topik_keahlian) <= 15))),
-    CONSTRAINT dosen_tugas_belajar_bukan_dtps CHECK (((tugas_belajar IS NULL) OR (dtps IS NOT TRUE))),
-    CONSTRAINT dosen_tugas_belajar_panjang CHECK (((tugas_belajar IS NULL) OR ((length(btrim(tugas_belajar)) >= 2) AND (length(btrim(tugas_belajar)) <= 200)))),
-    CONSTRAINT dosen_tugas_belajar_periode_check CHECK (((tugas_belajar_selesai IS NULL) OR (tugas_belajar_mulai IS NULL) OR (tugas_belajar_selesai >= tugas_belajar_mulai))),
-    CONSTRAINT dosen_tugas_belajar_tanggal_check CHECK (((tugas_belajar IS NOT NULL) OR ((tugas_belajar_mulai IS NULL) AND (tugas_belajar_selesai IS NULL))))
-);
-
-COMMENT ON COLUMN public.dosen.boleh_masuk IS 'Boleh masuk situs (155, pemilik 2026-11-22). false = tidak bisa masuk walau email tercatat; tetap ada di daftar dan dihitung akreditasi bila mengampu MK pada TS.';
-
-COMMENT ON COLUMN public.dosen.tugas_belajar_mulai IS 'Mulai tugas belajar (156, pemilik 2026-11-22); tidak dihitung DTPS pada TS yang beririsan.';
-
-COMMENT ON COLUMN public.dosen.tugas_belajar_selesai IS 'Selesai tugas belajar (156); kosong = masih tugas belajar.';
-
 CREATE TABLE public.dosen_ampu_ts (
     dosen_id uuid NOT NULL,
     tahun_akademik text NOT NULL,
@@ -6029,6 +11512,7 @@ CREATE TABLE public.dosen_berhalangan (
     jenis text DEFAULT 'lainnya'::text NOT NULL,
     alasan text,
     diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    diisi_oleh uuid,
     CONSTRAINT dosen_berhalangan_alasan_check CHECK (((alasan IS NULL) OR (length(alasan) <= 200))),
     CONSTRAINT dosen_berhalangan_hari_check CHECK (((hari >= 1) AND (hari <= 7))),
     CONSTRAINT dosen_berhalangan_jenis_check CHECK ((jenis = ANY (ARRAY['prodi_lain'::text, 'institusi'::text, 'luar'::text, 'lainnya'::text]))),
@@ -6055,6 +11539,7 @@ CREATE TABLE public.dosen_berhalangan_rentang (
     jenis text DEFAULT 'lainnya'::text NOT NULL,
     alasan text,
     diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    diisi_oleh uuid,
     CONSTRAINT dosen_berhalangan_rentang_alasan_check CHECK (((alasan IS NULL) OR (length(alasan) <= 200))),
     CONSTRAINT dosen_berhalangan_rentang_check CHECK (((selesai >= mulai) AND ((selesai - mulai) <= 366))),
     CONSTRAINT dosen_berhalangan_rentang_hari_check CHECK (((hari IS NULL) OR ((cardinality(hari) >= 1) AND (cardinality(hari) <= 7)))),
@@ -6080,6 +11565,7 @@ CREATE TABLE public.dosen_berhalangan_tgl (
     jenis text DEFAULT 'lainnya'::text NOT NULL,
     alasan text,
     diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    diisi_oleh uuid,
     CONSTRAINT dosen_berhalangan_tgl_alasan_check CHECK (((alasan IS NULL) OR (length(alasan) <= 200))),
     CONSTRAINT dosen_berhalangan_tgl_jenis_check CHECK ((jenis = ANY (ARRAY['prodi_lain'::text, 'institusi'::text, 'luar'::text, 'lainnya'::text])))
 );
@@ -6151,6 +11637,15 @@ CREATE TABLE public.evaluasi_tindak (
 
 ALTER TABLE public.evaluasi_tindak ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.evaluasi_tindak_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+ALTER TABLE public.galat_halaman ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.galat_halaman_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -6265,8 +11760,10 @@ CREATE TABLE public.insentif_publikasi (
     diklaim_pada timestamp with time zone DEFAULT now() NOT NULL,
     diperbarui timestamp with time zone DEFAULT now() NOT NULL,
     oleh uuid,
+    formulir jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT insentif_pengajuan_status_check CHECK (((status = ANY (ARRAY['diajukan'::text, 'disetujui'::text, 'ditolak'::text, 'cair'::text])) = (pengajuan_id IS NOT NULL))),
     CONSTRAINT insentif_publikasi_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 2000))),
+    CONSTRAINT insentif_publikasi_formulir_objek CHECK (((jsonb_typeof(formulir) = 'object'::text) AND (length((formulir)::text) <= 8000))),
     CONSTRAINT insentif_publikasi_status_check CHECK ((status = ANY (ARRAY['diklaim'::text, 'dikembalikan'::text, 'siap'::text, 'diajukan'::text, 'disetujui'::text, 'ditolak'::text, 'cair'::text])))
 );
 
@@ -6478,6 +11975,7 @@ CREATE TABLE public.karya (
     volume text,
     nomor text,
     halaman text,
+    penulis_luar text[] DEFAULT '{}'::text[] NOT NULL,
     CONSTRAINT karya_bukti_integrasi_check CHECK (((bukti_integrasi IS NULL) OR (bukti_integrasi = ANY (ARRAY['naskah_hibah'::text, 'laporan_akhir'::text, 'publikasi'::text, 'lainnya'::text])))),
     CONSTRAINT karya_bukti_url_check CHECK (((bukti_url IS NULL) OR (bukti_url ~* '^https://[^ ]+\.[^ ]+'::text))),
     CONSTRAINT karya_bulan_check CHECK (((bulan >= 1) AND (bulan <= 12))),
@@ -6491,6 +11989,7 @@ CREATE TABLE public.karya (
     CONSTRAINT karya_mitra_tingkat_check CHECK ((mitra_tingkat = ANY (ARRAY['internasional'::text, 'nasional'::text, 'wilayah_lokal'::text]))),
     CONSTRAINT karya_nomor_check CHECK (((nomor IS NULL) OR (char_length(nomor) <= 40))),
     CONSTRAINT karya_openalex_id_check CHECK (((openalex_id IS NULL) OR (openalex_id ~ '^W[0-9]+$'::text))),
+    CONSTRAINT karya_penulis_luar_cek CHECK (public.penulis_luar_sah(penulis_luar)),
     CONSTRAINT karya_sdgs_check CHECK (((sdgs IS NULL) OR (sdgs <@ ARRAY[(1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint, (7)::smallint, (8)::smallint, (9)::smallint, (10)::smallint, (11)::smallint, (12)::smallint, (13)::smallint, (14)::smallint, (15)::smallint, (16)::smallint, (17)::smallint]))),
     CONSTRAINT karya_skema_wajib CHECK (((kategori <> ALL (ARRAY['penelitian'::text, 'pkm'::text])) OR (skema_kode IS NOT NULL))),
     CONSTRAINT karya_status_check CHECK ((status = ANY (ARRAY['draf'::text, 'diajukan'::text, 'terverifikasi'::text, 'ditolak'::text]))),
@@ -6540,6 +12039,7 @@ CREATE TABLE public.karya_mahasiswa (
     peran text DEFAULT 'anggota'::text NOT NULL,
     korespondensi boolean DEFAULT false NOT NULL,
     ditambahkan_pada timestamp with time zone DEFAULT now() NOT NULL,
+    sipil boolean DEFAULT false NOT NULL,
     CONSTRAINT km_peran_check CHECK ((peran = ANY (ARRAY['penulis_pertama'::text, 'anggota'::text, 'ketua'::text])))
 );
 
@@ -6588,9 +12088,10 @@ CREATE TABLE public.kegiatan (
     oleh text,
     dibuat timestamp with time zone DEFAULT now() NOT NULL,
     diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    rapat_id bigint,
     CONSTRAINT kegiatan_check CHECK (((selesai IS NULL) OR (selesai >= mulai))),
     CONSTRAINT kegiatan_check1 CHECK (((jam_selesai IS NULL) OR (jam_mulai IS NOT NULL))),
-    CONSTRAINT kegiatan_jenis_check CHECK ((jenis = ANY (ARRAY['ami'::text, 'akademik'::text, 'yudisium'::text, 'wisuda'::text, 'seminar'::text, 'rapat_luar'::text, 'mengawas'::text, 'sidang'::text, 'piket'::text, 'penugasan'::text, 'lain'::text]))),
+    CONSTRAINT kegiatan_jenis_check CHECK ((jenis = ANY (ARRAY['ami'::text, 'akademik'::text, 'yudisium'::text, 'wisuda'::text, 'seminar'::text, 'rapat_prodi'::text, 'rapat_luar'::text, 'mengawas'::text, 'sidang'::text, 'piket'::text, 'penugasan'::text, 'lain'::text]))),
     CONSTRAINT kegiatan_judul_check CHECK (((length(TRIM(BOTH FROM judul)) >= 2) AND (length(TRIM(BOTH FROM judul)) <= 300))),
     CONSTRAINT kegiatan_keterangan_check CHECK (((keterangan IS NULL) OR (length(keterangan) <= 2000))),
     CONSTRAINT kegiatan_tautan_check CHECK (((tautan IS NULL) OR (tautan ~* '^https?://\S+$'::text))),
@@ -6604,6 +12105,27 @@ CREATE TABLE public.kegiatan_dosen (
 
 ALTER TABLE public.kegiatan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.kegiatan_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.kelas_batal (
+    id bigint NOT NULL,
+    kelas_id bigint NOT NULL,
+    tanggal date NOT NULL,
+    alasan text NOT NULL,
+    pengganti date,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT kelas_batal_alasan_check CHECK (((length(btrim(alasan)) >= 3) AND (length(btrim(alasan)) <= 500))),
+    CONSTRAINT kelas_batal_check CHECK (((pengganti IS NULL) OR (pengganti <> tanggal)))
+);
+
+ALTER TABLE public.kelas_batal ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.kelas_batal_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -6650,6 +12172,35 @@ ALTER TABLE public.kelas_kuliah ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY
     CACHE 1
 );
 
+CREATE TABLE public.kelas_pertemuan (
+    id bigint NOT NULL,
+    kelas_id bigint NOT NULL,
+    pertemuan_ke integer NOT NULL,
+    tanggal date NOT NULL,
+    dosen_id uuid,
+    pengajar text,
+    materi text NOT NULL,
+    materi_rps text,
+    catatan text,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT kelas_pertemuan_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 1000))),
+    CONSTRAINT kelas_pertemuan_check CHECK (((dosen_id IS NOT NULL) OR (pengajar IS NOT NULL))),
+    CONSTRAINT kelas_pertemuan_materi_check CHECK (((length(btrim(materi)) >= 3) AND (length(btrim(materi)) <= 2000))),
+    CONSTRAINT kelas_pertemuan_materi_rps_check CHECK (((materi_rps IS NULL) OR (length(materi_rps) <= 2000))),
+    CONSTRAINT kelas_pertemuan_pengajar_check CHECK (((pengajar IS NULL) OR ((length(btrim(pengajar)) >= 2) AND (length(btrim(pengajar)) <= 120)))),
+    CONSTRAINT kelas_pertemuan_pertemuan_ke_check CHECK (((pertemuan_ke >= 1) AND (pertemuan_ke <= 32)))
+);
+
+ALTER TABLE public.kelas_pertemuan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.kelas_pertemuan_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
 CREATE TABLE public.koordinator (
     id bigint NOT NULL,
     dosen_id uuid NOT NULL,
@@ -6672,6 +12223,64 @@ CREATE TABLE public.koordinator (
 
 ALTER TABLE public.koordinator ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.koordinator_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.kp_bimbingan (
+    id bigint NOT NULL,
+    pengajuan_id bigint NOT NULL,
+    tanggal date NOT NULL,
+    cara text NOT NULL,
+    pembimbing_id uuid,
+    topik text NOT NULL,
+    arahan text DEFAULT ''::text NOT NULL,
+    status text DEFAULT 'menunggu'::text NOT NULL,
+    catatan_pembimbing text,
+    konfirmasi_oleh text,
+    konfirmasi_pada timestamp with time zone,
+    diajukan timestamp with time zone DEFAULT now() NOT NULL,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT kp_bimbingan_arahan_check CHECK ((length(arahan) <= 2000)),
+    CONSTRAINT kp_bimbingan_cara_check CHECK ((cara = ANY (ARRAY['tatap_muka'::text, 'daring'::text]))),
+    CONSTRAINT kp_bimbingan_catatan_pembimbing_check CHECK (((catatan_pembimbing IS NULL) OR (length(catatan_pembimbing) <= 1000))),
+    CONSTRAINT kp_bimbingan_status_check CHECK ((status = ANY (ARRAY['menunggu'::text, 'dikonfirmasi'::text, 'dikembalikan'::text]))),
+    CONSTRAINT kp_bimbingan_topik_check CHECK (((length(btrim(topik)) >= 5) AND (length(btrim(topik)) <= 1000)))
+);
+
+ALTER TABLE public.kp_bimbingan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.kp_bimbingan_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.kp_dispensasi (
+    id bigint NOT NULL,
+    pengajuan_id bigint NOT NULL,
+    mulai date NOT NULL,
+    selesai date NOT NULL,
+    matkul jsonb DEFAULT '[]'::jsonb NOT NULL,
+    status text DEFAULT 'menunggu'::text NOT NULL,
+    catatan text,
+    sah jsonb,
+    kode_verifikasi uuid,
+    diajukan timestamp with time zone DEFAULT now() NOT NULL,
+    diputuskan timestamp with time zone,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT kp_dispensasi_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 1000))),
+    CONSTRAINT kp_dispensasi_check CHECK ((selesai >= mulai)),
+    CONSTRAINT kp_dispensasi_status_check CHECK ((status = ANY (ARRAY['menunggu'::text, 'disetujui'::text, 'dikembalikan'::text, 'dibatalkan'::text])))
+);
+
+ALTER TABLE public.kp_dispensasi ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.kp_dispensasi_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -6710,6 +12319,31 @@ ALTER TABLE public.kp_kuota ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     CACHE 1
 );
 
+CREATE TABLE public.kp_seminar (
+    pengajuan_id bigint NOT NULL,
+    tanggal date,
+    jam_mulai time without time zone,
+    jam_selesai time without time zone,
+    ruang text,
+    tautan_daring text,
+    terlaksana boolean DEFAULT false NOT NULL,
+    berita_acara text,
+    nilai_prodi jsonb,
+    nilai_instansi jsonb,
+    final_url text,
+    final_status text DEFAULT 'belum'::text NOT NULL,
+    final_catatan text,
+    dikecualikan boolean DEFAULT false NOT NULL,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    oleh text,
+    CONSTRAINT kp_seminar_berita_acara_check CHECK (((berita_acara IS NULL) OR (length(berita_acara) <= 3000))),
+    CONSTRAINT kp_seminar_final_catatan_check CHECK (((final_catatan IS NULL) OR (length(final_catatan) <= 1000))),
+    CONSTRAINT kp_seminar_final_status_check CHECK ((final_status = ANY (ARRAY['belum'::text, 'menunggu'::text, 'revisi'::text, 'disetujui'::text]))),
+    CONSTRAINT kp_seminar_final_url_check CHECK (((final_url IS NULL) OR (final_url ~ '^https://\S+$'::text))),
+    CONSTRAINT kp_seminar_ruang_check CHECK (((ruang IS NULL) OR (length(ruang) <= 200))),
+    CONSTRAINT kp_seminar_tautan_daring_check CHECK (((tautan_daring IS NULL) OR (tautan_daring ~ '^https://\S+$'::text)))
+);
+
 CREATE TABLE public.kp_tolak_instansi (
     id bigint NOT NULL,
     pengajuan_id bigint NOT NULL,
@@ -6736,6 +12370,260 @@ CREATE TABLE public.kunjungan_publik (
     CONSTRAINT kunjungan_publik_halaman_check CHECK ((halaman ~ '^[a-z0-9._/:-]{1,100}$'::text)),
     CONSTRAINT kunjungan_publik_peristiwa_check CHECK ((peristiwa = ANY (ARRAY['lihat'::text, 'kuis_selesai'::text, 'daftar_klik'::text]))),
     CONSTRAINT kunjungan_publik_rujukan_check CHECK ((rujukan = ANY (ARRAY['langsung'::text, 'internal'::text, 'google'::text, 'bing'::text, 'instagram'::text, 'facebook'::text, 'whatsapp'::text, 'linkedin'::text, 'youtube'::text, 'tiktok'::text, 'x'::text, 'kampus'::text, 'lainnya'::text])))
+);
+
+CREATE TABLE public.lab_alat (
+    id bigint NOT NULL,
+    laboratorium_id bigint NOT NULL,
+    nama text NOT NULL,
+    merek_tipe text,
+    jumlah integer DEFAULT 1 NOT NULL,
+    kondisi text DEFAULT 'baik'::text NOT NULL,
+    lokasi text,
+    kalibrasi_perlu boolean DEFAULT false NOT NULL,
+    kalibrasi_terakhir date,
+    kalibrasi_bulan integer,
+    catatan text,
+    bukti_url text,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    boleh_dipinjam boolean DEFAULT false NOT NULL,
+    CONSTRAINT lab_alat_bukti_url_check CHECK (((bukti_url IS NULL) OR (bukti_url ~* '^https://\S+$'::text))),
+    CONSTRAINT lab_alat_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 1000))),
+    CONSTRAINT lab_alat_jumlah_check CHECK (((jumlah >= 0) AND (jumlah <= 100000))),
+    CONSTRAINT lab_alat_kalibrasi_bulan_check CHECK (((kalibrasi_bulan IS NULL) OR ((kalibrasi_bulan >= 1) AND (kalibrasi_bulan <= 120)))),
+    CONSTRAINT lab_alat_kondisi_check CHECK ((kondisi = ANY (ARRAY['baik'::text, 'perlu_perbaikan'::text, 'rusak'::text]))),
+    CONSTRAINT lab_alat_lokasi_check CHECK (((lokasi IS NULL) OR (length(lokasi) <= 120))),
+    CONSTRAINT lab_alat_merek_tipe_check CHECK (((merek_tipe IS NULL) OR (length(merek_tipe) <= 200))),
+    CONSTRAINT lab_alat_nama_check CHECK (((length(btrim(nama)) >= 2) AND (length(btrim(nama)) <= 200)))
+);
+
+ALTER TABLE public.lab_alat ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.lab_alat_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.lab_induksi_k3 (
+    id bigint NOT NULL,
+    laboratorium_id bigint NOT NULL,
+    tanggal date NOT NULL,
+    materi text NOT NULL,
+    pemateri text,
+    peserta_nim text[] DEFAULT '{}'::text[] NOT NULL,
+    jumlah_lain integer DEFAULT 0 NOT NULL,
+    bukti_url text,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lab_induksi_k3_bukti_url_check CHECK (((bukti_url IS NULL) OR (bukti_url ~* '^https://\S+$'::text))),
+    CONSTRAINT lab_induksi_k3_jumlah_lain_check CHECK (((jumlah_lain >= 0) AND (jumlah_lain <= 1000))),
+    CONSTRAINT lab_induksi_k3_materi_check CHECK (((length(btrim(materi)) >= 3) AND (length(btrim(materi)) <= 1000))),
+    CONSTRAINT lab_induksi_k3_pemateri_check CHECK (((pemateri IS NULL) OR (length(pemateri) <= 200))),
+    CONSTRAINT lab_induksi_k3_peserta_nim_check CHECK ((cardinality(peserta_nim) <= 300))
+);
+
+ALTER TABLE public.lab_induksi_k3 ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.lab_induksi_k3_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.lab_klien (
+    id bigint NOT NULL,
+    laboratorium_id bigint NOT NULL,
+    instansi text NOT NULL,
+    pekerjaan text NOT NULL,
+    tahun integer NOT NULL,
+    boleh_tampil boolean DEFAULT false NOT NULL,
+    keterangan text,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lab_klien_instansi_check CHECK (((length(btrim(instansi)) >= 2) AND (length(btrim(instansi)) <= 200))),
+    CONSTRAINT lab_klien_keterangan_check CHECK (((keterangan IS NULL) OR (length(keterangan) <= 500))),
+    CONSTRAINT lab_klien_pekerjaan_check CHECK (((length(btrim(pekerjaan)) >= 2) AND (length(btrim(pekerjaan)) <= 300))),
+    CONSTRAINT lab_klien_tahun_check CHECK (((tahun >= 1990) AND (tahun <= 2100)))
+);
+
+ALTER TABLE public.lab_klien ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.lab_klien_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.lab_layanan (
+    id bigint NOT NULL,
+    laboratorium_id bigint NOT NULL,
+    nama text NOT NULL,
+    metode text,
+    satuan text,
+    tarif numeric(14,0),
+    lama_kerja text,
+    syarat_contoh text,
+    keterangan text,
+    urutan integer DEFAULT 100 NOT NULL,
+    tampil boolean DEFAULT true NOT NULL,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lab_layanan_keterangan_check CHECK (((keterangan IS NULL) OR (length(keterangan) <= 500))),
+    CONSTRAINT lab_layanan_lama_kerja_check CHECK (((lama_kerja IS NULL) OR (length(lama_kerja) <= 60))),
+    CONSTRAINT lab_layanan_metode_check CHECK (((metode IS NULL) OR (length(metode) <= 200))),
+    CONSTRAINT lab_layanan_nama_check CHECK (((length(btrim(nama)) >= 2) AND (length(btrim(nama)) <= 200))),
+    CONSTRAINT lab_layanan_satuan_check CHECK (((satuan IS NULL) OR (length(satuan) <= 60))),
+    CONSTRAINT lab_layanan_syarat_contoh_check CHECK (((syarat_contoh IS NULL) OR (length(syarat_contoh) <= 500))),
+    CONSTRAINT lab_layanan_tarif_check CHECK (((tarif IS NULL) OR ((tarif >= (0)::numeric) AND (tarif <= ('999999999999'::bigint)::numeric))))
+);
+
+ALTER TABLE public.lab_layanan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.lab_layanan_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.lab_perawatan (
+    id bigint NOT NULL,
+    alat_id bigint NOT NULL,
+    tanggal date NOT NULL,
+    jenis text NOT NULL,
+    uraian text NOT NULL,
+    kondisi_sesudah text,
+    bukti_url text,
+    oleh text,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lab_perawatan_bukti_url_check CHECK (((bukti_url IS NULL) OR (bukti_url ~* '^https://\S+$'::text))),
+    CONSTRAINT lab_perawatan_jenis_check CHECK ((jenis = ANY (ARRAY['perawatan'::text, 'perbaikan'::text, 'kalibrasi'::text]))),
+    CONSTRAINT lab_perawatan_kondisi_sesudah_check CHECK (((kondisi_sesudah IS NULL) OR (kondisi_sesudah = ANY (ARRAY['baik'::text, 'perlu_perbaikan'::text, 'rusak'::text])))),
+    CONSTRAINT lab_perawatan_uraian_check CHECK (((length(btrim(uraian)) >= 3) AND (length(btrim(uraian)) <= 1000)))
+);
+
+ALTER TABLE public.lab_perawatan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.lab_perawatan_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.lab_permintaan (
+    id bigint NOT NULL,
+    laboratorium_id bigint NOT NULL,
+    layanan_id bigint,
+    layanan_nama text NOT NULL,
+    nama text NOT NULL,
+    instansi text,
+    email text NOT NULL,
+    telepon text,
+    jumlah_contoh integer,
+    rincian text NOT NULL,
+    rencana_tanggal date,
+    status text DEFAULT 'baru'::text NOT NULL,
+    catatan text,
+    kode text NOT NULL,
+    diajukan_pada timestamp with time zone DEFAULT now() NOT NULL,
+    diubah_pada timestamp with time zone,
+    selesai_pada timestamp with time zone,
+    dikabari_pada timestamp with time zone,
+    oleh text,
+    CONSTRAINT lab_permintaan_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 1000))),
+    CONSTRAINT lab_permintaan_check CHECK (((status <> 'ditolak'::text) OR (length(btrim(COALESCE(catatan, ''::text))) >= 5))),
+    CONSTRAINT lab_permintaan_email_check CHECK (((email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'::text) AND (length(email) <= 200))),
+    CONSTRAINT lab_permintaan_instansi_check CHECK (((instansi IS NULL) OR (length(instansi) <= 200))),
+    CONSTRAINT lab_permintaan_jumlah_contoh_check CHECK (((jumlah_contoh IS NULL) OR ((jumlah_contoh >= 1) AND (jumlah_contoh <= 100000)))),
+    CONSTRAINT lab_permintaan_layanan_nama_check CHECK (((length(btrim(layanan_nama)) >= 2) AND (length(btrim(layanan_nama)) <= 200))),
+    CONSTRAINT lab_permintaan_nama_check CHECK (((length(btrim(nama)) >= 2) AND (length(btrim(nama)) <= 120))),
+    CONSTRAINT lab_permintaan_rincian_check CHECK (((length(btrim(rincian)) >= 10) AND (length(btrim(rincian)) <= 2000))),
+    CONSTRAINT lab_permintaan_status_check CHECK ((status = ANY (ARRAY['baru'::text, 'diproses'::text, 'selesai'::text, 'ditolak'::text, 'batal'::text]))),
+    CONSTRAINT lab_permintaan_telepon_check CHECK (((telepon IS NULL) OR (telepon ~ '^[0-9+() .-]{6,30}$'::text)))
+);
+
+ALTER TABLE public.lab_permintaan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.lab_permintaan_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.lab_pinjam (
+    id bigint NOT NULL,
+    alat_id bigint NOT NULL,
+    peminjam text NOT NULL,
+    nim text,
+    keperluan text,
+    jumlah integer DEFAULT 1 NOT NULL,
+    tanggal_pinjam date NOT NULL,
+    rencana_kembali date,
+    kembali_pada date,
+    kondisi_kembali text,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    status text DEFAULT 'dipinjam'::text NOT NULL,
+    email text,
+    kode text,
+    catatan text,
+    diajukan_pada timestamp with time zone,
+    diputuskan_pada timestamp with time zone,
+    CONSTRAINT lab_pinjam_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 1000))),
+    CONSTRAINT lab_pinjam_check CHECK (((rencana_kembali IS NULL) OR (rencana_kembali >= tanggal_pinjam))),
+    CONSTRAINT lab_pinjam_check1 CHECK (((kembali_pada IS NULL) OR (kembali_pada >= tanggal_pinjam))),
+    CONSTRAINT lab_pinjam_email_check CHECK (((email IS NULL) OR ((email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'::text) AND (length(email) <= 200)))),
+    CONSTRAINT lab_pinjam_jumlah_check CHECK (((jumlah >= 1) AND (jumlah <= 1000))),
+    CONSTRAINT lab_pinjam_keperluan_check CHECK (((keperluan IS NULL) OR (length(keperluan) <= 300))),
+    CONSTRAINT lab_pinjam_kondisi_kembali_check CHECK (((kondisi_kembali IS NULL) OR (kondisi_kembali = ANY (ARRAY['baik'::text, 'perlu_perbaikan'::text, 'rusak'::text])))),
+    CONSTRAINT lab_pinjam_nim_check CHECK (((nim IS NULL) OR (nim ~ '^[0-9]{6,15}$'::text))),
+    CONSTRAINT lab_pinjam_peminjam_check CHECK (((length(btrim(peminjam)) >= 2) AND (length(btrim(peminjam)) <= 120))),
+    CONSTRAINT lab_pinjam_status_check CHECK ((status = ANY (ARRAY['diajukan'::text, 'disetujui'::text, 'ditolak'::text, 'dipinjam'::text, 'kembali'::text, 'batal'::text]))),
+    CONSTRAINT lab_pinjam_tolak_check CHECK (((status <> 'ditolak'::text) OR (length(btrim(COALESCE(catatan, ''::text))) >= 5)))
+);
+
+ALTER TABLE public.lab_pinjam ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.lab_pinjam_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.lab_sertifikat (
+    id bigint NOT NULL,
+    laboratorium_id bigint NOT NULL,
+    nama text NOT NULL,
+    penerbit text,
+    nomor text,
+    ruang_lingkup text,
+    berlaku_sampai date,
+    tautan text,
+    tampil boolean DEFAULT true NOT NULL,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lab_sertifikat_nama_check CHECK (((length(btrim(nama)) >= 2) AND (length(btrim(nama)) <= 200))),
+    CONSTRAINT lab_sertifikat_nomor_check CHECK (((nomor IS NULL) OR (length(nomor) <= 80))),
+    CONSTRAINT lab_sertifikat_penerbit_check CHECK (((penerbit IS NULL) OR (length(penerbit) <= 120))),
+    CONSTRAINT lab_sertifikat_ruang_lingkup_check CHECK (((ruang_lingkup IS NULL) OR (length(ruang_lingkup) <= 500))),
+    CONSTRAINT lab_sertifikat_tautan_check CHECK (((tautan IS NULL) OR ((tautan ~ '^https://\S+$'::text) AND (length(tautan) <= 500))))
+);
+
+ALTER TABLE public.lab_sertifikat ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.lab_sertifikat_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 CREATE TABLE public.laboratorium (
@@ -6776,10 +12664,48 @@ ALTER TABLE public.laboratorium ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY
     CACHE 1
 );
 
+CREATE TABLE public.laporan_semester (
+    id bigint NOT NULL,
+    tahun_akademik text NOT NULL,
+    semester text NOT NULL,
+    isi jsonb NOT NULL,
+    status text DEFAULT 'diajukan'::text NOT NULL,
+    diajukan_oleh text,
+    diajukan_pada timestamp with time zone DEFAULT now() NOT NULL,
+    sah jsonb,
+    sah_oleh uuid,
+    sah_pada timestamp with time zone,
+    kode_verifikasi uuid,
+    CONSTRAINT laporan_semester_isi_check CHECK (((jsonb_typeof(isi) = 'object'::text) AND (length((isi)::text) <= 2000000))),
+    CONSTRAINT laporan_semester_semester_check CHECK ((semester = ANY (ARRAY['Ganjil'::text, 'Genap'::text]))),
+    CONSTRAINT laporan_semester_status_check CHECK ((status = ANY (ARRAY['diajukan'::text, 'disahkan'::text]))),
+    CONSTRAINT laporan_semester_tahun_akademik_check CHECK ((tahun_akademik ~ '^\d{4}/\d{4}$'::text))
+);
+
+ALTER TABLE public.laporan_semester ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.laporan_semester_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
 CREATE TABLE public.layanan_kunci (
     id integer DEFAULT 1 NOT NULL,
     kunci text DEFAULT encode(extensions.gen_random_bytes(24), 'hex'::text) NOT NULL,
     CONSTRAINT layanan_kunci_id_check CHECK ((id = 1))
+);
+
+CREATE TABLE public.layanan_nilai (
+    pengajuan_id bigint NOT NULL,
+    jenis text NOT NULL,
+    skor integer NOT NULL,
+    komentar text,
+    dinilai timestamp with time zone DEFAULT now() NOT NULL,
+    diubah timestamp with time zone,
+    CONSTRAINT layanan_nilai_komentar_check CHECK (((komentar IS NULL) OR (length(komentar) <= 1000))),
+    CONSTRAINT layanan_nilai_skor_check CHECK (((skor >= 1) AND (skor <= 5)))
 );
 
 CREATE TABLE public.led_narasi (
@@ -7564,6 +13490,85 @@ ALTER TABLE public.lkps_vmts ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     CACHE 1
 );
 
+CREATE TABLE public.lowongan (
+    id bigint NOT NULL,
+    judul text NOT NULL,
+    organisasi text NOT NULL,
+    jenis text DEFAULT 'kerja'::text NOT NULL,
+    bidang text,
+    lokasi text,
+    deskripsi text,
+    syarat text,
+    cara_melamar text,
+    tautan text,
+    kontak_email text,
+    batas date,
+    sumber text DEFAULT 'lainnya'::text NOT NULL,
+    kerjasama_id bigint,
+    pemangku_id bigint,
+    status text DEFAULT 'tayang'::text NOT NULL,
+    pengusul_nama text,
+    pengusul_email text,
+    catatan text,
+    diusulkan timestamp with time zone,
+    tayang_pada timestamp with time zone,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lowongan_bidang_check CHECK (((bidang IS NULL) OR (length(bidang) <= 120))),
+    CONSTRAINT lowongan_cara_melamar_check CHECK (((cara_melamar IS NULL) OR (length(cara_melamar) <= 1000))),
+    CONSTRAINT lowongan_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 1000))),
+    CONSTRAINT lowongan_check CHECK (((tautan IS NOT NULL) OR (kontak_email IS NOT NULL) OR (length(btrim(COALESCE(cara_melamar, ''::text))) >= 5))),
+    CONSTRAINT lowongan_deskripsi_check CHECK (((deskripsi IS NULL) OR (length(deskripsi) <= 4000))),
+    CONSTRAINT lowongan_jenis_check CHECK ((jenis = ANY (ARRAY['kerja'::text, 'magang'::text, 'lainnya'::text]))),
+    CONSTRAINT lowongan_judul_check CHECK (((length(btrim(judul)) >= 3) AND (length(btrim(judul)) <= 200))),
+    CONSTRAINT lowongan_kontak_email_check CHECK (((kontak_email IS NULL) OR (kontak_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'::text))),
+    CONSTRAINT lowongan_lokasi_check CHECK (((lokasi IS NULL) OR (length(lokasi) <= 200))),
+    CONSTRAINT lowongan_organisasi_check CHECK (((length(btrim(organisasi)) >= 2) AND (length(btrim(organisasi)) <= 200))),
+    CONSTRAINT lowongan_pengusul_email_check CHECK (((pengusul_email IS NULL) OR (length(pengusul_email) <= 200))),
+    CONSTRAINT lowongan_pengusul_nama_check CHECK (((pengusul_nama IS NULL) OR (length(pengusul_nama) <= 120))),
+    CONSTRAINT lowongan_status_check CHECK ((status = ANY (ARRAY['usulan'::text, 'tayang'::text, 'tutup'::text, 'ditolak'::text]))),
+    CONSTRAINT lowongan_sumber_check CHECK ((sumber = ANY (ARRAY['mitra'::text, 'alumni'::text, 'pemangku'::text, 'dosen'::text, 'lainnya'::text]))),
+    CONSTRAINT lowongan_syarat_check CHECK (((syarat IS NULL) OR (length(syarat) <= 3000))),
+    CONSTRAINT lowongan_tautan_check CHECK (((tautan IS NULL) OR (tautan ~* '^https://\S+$'::text)))
+);
+
+ALTER TABLE public.lowongan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.lowongan_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.mahasiswa (
+    nim text NOT NULL,
+    nama text NOT NULL,
+    email text,
+    angkatan integer,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    lulus_periode text,
+    CONSTRAINT mahasiswa_angkatan_check CHECK (((angkatan IS NULL) OR ((angkatan >= 2000) AND (angkatan <= 2100)))),
+    CONSTRAINT mahasiswa_email_check CHECK (((email IS NULL) OR (length(email) <= 200))),
+    CONSTRAINT mahasiswa_lulus_periode_cek CHECK (((lulus_periode IS NULL) OR (lulus_periode ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$'::text))),
+    CONSTRAINT mahasiswa_nama_check CHECK (((length(btrim(nama)) >= 1) AND (length(btrim(nama)) <= 200))),
+    CONSTRAINT mahasiswa_nim_check CHECK ((nim ~ '^[0-9]{6,15}$'::text))
+);
+
+CREATE TABLE public.mahasiswa_semester (
+    nim text NOT NULL,
+    ts integer NOT NULL,
+    semester text NOT NULL,
+    sks_total integer,
+    ipk numeric(3,2),
+    wali_id uuid,
+    diimpor timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mahasiswa_semester_ipk_check CHECK (((ipk IS NULL) OR ((ipk >= (0)::numeric) AND (ipk <= (4)::numeric)))),
+    CONSTRAINT mahasiswa_semester_semester_check CHECK ((semester = ANY (ARRAY['Ganjil'::text, 'Genap'::text]))),
+    CONSTRAINT mahasiswa_semester_sks_total_check CHECK (((sks_total IS NULL) OR ((sks_total >= 0) AND (sks_total <= 400)))),
+    CONSTRAINT mahasiswa_semester_ts_check CHECK (((ts >= 2000) AND (ts <= 2100)))
+);
+
 CREATE TABLE public.masukan_mahasiswa (
     id bigint NOT NULL,
     jenis text NOT NULL,
@@ -7575,12 +13580,18 @@ CREATE TABLE public.masukan_mahasiswa (
     dikirim timestamp with time zone DEFAULT now() NOT NULL,
     diubah timestamp with time zone,
     diubah_oleh text,
+    kategori text,
+    kode text,
+    tindak_publik text,
+    selesai_pada timestamp with time zone,
     CONSTRAINT masukan_mahasiswa_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 4000))),
     CONSTRAINT masukan_mahasiswa_email_check CHECK (((email IS NULL) OR (length(email) <= 200))),
     CONSTRAINT masukan_mahasiswa_isi_check CHECK (((length(btrim(isi)) >= 10) AND (length(btrim(isi)) <= 3000))),
-    CONSTRAINT masukan_mahasiswa_jenis_check CHECK ((jenis = ANY (ARRAY['tanya'::text, 'masukan'::text]))),
+    CONSTRAINT masukan_mahasiswa_jenis_check CHECK ((jenis = ANY (ARRAY['tanya'::text, 'masukan'::text, 'pengaduan'::text]))),
+    CONSTRAINT masukan_mahasiswa_kategori_check CHECK (((kategori IS NULL) OR (kategori = ANY (ARRAY['perkuliahan'::text, 'fasilitas'::text, 'layanan'::text, 'perilaku'::text, 'lain'::text])))),
     CONSTRAINT masukan_mahasiswa_nama_check CHECK (((nama IS NULL) OR (length(nama) <= 120))),
-    CONSTRAINT masukan_mahasiswa_status_check CHECK ((status = ANY (ARRAY['baru'::text, 'ditindaklanjuti'::text, 'selesai'::text])))
+    CONSTRAINT masukan_mahasiswa_status_check CHECK ((status = ANY (ARRAY['baru'::text, 'ditindaklanjuti'::text, 'selesai'::text]))),
+    CONSTRAINT masukan_mahasiswa_tindak_publik_check CHECK (((tindak_publik IS NULL) OR (length(tindak_publik) <= 1000)))
 );
 
 CREATE SEQUENCE public.masukan_mahasiswa_id_seq
@@ -7591,6 +13602,14 @@ CREATE SEQUENCE public.masukan_mahasiswa_id_seq
     CACHE 1;
 
 ALTER SEQUENCE public.masukan_mahasiswa_id_seq OWNED BY public.masukan_mahasiswa.id;
+
+CREATE TABLE public.mhs_ajakan_terkirim (
+    pengajuan_id bigint NOT NULL,
+    jenis text NOT NULL,
+    acuan timestamp with time zone NOT NULL,
+    dikirim timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT mhs_ajakan_terkirim_jenis_check CHECK ((jenis = ANY (ARRAY['draf1'::text, 'draf2'::text, 'nilai'::text])))
+);
 
 CREATE TABLE public.mhs_email_alt (
     nim text NOT NULL,
@@ -7622,6 +13641,39 @@ ALTER TABLE public.mhs_email_alt_riwayat ALTER COLUMN id ADD GENERATED ALWAYS AS
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+CREATE TABLE public.mhs_kabar_antre (
+    id bigint NOT NULL,
+    pengajuan_id bigint NOT NULL,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    ke text NOT NULL,
+    balas text,
+    subjek text NOT NULL,
+    isi text NOT NULL,
+    selesai timestamp with time zone,
+    lewat boolean
+);
+
+ALTER TABLE public.mhs_kabar_antre ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.mhs_kabar_antre_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.mk_koordinator_semester (
+    kurikulum text NOT NULL,
+    kode_mk text NOT NULL,
+    tahun_akademik text NOT NULL,
+    semester text NOT NULL,
+    koordinator_nidn text,
+    dicatat timestamp with time zone DEFAULT now() NOT NULL,
+    oleh text,
+    CONSTRAINT mk_koordinator_semester_semester_check CHECK ((semester = ANY (ARRAY['Ganjil'::text, 'Genap'::text]))),
+    CONSTRAINT mk_koordinator_semester_tahun_akademik_check CHECK ((tahun_akademik ~ '^\d{4}/\d{4}$'::text))
 );
 
 CREATE TABLE public.mk_padanan_sah (
@@ -7922,18 +13974,84 @@ CREATE TABLE public.pemakaian_halaman (
     CONSTRAINT pemakaian_halaman_halaman_check CHECK ((halaman ~ '^[a-z0-9._-]{1,80}$'::text))
 );
 
-CREATE TABLE public.pengajuan_berkas (
+CREATE TABLE public.pemakaian_harian (
+    tanggal date NOT NULL,
+    db_mb numeric NOT NULL,
+    storage_mb numeric,
+    dicatat timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE public.pemangku (
     id bigint NOT NULL,
-    pengajuan_id bigint NOT NULL,
-    jenis text NOT NULL,
-    nama text DEFAULT ''::text NOT NULL,
-    url text NOT NULL,
-    oleh text DEFAULT 'mahasiswa'::text NOT NULL,
-    dibuat timestamp with time zone DEFAULT now() NOT NULL,
-    tautan boolean DEFAULT false NOT NULL,
-    CONSTRAINT pengajuan_berkas_jenis_check CHECK (((jenis = ANY (ARRAY['surat_permohonan'::text, 'surat_balasan'::text, 'laporan_kp'::text, 'surat_selesai'::text, 'logbook'::text, 'nilai_lapangan'::text, 'laporan_lomba'::text, 'sertifikat'::text, 'surat_tugas'::text, 'foto'::text, 'lainnya'::text, 'surat_pengantar'::text, 'surat_jadi'::text, 'naskah_ta'::text, 'bukti_luaran'::text])) OR (jenis ~ '^yud_[a-z0-9_]{2,40}$'::text) OR (jenis ~ '^ta_[a-z0-9_]{2,40}$'::text))),
-    CONSTRAINT pengajuan_berkas_nama_check CHECK ((length(nama) <= 200)),
-    CONSTRAINT pengajuan_berkas_url_check CHECK ((url ~* '^https://\S+$'::text))
+    nama text NOT NULL,
+    organisasi text,
+    jabatan text,
+    kategori text DEFAULT 'industri'::text NOT NULL,
+    email text,
+    anggota_forum boolean DEFAULT false NOT NULL,
+    periode_mulai date,
+    periode_selesai date,
+    aktif boolean DEFAULT true NOT NULL,
+    catatan text,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT pemangku_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 1000))),
+    CONSTRAINT pemangku_check CHECK (((periode_selesai IS NULL) OR (periode_mulai IS NULL) OR (periode_selesai >= periode_mulai))),
+    CONSTRAINT pemangku_email_check CHECK (((email IS NULL) OR (email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'::text))),
+    CONSTRAINT pemangku_jabatan_check CHECK (((jabatan IS NULL) OR (length(jabatan) <= 120))),
+    CONSTRAINT pemangku_kategori_check CHECK ((kategori = ANY (ARRAY['industri'::text, 'alumni'::text, 'pengguna_lulusan'::text, 'asosiasi_profesi'::text, 'pemerintah'::text, 'akademisi'::text, 'lainnya'::text]))),
+    CONSTRAINT pemangku_nama_check CHECK (((length(btrim(nama)) >= 2) AND (length(btrim(nama)) <= 120))),
+    CONSTRAINT pemangku_organisasi_check CHECK (((organisasi IS NULL) OR (length(organisasi) <= 200)))
+);
+
+ALTER TABLE public.pemangku ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.pemangku_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.pemangku_masukan (
+    id bigint NOT NULL,
+    tanggal date NOT NULL,
+    pemangku_id bigint,
+    sumber_nama text,
+    sumber_kategori text,
+    rapat_id bigint,
+    saluran text DEFAULT 'forum'::text NOT NULL,
+    topik text NOT NULL,
+    isi text NOT NULL,
+    status text DEFAULT 'baru'::text NOT NULL,
+    tindak_lanjut text,
+    alasan text,
+    pj_dosen_id uuid,
+    tenggat date,
+    bukti_url text,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT pemangku_masukan_alasan_check CHECK (((alasan IS NULL) OR (length(alasan) <= 1000))),
+    CONSTRAINT pemangku_masukan_bukti_url_check CHECK (((bukti_url IS NULL) OR (bukti_url ~* '^https://\S+$'::text))),
+    CONSTRAINT pemangku_masukan_check CHECK (((pemangku_id IS NOT NULL) OR (sumber_nama IS NOT NULL))),
+    CONSTRAINT pemangku_masukan_check1 CHECK (((status <> 'tidak_diadopsi'::text) OR (length(btrim(COALESCE(alasan, ''::text))) >= 5))),
+    CONSTRAINT pemangku_masukan_check2 CHECK (((status <> 'diadopsi'::text) OR (length(btrim(COALESCE(tindak_lanjut, ''::text))) >= 5))),
+    CONSTRAINT pemangku_masukan_isi_check CHECK (((length(btrim(isi)) >= 5) AND (length(btrim(isi)) <= 2000))),
+    CONSTRAINT pemangku_masukan_saluran_check CHECK ((saluran = ANY (ARRAY['forum'::text, 'rapat'::text, 'survei'::text, 'kunjungan'::text, 'email'::text, 'lainnya'::text]))),
+    CONSTRAINT pemangku_masukan_status_check CHECK ((status = ANY (ARRAY['baru'::text, 'dikaji'::text, 'diadopsi'::text, 'tidak_diadopsi'::text]))),
+    CONSTRAINT pemangku_masukan_sumber_kategori_check CHECK (((sumber_kategori IS NULL) OR (sumber_kategori = ANY (ARRAY['industri'::text, 'alumni'::text, 'pengguna_lulusan'::text, 'asosiasi_profesi'::text, 'pemerintah'::text, 'akademisi'::text, 'mahasiswa'::text, 'lainnya'::text])))),
+    CONSTRAINT pemangku_masukan_sumber_nama_check CHECK (((sumber_nama IS NULL) OR (length(sumber_nama) <= 200))),
+    CONSTRAINT pemangku_masukan_tindak_lanjut_check CHECK (((tindak_lanjut IS NULL) OR (length(tindak_lanjut) <= 2000))),
+    CONSTRAINT pemangku_masukan_topik_check CHECK ((topik = ANY (ARRAY['vmts'::text, 'kurikulum'::text, 'cpl'::text, 'pembelajaran'::text, 'penelitian_pkm'::text, 'sarana'::text, 'kerja_sama'::text, 'lulusan'::text, 'lainnya'::text])))
+);
+
+ALTER TABLE public.pemangku_masukan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.pemangku_masukan_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 ALTER TABLE public.pengajuan_berkas ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
@@ -7972,6 +14090,13 @@ ALTER TABLE public.pengajuan_riwayat ALTER COLUMN id ADD GENERATED ALWAYS AS IDE
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+CREATE TABLE public.pengajuan_token_lain (
+    token_hash text NOT NULL,
+    pengajuan_id bigint NOT NULL,
+    asal_id bigint NOT NULL,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE public.pengaturan (
@@ -8041,6 +14166,41 @@ ALTER TABLE public.peringatan_keamanan ALTER COLUMN id ADD GENERATED ALWAYS AS I
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+CREATE TABLE public.perwalian_catatan (
+    id bigint NOT NULL,
+    nim text NOT NULL,
+    ts integer NOT NULL,
+    semester text NOT NULL,
+    tanggal date NOT NULL,
+    jenis text DEFAULT 'lainnya'::text NOT NULL,
+    cara text DEFAULT 'tatap_muka'::text NOT NULL,
+    topik text NOT NULL,
+    tindak_lanjut text,
+    dosen_id uuid NOT NULL,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT perwalian_catatan_cara_check CHECK ((cara = ANY (ARRAY['tatap_muka'::text, 'daring'::text]))),
+    CONSTRAINT perwalian_catatan_jenis_check CHECK ((jenis = ANY (ARRAY['awal'::text, 'tengah'::text, 'akhir'::text, 'lainnya'::text]))),
+    CONSTRAINT perwalian_catatan_tindak_lanjut_check CHECK (((tindak_lanjut IS NULL) OR (length(tindak_lanjut) <= 2000))),
+    CONSTRAINT perwalian_catatan_topik_check CHECK (((length(btrim(topik)) >= 3) AND (length(btrim(topik)) <= 2000)))
+);
+
+ALTER TABLE public.perwalian_catatan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.perwalian_catatan_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.pintasan_saya (
+    dosen_id uuid NOT NULL,
+    halaman text[] DEFAULT '{}'::text[] NOT NULL,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT pintasan_saya_halaman_check CHECK ((cardinality(halaman) <= 24))
 );
 
 CREATE TABLE public.portofolio_berkas (
@@ -8493,6 +14653,86 @@ ALTER TABLE public.ref_topik_keahlian ALTER COLUMN id ADD GENERATED ALWAYS AS ID
     CACHE 1
 );
 
+CREATE TABLE public.sdm_rencana (
+    id bigint NOT NULL,
+    dosen_id uuid,
+    tendik_id bigint,
+    jenis text NOT NULL,
+    uraian text NOT NULL,
+    tahun_target integer NOT NULL,
+    status text DEFAULT 'rencana'::text NOT NULL,
+    selesai_pada date,
+    dana text,
+    bukti_url text,
+    catatan text,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sdm_rencana_bukti_url_check CHECK (((bukti_url IS NULL) OR (bukti_url ~* '^https://\S+$'::text))),
+    CONSTRAINT sdm_rencana_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 1000))),
+    CONSTRAINT sdm_rencana_check CHECK (((dosen_id IS NULL) <> (tendik_id IS NULL))),
+    CONSTRAINT sdm_rencana_check1 CHECK (((status <> 'selesai'::text) OR (selesai_pada IS NOT NULL))),
+    CONSTRAINT sdm_rencana_dana_check CHECK (((dana IS NULL) OR (dana = ANY (ARRAY['prodi'::text, 'universitas'::text, 'hibah'::text, 'mandiri'::text, 'lainnya'::text])))),
+    CONSTRAINT sdm_rencana_jenis_check CHECK ((jenis = ANY (ARRAY['studi_lanjut'::text, 'sertifikasi'::text, 'pelatihan'::text, 'jabatan'::text, 'lainnya'::text]))),
+    CONSTRAINT sdm_rencana_status_check CHECK ((status = ANY (ARRAY['rencana'::text, 'berjalan'::text, 'selesai'::text, 'batal'::text]))),
+    CONSTRAINT sdm_rencana_tahun_target_check CHECK (((tahun_target >= 2015) AND (tahun_target <= 2045))),
+    CONSTRAINT sdm_rencana_uraian_check CHECK (((length(btrim(uraian)) >= 3) AND (length(btrim(uraian)) <= 300)))
+);
+
+ALTER TABLE public.sdm_rencana ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.sdm_rencana_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.sidik_pdf (
+    sidik text NOT NULL,
+    sumber text NOT NULL,
+    kode text NOT NULL,
+    ket text NOT NULL,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    oleh uuid,
+    CONSTRAINT sidik_pdf_ket_check CHECK ((char_length(ket) <= 40)),
+    CONSTRAINT sidik_pdf_kode_check CHECK ((kode ~ '^[0-9a-f-]{36}$'::text)),
+    CONSTRAINT sidik_pdf_sidik_check CHECK ((sidik ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT sidik_pdf_sumber_check CHECK ((sumber = ANY (ARRAY['ttd'::text, 'mhs'::text, 'yudisium'::text])))
+);
+
+CREATE TABLE public.soal_validasi (
+    id bigint NOT NULL,
+    tahun_akademik text NOT NULL,
+    semester text NOT NULL,
+    kurikulum text NOT NULL,
+    kode_mk text NOT NULL,
+    asesmen text NOT NULL,
+    status text DEFAULT 'diajukan'::text NOT NULL,
+    cek jsonb DEFAULT '{}'::jsonb NOT NULL,
+    catatan text,
+    diajukan_oleh text,
+    diajukan_pada timestamp with time zone DEFAULT now() NOT NULL,
+    validator_id uuid,
+    divalidasi_pada timestamp with time zone,
+    riwayat jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT soal_validasi_asesmen_check CHECK (((length(btrim(asesmen)) >= 1) AND (length(btrim(asesmen)) <= 100))),
+    CONSTRAINT soal_validasi_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 2000))),
+    CONSTRAINT soal_validasi_cek_check CHECK ((jsonb_typeof(cek) = 'object'::text)),
+    CONSTRAINT soal_validasi_riwayat_check CHECK ((jsonb_typeof(riwayat) = 'array'::text)),
+    CONSTRAINT soal_validasi_semester_check CHECK ((semester = ANY (ARRAY['Ganjil'::text, 'Genap'::text]))),
+    CONSTRAINT soal_validasi_status_check CHECK ((status = ANY (ARRAY['diajukan'::text, 'layak'::text, 'revisi'::text]))),
+    CONSTRAINT soal_validasi_tahun_akademik_check CHECK ((tahun_akademik ~ '^\d{4}/\d{4}$'::text))
+);
+
+ALTER TABLE public.soal_validasi ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.soal_validasi_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
 CREATE TABLE public.spmi_capaian (
     standar_id bigint NOT NULL,
     tahun_ts integer NOT NULL,
@@ -8586,6 +14826,112 @@ CREATE TABLE public.status_sistem (
     CONSTRAINT status_sistem_kunci_check CHECK ((kunci ~ '^[a-z_]{3,40}$'::text))
 );
 
+CREATE TABLE public.surat (
+    id bigint NOT NULL,
+    jenis text NOT NULL,
+    perihal text NOT NULL,
+    tujuan text,
+    isi text,
+    dosen_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+    pengajuan_id bigint,
+    lampiran_url text,
+    arsip_url text,
+    status text DEFAULT 'draf'::text NOT NULL,
+    nomor text,
+    urut integer,
+    tanggal date,
+    penandatangan text,
+    sah_pada timestamp with time zone,
+    sah_oleh uuid,
+    sah jsonb,
+    kode_verifikasi uuid,
+    catatan text,
+    alasan_batal text,
+    batal_pada timestamp with time zone,
+    dibuat_oleh uuid,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    kategori text,
+    tahun_akademik text,
+    semester text,
+    rincian jsonb,
+    CONSTRAINT surat_alasan_batal_check CHECK (((alasan_batal IS NULL) OR (length(alasan_batal) <= 1000))),
+    CONSTRAINT surat_arsip_url_check CHECK (((arsip_url IS NULL) OR (arsip_url ~* '^https://\S+$'::text))),
+    CONSTRAINT surat_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 2000))),
+    CONSTRAINT surat_check CHECK (((status <> ALL (ARRAY['disahkan'::text, 'dibatalkan'::text, 'arsip'::text])) OR ((nomor IS NOT NULL) AND (tanggal IS NOT NULL)))),
+    CONSTRAINT surat_isi_check CHECK (((isi IS NULL) OR (length(isi) <= 20000))),
+    CONSTRAINT surat_kategori_check CHECK (((kategori IS NULL) OR (kategori = ANY (ARRAY['pengajaran'::text, 'pembimbing_ta'::text, 'penguji_ta'::text, 'pembimbing_kp'::text, 'panitia'::text, 'lainnya'::text])))),
+    CONSTRAINT surat_lampiran_url_check CHECK (((lampiran_url IS NULL) OR (lampiran_url ~* '^https://\S+$'::text))),
+    CONSTRAINT surat_nomor_check CHECK (((nomor IS NULL) OR ((length(btrim(nomor)) >= 1) AND (length(btrim(nomor)) <= 120)))),
+    CONSTRAINT surat_penandatangan_check CHECK (((penandatangan IS NULL) OR (penandatangan = ANY (ARRAY['kaprodi'::text, 'dekan'::text])))),
+    CONSTRAINT surat_perihal_check CHECK (((length(btrim(perihal)) >= 3) AND (length(btrim(perihal)) <= 300))),
+    CONSTRAINT surat_rincian_check CHECK (((rincian IS NULL) OR ((jsonb_typeof(rincian) = 'array'::text) AND ((jsonb_array_length(rincian) >= 1) AND (jsonb_array_length(rincian) <= 1000)) AND (length((rincian)::text) <= 300000)))),
+    CONSTRAINT surat_semester_check CHECK (((semester IS NULL) OR (semester = ANY (ARRAY['Ganjil'::text, 'Genap'::text, 'Pendek'::text])))),
+    CONSTRAINT surat_status_check CHECK ((status = ANY (ARRAY['draf'::text, 'diajukan'::text, 'dikembalikan'::text, 'disahkan'::text, 'dibatalkan'::text, 'arsip'::text]))),
+    CONSTRAINT surat_tahun_akademik_check CHECK (((tahun_akademik IS NULL) OR (tahun_akademik ~ '^\d{4}/\d{4}$'::text))),
+    CONSTRAINT surat_tujuan_check CHECK (((tujuan IS NULL) OR (length(tujuan) <= 500)))
+);
+
+ALTER TABLE public.surat ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.surat_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.surat_jejak (
+    id bigint NOT NULL,
+    surat_id bigint NOT NULL,
+    aksi text NOT NULL,
+    oleh_id uuid,
+    oleh_nama text,
+    catatan text,
+    waktu timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT surat_jejak_aksi_check CHECK ((aksi = ANY (ARRAY['ajukan'::text, 'tarik'::text, 'kembalikan'::text, 'sahkan'::text, 'batalkan'::text])))
+);
+
+ALTER TABLE public.surat_jejak ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.surat_jejak_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.surat_jenis (
+    kode text NOT NULL,
+    nama text NOT NULL,
+    kode_nomor text,
+    pola text DEFAULT '{urut}/{kode}/{bulan_romawi}/{tahun}'::text NOT NULL,
+    urutan text NOT NULL,
+    lebar_urut integer DEFAULT 3 NOT NULL,
+    penandatangan text DEFAULT 'kaprodi'::text NOT NULL,
+    aktif boolean DEFAULT true NOT NULL,
+    urut_tampil integer DEFAULT 100 NOT NULL,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT surat_jenis_kode_check CHECK ((kode ~ '^[a-z][a-z0-9_]{1,30}$'::text)),
+    CONSTRAINT surat_jenis_kode_nomor_check CHECK (((kode_nomor IS NULL) OR ((length(kode_nomor) >= 1) AND (length(kode_nomor) <= 60)))),
+    CONSTRAINT surat_jenis_lebar_urut_check CHECK (((lebar_urut >= 1) AND (lebar_urut <= 6))),
+    CONSTRAINT surat_jenis_nama_check CHECK (((length(btrim(nama)) >= 2) AND (length(btrim(nama)) <= 120))),
+    CONSTRAINT surat_jenis_penandatangan_check CHECK ((penandatangan = ANY (ARRAY['kaprodi'::text, 'dekan'::text]))),
+    CONSTRAINT surat_jenis_pola_check CHECK (((pola ~~ '%{urut}%'::text) AND (length(pola) <= 120))),
+    CONSTRAINT surat_jenis_urutan_check CHECK ((urutan ~ '^[a-z][a-z0-9_]{1,30}$'::text))
+);
+
+CREATE TABLE public.surat_nomor_urut (
+    urutan text NOT NULL,
+    tahun integer NOT NULL,
+    terakhir integer DEFAULT 0 NOT NULL,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT surat_nomor_urut_tahun_check CHECK (((tahun >= 2015) AND (tahun <= 2100))),
+    CONSTRAINT surat_nomor_urut_terakhir_check CHECK ((terakhir >= 0))
+);
+
 CREATE TABLE public.survei (
     id bigint NOT NULL,
     kelompok text NOT NULL,
@@ -8616,7 +14962,7 @@ CREATE TABLE public.survei (
     CONSTRAINT survei_kelompok_check CHECK ((kelompok = ANY (ARRAY['mahasiswa'::text, 'dosen'::text, 'tendik'::text, 'mitra'::text, 'pengguna'::text, 'alumni'::text]))),
     CONSTRAINT survei_pengantar_check CHECK ((length(pengantar) <= 2000)),
     CONSTRAINT survei_pengantar_en_check CHECK (((pengantar_en IS NULL) OR (length(pengantar_en) <= 2000))),
-    CONSTRAINT survei_pertanyaan_check CHECK (((jsonb_typeof(pertanyaan) = 'array'::text) AND ((jsonb_array_length(pertanyaan) >= 1) AND (jsonb_array_length(pertanyaan) <= 60)))),
+    CONSTRAINT survei_pertanyaan_jumlah_cek CHECK (((jsonb_typeof(pertanyaan) = 'array'::text) AND ((jsonb_array_length(pertanyaan) >= 1) AND (jsonb_array_length(pertanyaan) <= 100)))),
     CONSTRAINT survei_tahun_ts_check CHECK (((tahun_ts >= 2000) AND (tahun_ts <= 2100))),
     CONSTRAINT survei_tanggal_check CHECK ((selesai >= mulai))
 );
@@ -8804,6 +15150,14 @@ ALTER TABLE public.ta_nilai ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     CACHE 1
 );
 
+CREATE TABLE public.ta_pengingat_terkirim (
+    jadwal_id bigint NOT NULL,
+    jenis text NOT NULL,
+    tanggal date NOT NULL,
+    dikirim timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ta_pengingat_terkirim_jenis_check CHECK ((jenis = ANY (ARRAY['jadwal'::text, 'revisi'::text])))
+);
+
 ALTER TABLE public.ta_rubrik ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.ta_rubrik_id_seq
     START WITH 1
@@ -8820,6 +15174,44 @@ CREATE TABLE public.ta_syarat_bimbingan (
     diperbarui timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ta_syarat_bimbingan_minimal_check CHECK (((minimal >= 0) AND (minimal <= 50))),
     CONSTRAINT ta_syarat_bimbingan_tahap_check CHECK ((tahap = ANY (ARRAY['seminar_proposal'::text, 'seminar_kemajuan'::text, 'sidang_akhir'::text])))
+);
+
+ALTER TABLE public.ta_ubah ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.ta_ubah_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.ta_ubah_ttd (
+    id bigint NOT NULL,
+    ubah_id bigint NOT NULL,
+    urut smallint NOT NULL,
+    peran text NOT NULL,
+    ke smallint,
+    dosen_id uuid,
+    keputusan text,
+    skala text,
+    waktu timestamp with time zone,
+    catatan text,
+    kode uuid,
+    terlewati boolean DEFAULT false NOT NULL,
+    CONSTRAINT ta_ubah_ttd_catatan_check CHECK ((char_length(catatan) <= 600)),
+    CONSTRAINT ta_ubah_ttd_ke_check CHECK ((ke = ANY (ARRAY[1, 2]))),
+    CONSTRAINT ta_ubah_ttd_keputusan_check CHECK ((keputusan = ANY (ARRAY['setuju'::text, 'tolak'::text]))),
+    CONSTRAINT ta_ubah_ttd_peran_check CHECK ((peran = ANY (ARRAY['pembimbing_lama'::text, 'pembimbing_baru'::text, 'pembimbing'::text, 'koordinator'::text]))),
+    CONSTRAINT ta_ubah_ttd_skala_check CHECK ((skala = ANY (ARRAY['kecil'::text, 'besar'::text])))
+);
+
+ALTER TABLE public.ta_ubah_ttd ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.ta_ubah_ttd_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 CREATE TABLE public.tanya_jawab (
@@ -8944,6 +15336,81 @@ ALTER TABLE public.testimoni ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     CACHE 1
 );
 
+CREATE TABLE public.ttd_dokumen (
+    id bigint NOT NULL,
+    judul text NOT NULL,
+    catatan text,
+    jabatan text DEFAULT 'kaprodi'::text NOT NULL,
+    nama_berkas text NOT NULL,
+    url text,
+    status text DEFAULT 'menunggu'::text NOT NULL,
+    diajukan_oleh uuid,
+    diajukan timestamp with time zone DEFAULT now() NOT NULL,
+    diputuskan timestamp with time zone,
+    diputuskan_oleh uuid,
+    catatan_penanda text,
+    jumlah_ttd integer,
+    jumlah_paraf integer,
+    diunduh timestamp with time zone,
+    diunduh_oleh uuid,
+    dihapus timestamp with time zone,
+    dihapus_oleh uuid,
+    dikabari text,
+    mendesak boolean DEFAULT false NOT NULL,
+    CONSTRAINT ttd_dokumen_catatan_check CHECK ((char_length(catatan) <= 2000)),
+    CONSTRAINT ttd_dokumen_catatan_penanda_check CHECK ((char_length(catatan_penanda) <= 2000)),
+    CONSTRAINT ttd_dokumen_jabatan_check CHECK ((jabatan = 'kaprodi'::text)),
+    CONSTRAINT ttd_dokumen_judul_check CHECK (((char_length(btrim(judul)) >= 3) AND (char_length(btrim(judul)) <= 200))),
+    CONSTRAINT ttd_dokumen_status_check CHECK ((status = ANY (ARRAY['menunggu'::text, 'ditandatangani'::text, 'dikembalikan'::text, 'dibatalkan'::text])))
+);
+
+ALTER TABLE public.ttd_dokumen ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.ttd_dokumen_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.ttd_spesimen (
+    dosen_id uuid NOT NULL,
+    ttd_url text,
+    paraf_url text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE public.ujian_jadwal (
+    id bigint NOT NULL,
+    kelas_id bigint NOT NULL,
+    jenis text NOT NULL,
+    tanggal date NOT NULL,
+    mulai time without time zone NOT NULL,
+    selesai time without time zone NOT NULL,
+    ruang text,
+    catatan text,
+    oleh text,
+    diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ujian_jadwal_catatan_check CHECK (((catatan IS NULL) OR (length(catatan) <= 500))),
+    CONSTRAINT ujian_jadwal_check CHECK ((selesai > mulai)),
+    CONSTRAINT ujian_jadwal_jenis_check CHECK ((jenis = ANY (ARRAY['uts'::text, 'uas'::text]))),
+    CONSTRAINT ujian_jadwal_ruang_check CHECK (((ruang IS NULL) OR ((length(btrim(ruang)) >= 1) AND (length(btrim(ruang)) <= 60))))
+);
+
+ALTER TABLE public.ujian_jadwal ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.ujian_jadwal_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.ujian_pengawas (
+    ujian_id bigint NOT NULL,
+    dosen_id uuid NOT NULL
+);
+
 CREATE VIEW public.v_mahasiswa_terlibat WITH (security_invoker='true') AS
  SELECT k.tahun,
     k.kategori,
@@ -9016,8 +15483,60 @@ CREATE TABLE public.yudisium_berkas (
     urut integer DEFAULT 100 NOT NULL,
     aktif boolean DEFAULT true NOT NULL,
     diperbarui timestamp with time zone DEFAULT now() NOT NULL,
+    info_url text,
+    templat_url text,
+    CONSTRAINT yudisium_berkas_info_url_check CHECK (((info_url IS NULL) OR ((info_url ~ '^https://\S+$'::text) AND (length(info_url) <= 500)))),
     CONSTRAINT yudisium_berkas_kode_check CHECK ((kode ~ '^yud_[a-z0-9_]{2,40}$'::text)),
-    CONSTRAINT yudisium_berkas_label_check CHECK (((length(btrim(label)) >= 2) AND (length(btrim(label)) <= 200)))
+    CONSTRAINT yudisium_berkas_label_check CHECK (((length(btrim(label)) >= 2) AND (length(btrim(label)) <= 200))),
+    CONSTRAINT yudisium_berkas_templat_url_check CHECK (((templat_url IS NULL) OR ((templat_url ~ '^https://\S+$'::text) AND (length(templat_url) <= 500))))
+);
+
+CREATE TABLE public.yudisium_kabar (
+    pengajuan_id bigint NOT NULL,
+    berubah timestamp with time zone DEFAULT now() NOT NULL,
+    terkirim timestamp with time zone
+);
+
+CREATE TABLE public.yudisium_periode (
+    id bigint NOT NULL,
+    nama text NOT NULL,
+    tutup date NOT NULL,
+    aktif boolean DEFAULT true NOT NULL,
+    folder_tujuan text,
+    dibuat timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT yudisium_periode_folder_tujuan_check CHECK (((folder_tujuan IS NULL) OR (folder_tujuan ~ '^https://drive\.google\.com/drive/(u/[0-9]+/)?folders/[A-Za-z0-9_-]{10,}([/?#]\S*)?$'::text))),
+    CONSTRAINT yudisium_periode_nama_check CHECK (((length(btrim(nama)) >= 3) AND (length(btrim(nama)) <= 120)))
+);
+
+ALTER TABLE public.yudisium_periode ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.yudisium_periode_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.yudisium_salinan (
+    id bigint NOT NULL,
+    periode_id bigint NOT NULL,
+    pengajuan_id bigint NOT NULL,
+    berkas_id bigint,
+    jenis text NOT NULL,
+    folder_id text NOT NULL,
+    salinan_url text NOT NULL,
+    disalin timestamp with time zone DEFAULT now() NOT NULL,
+    oleh uuid,
+    dibuang timestamp with time zone
+);
+
+ALTER TABLE public.yudisium_salinan ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.yudisium_salinan_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 ALTER TABLE ONLY public.masukan_mahasiswa ALTER COLUMN id SET DEFAULT nextval('public.masukan_mahasiswa_id_seq'::regclass);
@@ -9040,6 +15559,14 @@ INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('rps_tanggal_ge
 INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('rps_tenggat_ganjil', NULL, 'Tenggat pengajuan RPS MK semester ganjil ke Kaprodi (TTTTBBHH); patch 120, pemilik 2026-11-19.');
 INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('rps_tenggat_genap', NULL, 'Tenggat pengajuan RPS MK semester genap ke Kaprodi (TTTTBBHH); patch 120, pemilik 2026-11-19.');
 INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('rps_review_hari', 14, 'Tenggat review RPS: jumlah hari sejak reviewer ditunjuk; patch 120, pemilik 2026-11-19.');
+INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('ta_peringatan_bimbingan_hari', 60, 'Peringatan dini TA: hari tanpa catatan bimbingan (183, pemilik 2026-11-26)');
+INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('ta_peringatan_tahap_hari', 180, 'Peringatan dini TA: hari di satu tahap tanpa lulus tahap berikutnya (183, pemilik 2026-11-26)');
+INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('ta_batas_kemiripan', 25, 'Batas persen kemiripan laporan akhir TA sebelum sidang akhir (185, pemilik 2026-11-26)');
+INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('perwalian_minimal', 2, 'Minimal pertemuan perwalian per mahasiswa per semester (186, pemilik 2026-11-26)');
+INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('ta_kk_wajib', 0, 'Pembimbing 1 TA: 0 = boleh lintas kelompok keahlian (pemilik 2026-12-01), 1 = harus KK sama/berdekatan (110)');
+INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('kp_bimbingan_minimal', 4, 'Minimal bimbingan KP terkonfirmasi sebelum lapor selesai/daftar seminar KP (0 = tanpa syarat; pemilik 2026-11-30)');
+INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('kp_bobot_instansi', 70, 'Bobot nilai pembimbing instansi KP dalam persen; sisanya pembimbing prodi (pedoman 60-70; pemilik 2026-11-30: 70)');
+INSERT INTO public.pengaturan (kunci, nilai, keterangan) VALUES ('ttd_dokumen_simpan_hari', 30, 'Tanda tangan dokumen: hari berkas disimpan di Drive setelah diputuskan, lalu dihapus otomatis (254, pemilik 2026-12-03)');
 
 INSERT INTO public.ref_kelompok_dana (kode, nama, urutan) VALUES ('mandiri', 'Mandiri / biaya sendiri', 1);
 INSERT INTO public.ref_kelompok_dana (kode, nama, urutan) VALUES ('internal', 'Hibah internal perguruan tinggi', 2);
@@ -9102,44 +15629,54 @@ INSERT INTO public.ref_skema_dana (kode, nama, kelompok, kategori, sumber_dana_l
 INSERT INTO public.ref_skema_dana (kode, nama, kelompok, kategori, sumber_dana_lkps, penyelenggara, aktif, urutan, catatan) VALUES ('industri_lainnya', 'Kerja sama industri/swasta lainnya — sebutkan namanya', 'industri', 'keduanya', 'dalam_negeri', NULL, true, 78, 'Penampung. Nama perusahaan wajib ditulis di kolom keterangan.');
 INSERT INTO public.ref_skema_dana (kode, nama, kelompok, kategori, sumber_dana_lkps, penyelenggara, aktif, urutan, catatan) VALUES ('ln_lainnya', 'Pendanaan luar negeri lainnya — sebutkan namanya', 'internasional', 'keduanya', 'luar_negeri', NULL, true, 89, 'Penampung. Nama lembaga penyandang dana wajib ditulis di kolom keterangan.');
 
-INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('seminar_proposal', 'naskah_ta', 'Naskah proposal TA', 'PDF naskah proposal yang akan diseminarkan.', true, 1, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('seminar_kemajuan', 'naskah_ta', 'Laporan kemajuan TA', 'PDF laporan kemajuan yang akan diseminarkan.', true, 1, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('sidang_akhir', 'naskah_ta', 'Laporan akhir TA', 'PDF laporan akhir yang akan disidangkan.', true, 1, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('sidang_akhir', 'ta_transkrip', 'Transkrip atau KHS', 'Transkrip atau KHS terakhir dari SIUP.', true, 3, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('sidang_akhir', 'ta_artikel', 'Draf artikel atau bukti publikasi', 'Draf artikel ilmiah dari TA, atau LoA/bukti terbit bila sudah dipublikasikan.', true, 4, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('penetapan_pembimbing', 'ta_terdaftar_siup', 'Bukti terdaftar TA di SIUP', 'KRS/KHS atau tangkapan layar SIUP yang menunjukkan mata kuliah Tugas Akhir sudah diambil semester ini.', true, 1, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('seminar_proposal', 'ta_bukti_bimbingan', 'Bukti bimbingan SIUP', 'Tangkapan layar atau cetakan riwayat bimbingan dari SIUP. (dinonaktifkan patch 176)', true, 2, false, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('seminar_kemajuan', 'ta_bukti_bimbingan', 'Bukti bimbingan SIUP', 'Tangkapan layar atau cetakan riwayat bimbingan dari SIUP. (dinonaktifkan patch 176)', true, 2, false, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('sidang_akhir', 'ta_bukti_bimbingan', 'Bukti bimbingan SIUP', 'Tangkapan layar atau cetakan riwayat bimbingan dari SIUP. (dinonaktifkan patch 176)', true, 2, false, '2026-11-25 12:04:57.303+00');
+INSERT INTO public.surat_jenis (kode, nama, kode_nomor, pola, urutan, lebar_urut, penandatangan, aktif, urut_tampil, oleh, diperbarui) VALUES ('sk', 'SK prodi', NULL, '{urut}/{kode}/{bulan_romawi}/{tahun}', 'sk', 3, 'dekan', true, 10, NULL, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.surat_jenis (kode, nama, kode_nomor, pola, urutan, lebar_urut, penandatangan, aktif, urut_tampil, oleh, diperbarui) VALUES ('surat_tugas', 'Surat tugas dosen', NULL, '{urut}/{kode}/{bulan_romawi}/{tahun}', 'surat', 3, 'kaprodi', true, 20, NULL, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.surat_jenis (kode, nama, kode_nomor, pola, urutan, lebar_urut, penandatangan, aktif, urut_tampil, oleh, diperbarui) VALUES ('surat_keluar', 'Surat keluar umum', NULL, '{urut}/{kode}/{bulan_romawi}/{tahun}', 'surat', 3, 'kaprodi', true, 30, NULL, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.surat_jenis (kode, nama, kode_nomor, pola, urutan, lebar_urut, penandatangan, aktif, urut_tampil, oleh, diperbarui) VALUES ('surat_mahasiswa', 'Surat mahasiswa', NULL, '{urut}/{kode}/{bulan_romawi}/{tahun}', 'surat', 3, 'kaprodi', true, 40, NULL, '2026-12-09 01:52:40.849+00');
+
+INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('seminar_proposal', 'naskah_ta', 'Naskah proposal TA', 'PDF naskah proposal yang akan diseminarkan.', true, 1, true, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('seminar_kemajuan', 'naskah_ta', 'Laporan kemajuan TA', 'PDF laporan kemajuan yang akan diseminarkan.', true, 1, true, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('sidang_akhir', 'naskah_ta', 'Laporan akhir TA', 'PDF laporan akhir yang akan disidangkan.', true, 1, true, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('sidang_akhir', 'ta_transkrip', 'Transkrip atau KHS', 'Transkrip atau KHS terakhir dari SIUP.', true, 3, true, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('sidang_akhir', 'ta_artikel', 'Draf artikel atau bukti publikasi', 'Draf artikel ilmiah dari TA, atau LoA/bukti terbit bila sudah dipublikasikan.', true, 4, true, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('penetapan_pembimbing', 'ta_terdaftar_siup', 'Bukti terdaftar TA di SIUP', 'KRS/KHS atau tangkapan layar SIUP yang menunjukkan mata kuliah Tugas Akhir sudah diambil semester ini.', true, 1, true, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('seminar_proposal', 'ta_bukti_bimbingan', 'Bukti bimbingan SIUP', 'Tangkapan layar atau cetakan riwayat bimbingan dari SIUP. (dinonaktifkan patch 176)', true, 2, false, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('seminar_kemajuan', 'ta_bukti_bimbingan', 'Bukti bimbingan SIUP', 'Tangkapan layar atau cetakan riwayat bimbingan dari SIUP. (dinonaktifkan patch 176)', true, 2, false, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('sidang_akhir', 'ta_bukti_bimbingan', 'Bukti bimbingan SIUP', 'Tangkapan layar atau cetakan riwayat bimbingan dari SIUP. (dinonaktifkan patch 176)', true, 2, false, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_berkas (tahap, kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('sidang_akhir', 'ta_kemiripan', 'Laporan cek kemiripan', 'Laporan hasil cek kemiripan (mis. Turnitin) atas laporan akhir yang akan disidangkan.', true, 5, true, '2026-12-09 01:52:40.849+00');
 
 INSERT INTO public.ta_kk_dekat (kk_a, kk_b) VALUES ('GEO', 'STR');
 INSERT INTO public.ta_kk_dekat (kk_a, kk_b) VALUES ('MRK', 'STR');
 INSERT INTO public.ta_kk_dekat (kk_a, kk_b) VALUES ('AIR', 'GEO');
 INSERT INTO public.ta_kk_dekat (kk_a, kk_b) VALUES ('GEO', 'TRN');
 
-INSERT INTO public.ta_rubrik (id, tahap, versi, komponen, bobot_penguji, batas_lulus, tingkat, catatan, oleh, dibuat, bobot_bimbingan, komponen_bimbingan) OVERRIDING SYSTEM VALUE VALUES (1, 'sidang_akhir', 1, '[{"kode": "materi", "bobot": 20, "label": "Penguasaan materi dan dasar teori", "uraian": ["Menguasai teori dan konteks rekayasa; mampu mengaitkannya dengan standar dan praktik.", "Menguasai sebagian besar teori yang dipakai.", "Penguasaan teori terbatas.", "Tidak menguasai dasar teori."]}, {"kode": "metode", "bobot": 25, "label": "Metodologi dan analisis", "uraian": ["Metode dan analisis benar, terverifikasi, dan dapat diulang; asumsi dan batasan dijelaskan.", "Metode dan analisis benar dengan kekurangan kecil.", "Ada kesalahan analisis atau asumsi tidak dijelaskan.", "Analisis salah atau tidak sesuai metode."]}, {"kode": "hasil", "bobot": 25, "label": "Hasil, pembahasan, dan kesimpulan", "uraian": ["Hasil menjawab semua tujuan; pembahasan kritis dan dibandingkan dengan pustaka; kesimpulan dan saran didukung data.", "Hasil menjawab tujuan; pembahasan atau saran kurang mendalam.", "Sebagian tujuan belum terjawab atau kesimpulan kurang didukung hasil.", "Hasil tidak menjawab tujuan."]}, {"kode": "penulisan", "bobot": 15, "label": "Penulisan naskah", "uraian": ["Sistematis, bahasa baku dan runtut; gambar, tabel, sitasi, dan daftar pustaka sesuai pedoman.", "Sistematis; ada kesalahan kecil bahasa atau format.", "Banyak kesalahan bahasa, format, atau sitasi.", "Tidak mengikuti pedoman; sulit dipahami."]}, {"kode": "presentasi", "bobot": 15, "label": "Presentasi dan tanya jawab", "uraian": ["Penyajian jelas dan tepat waktu; menjawab pertanyaan dengan tepat dan menguasai materi.", "Penyajian jelas; sebagian jawaban kurang tepat.", "Penyajian kurang runtut; banyak pertanyaan tidak terjawab dengan baik.", "Tidak menguasai materi."]}]', 40.00, 55.00, '{85.00,70.00,55.00,0.00}', 'Draf awal (pemilik 2026-11-25).', 'pemasangan', '2026-11-25 12:04:57.303+00', 50.00, '[{"kode": "keaktifan", "bobot": 30, "label": "Keaktifan dan keteraturan bimbingan", "uraian": ["Bimbingan teratur sesuai jadwal; selalu membawa kemajuan dan pertanyaan yang siap dibahas.", "Bimbingan cukup teratur; sesekali tanpa kemajuan berarti.", "Bimbingan jarang atau tidak teratur.", "Hampir tidak pernah bimbingan."]}, {"kode": "kemandirian", "bobot": 25, "label": "Kemandirian dan inisiatif", "uraian": ["Mencari solusi sendiri, mengusulkan langkah, dan memakai sumber dengan tepat.", "Cukup mandiri; sesekali menunggu arahan.", "Banyak bergantung pada arahan pembimbing.", "Tidak menunjukkan inisiatif."]}, {"kode": "ketepatan", "bobot": 25, "label": "Ketepatan waktu dan kemajuan sesuai rencana", "uraian": ["Tahapan selesai sesuai atau lebih cepat dari rencana.", "Terlambat sedikit dengan alasan yang wajar.", "Sering terlambat dari rencana.", "Jauh tertinggal dari rencana."]}, {"kode": "sikap", "bobot": 20, "label": "Sikap, etika, dan tindak lanjut arahan", "uraian": ["Santun, jujur secara akademik, dan menindaklanjuti semua arahan.", "Baik; sebagian kecil arahan belum ditindaklanjuti.", "Banyak arahan tidak ditindaklanjuti.", "Ada pelanggaran etika atau arahan diabaikan."]}]');
-INSERT INTO public.ta_rubrik (id, tahap, versi, komponen, bobot_penguji, batas_lulus, tingkat, catatan, oleh, dibuat, bobot_bimbingan, komponen_bimbingan) OVERRIDING SYSTEM VALUE VALUES (2, 'seminar_kemajuan', 1, '[{"kode": "tindak_lanjut", "bobot": 20, "label": "Kesesuaian dengan proposal dan tindak lanjut revisi", "uraian": ["Pekerjaan sesuai rencana proposal; semua masukan seminar proposal ditindaklanjuti; perubahan dijelaskan.", "Sebagian besar sesuai rencana dan masukan ditindaklanjuti.", "Banyak bagian menyimpang dari rencana atau masukan belum ditindaklanjuti.", "Tidak sesuai rencana dan masukan diabaikan."]}, {"kode": "data", "bobot": 35, "label": "Data, pengolahan, dan analisis awal", "uraian": ["Data lengkap dan terverifikasi; pengolahan benar dan terdokumentasi; analisis awal menjawab sebagian tujuan.", "Data cukup; pengolahan benar dengan kekurangan kecil.", "Data belum lengkap atau pengolahan mengandung kesalahan.", "Data dan pengolahan belum ada atau salah."]}, {"kode": "pembahasan", "bobot": 20, "label": "Pembahasan sementara", "uraian": ["Hasil sementara ditafsirkan dengan benar dan dibandingkan dengan pustaka; langkah lanjutan jelas.", "Tafsiran benar; perbandingan dengan pustaka atau langkah lanjutan kurang.", "Tafsiran dangkal atau kurang tepat.", "Belum ada pembahasan."]}, {"kode": "penulisan", "bobot": 10, "label": "Penulisan naskah", "uraian": ["Sistematis, bahasa baku dan runtut; gambar, tabel, sitasi, dan daftar pustaka sesuai pedoman.", "Sistematis; ada kesalahan kecil bahasa atau format.", "Banyak kesalahan bahasa, format, atau sitasi.", "Tidak mengikuti pedoman; sulit dipahami."]}, {"kode": "presentasi", "bobot": 15, "label": "Presentasi dan tanya jawab", "uraian": ["Penyajian jelas dan tepat waktu; menjawab pertanyaan dengan tepat dan menguasai materi.", "Penyajian jelas; sebagian jawaban kurang tepat.", "Penyajian kurang runtut; banyak pertanyaan tidak terjawab dengan baik.", "Tidak menguasai materi."]}]', 40.00, 55.00, '{85.00,70.00,55.00,0.00}', 'Draf awal (pemilik 2026-11-25).', 'pemasangan', '2026-11-25 12:04:57.303+00', 0.00, '[]');
-INSERT INTO public.ta_rubrik (id, tahap, versi, komponen, bobot_penguji, batas_lulus, tingkat, catatan, oleh, dibuat, bobot_bimbingan, komponen_bimbingan) OVERRIDING SYSTEM VALUE VALUES (3, 'seminar_proposal', 1, '[{"kode": "masalah", "bobot": 20, "label": "Latar belakang dan rumusan masalah", "uraian": ["Masalah jelas, penting, dan didukung data; rumusan, tujuan, dan batasan tegas serta saling sesuai.", "Masalah dan tujuan jelas; dukungan data atau batasan masih kurang di beberapa bagian.", "Masalah cukup dipahami, tetapi rumusan, tujuan, atau batasan kurang tegas atau kurang sesuai.", "Masalah tidak jelas atau rumusan tidak sesuai dengan tujuan."]}, {"kode": "pustaka", "bobot": 20, "label": "Tinjauan pustaka", "uraian": ["Pustaka mutakhir dan relevan (jurnal, standar); teori dan penelitian terdahulu dirangkum kritis menjadi dasar metode.", "Pustaka relevan dan cukup; rangkuman lebih banyak memaparkan daripada membandingkan.", "Pustaka terbatas atau kurang mutakhir; kaitannya dengan masalah lemah.", "Pustaka sangat kurang atau tidak relevan."]}, {"kode": "metode", "bobot": 30, "label": "Metodologi dan rencana kerja", "uraian": ["Metode tepat dan terperinci (data, alat, langkah analisis); rencana kerja dan jadwal realistis.", "Metode tepat; beberapa langkah atau kebutuhan data belum terperinci.", "Metode kurang sesuai atau banyak langkah belum jelas; jadwal kurang realistis.", "Metode tidak sesuai dengan tujuan atau tidak dapat dijalankan."]}, {"kode": "penulisan", "bobot": 15, "label": "Penulisan naskah", "uraian": ["Sistematis, bahasa baku dan runtut; gambar, tabel, sitasi, dan daftar pustaka sesuai pedoman.", "Sistematis; ada kesalahan kecil bahasa atau format.", "Banyak kesalahan bahasa, format, atau sitasi.", "Tidak mengikuti pedoman; sulit dipahami."]}, {"kode": "presentasi", "bobot": 15, "label": "Presentasi dan tanya jawab", "uraian": ["Penyajian jelas dan tepat waktu; menjawab pertanyaan dengan tepat dan menguasai materi.", "Penyajian jelas; sebagian jawaban kurang tepat.", "Penyajian kurang runtut; banyak pertanyaan tidak terjawab dengan baik.", "Tidak menguasai materi."]}]', 40.00, 55.00, '{85.00,70.00,55.00,0.00}', 'Draf awal (pemilik 2026-11-25).', 'pemasangan', '2026-11-25 12:04:57.303+00', 0.00, '[]');
+INSERT INTO public.ta_rubrik (id, tahap, versi, komponen, bobot_penguji, batas_lulus, tingkat, catatan, oleh, dibuat, bobot_bimbingan, komponen_bimbingan) OVERRIDING SYSTEM VALUE VALUES (2, 'seminar_kemajuan', 1, '[{"kode": "tindak_lanjut", "bobot": 20, "label": "Kesesuaian dengan proposal dan tindak lanjut revisi", "uraian": ["Pekerjaan sesuai rencana proposal; semua masukan seminar proposal ditindaklanjuti; perubahan dijelaskan.", "Sebagian besar sesuai rencana dan masukan ditindaklanjuti.", "Banyak bagian menyimpang dari rencana atau masukan belum ditindaklanjuti.", "Tidak sesuai rencana dan masukan diabaikan."]}, {"kode": "data", "bobot": 35, "label": "Data, pengolahan, dan analisis awal", "uraian": ["Data lengkap dan terverifikasi; pengolahan benar dan terdokumentasi; analisis awal menjawab sebagian tujuan.", "Data cukup; pengolahan benar dengan kekurangan kecil.", "Data belum lengkap atau pengolahan mengandung kesalahan.", "Data dan pengolahan belum ada atau salah."]}, {"kode": "pembahasan", "bobot": 20, "label": "Pembahasan sementara", "uraian": ["Hasil sementara ditafsirkan dengan benar dan dibandingkan dengan pustaka; langkah lanjutan jelas.", "Tafsiran benar; perbandingan dengan pustaka atau langkah lanjutan kurang.", "Tafsiran dangkal atau kurang tepat.", "Belum ada pembahasan."]}, {"kode": "penulisan", "bobot": 10, "label": "Penulisan naskah", "uraian": ["Sistematis, bahasa baku dan runtut; gambar, tabel, sitasi, dan daftar pustaka sesuai pedoman.", "Sistematis; ada kesalahan kecil bahasa atau format.", "Banyak kesalahan bahasa, format, atau sitasi.", "Tidak mengikuti pedoman; sulit dipahami."]}, {"kode": "presentasi", "bobot": 15, "label": "Presentasi dan tanya jawab", "uraian": ["Penyajian jelas dan tepat waktu; menjawab pertanyaan dengan tepat dan menguasai materi.", "Penyajian jelas; sebagian jawaban kurang tepat.", "Penyajian kurang runtut; banyak pertanyaan tidak terjawab dengan baik.", "Tidak menguasai materi."]}]', 40.00, 55.00, '{85.00,70.00,55.00,0.00}', 'Draf awal (pemilik 2026-11-25).', 'pemasangan', '2026-12-09 01:52:40.849+00', 0.00, '[]');
+INSERT INTO public.ta_rubrik (id, tahap, versi, komponen, bobot_penguji, batas_lulus, tingkat, catatan, oleh, dibuat, bobot_bimbingan, komponen_bimbingan) OVERRIDING SYSTEM VALUE VALUES (3, 'seminar_proposal', 1, '[{"kode": "masalah", "bobot": 20, "label": "Latar belakang dan rumusan masalah", "uraian": ["Masalah jelas, penting, dan didukung data; rumusan, tujuan, dan batasan tegas serta saling sesuai.", "Masalah dan tujuan jelas; dukungan data atau batasan masih kurang di beberapa bagian.", "Masalah cukup dipahami, tetapi rumusan, tujuan, atau batasan kurang tegas atau kurang sesuai.", "Masalah tidak jelas atau rumusan tidak sesuai dengan tujuan."]}, {"kode": "pustaka", "bobot": 20, "label": "Tinjauan pustaka", "uraian": ["Pustaka mutakhir dan relevan (jurnal, standar); teori dan penelitian terdahulu dirangkum kritis menjadi dasar metode.", "Pustaka relevan dan cukup; rangkuman lebih banyak memaparkan daripada membandingkan.", "Pustaka terbatas atau kurang mutakhir; kaitannya dengan masalah lemah.", "Pustaka sangat kurang atau tidak relevan."]}, {"kode": "metode", "bobot": 30, "label": "Metodologi dan rencana kerja", "uraian": ["Metode tepat dan terperinci (data, alat, langkah analisis); rencana kerja dan jadwal realistis.", "Metode tepat; beberapa langkah atau kebutuhan data belum terperinci.", "Metode kurang sesuai atau banyak langkah belum jelas; jadwal kurang realistis.", "Metode tidak sesuai dengan tujuan atau tidak dapat dijalankan."]}, {"kode": "penulisan", "bobot": 15, "label": "Penulisan naskah", "uraian": ["Sistematis, bahasa baku dan runtut; gambar, tabel, sitasi, dan daftar pustaka sesuai pedoman.", "Sistematis; ada kesalahan kecil bahasa atau format.", "Banyak kesalahan bahasa, format, atau sitasi.", "Tidak mengikuti pedoman; sulit dipahami."]}, {"kode": "presentasi", "bobot": 15, "label": "Presentasi dan tanya jawab", "uraian": ["Penyajian jelas dan tepat waktu; menjawab pertanyaan dengan tepat dan menguasai materi.", "Penyajian jelas; sebagian jawaban kurang tepat.", "Penyajian kurang runtut; banyak pertanyaan tidak terjawab dengan baik.", "Tidak menguasai materi."]}]', 40.00, 55.00, '{85.00,70.00,55.00,0.00}', 'Draf awal (pemilik 2026-11-25).', 'pemasangan', '2026-12-09 01:52:40.849+00', 0.00, '[]');
+INSERT INTO public.ta_rubrik (id, tahap, versi, komponen, bobot_penguji, batas_lulus, tingkat, catatan, oleh, dibuat, bobot_bimbingan, komponen_bimbingan) OVERRIDING SYSTEM VALUE VALUES (1, 'sidang_akhir', 1, '[{"cpl": ["C", "F"], "kode": "materi", "bobot": 20, "label": "Penguasaan materi dan dasar teori", "uraian": ["Menguasai teori dan konteks rekayasa; mampu mengaitkannya dengan standar dan praktik.", "Menguasai sebagian besar teori yang dipakai.", "Penguasaan teori terbatas.", "Tidak menguasai dasar teori."]}, {"cpl": ["H", "J"], "kode": "metode", "bobot": 25, "label": "Metodologi dan analisis", "uraian": ["Metode dan analisis benar, terverifikasi, dan dapat diulang; asumsi dan batasan dijelaskan.", "Metode dan analisis benar dengan kekurangan kecil.", "Ada kesalahan analisis atau asumsi tidak dijelaskan.", "Analisis salah atau tidak sesuai metode."]}, {"cpl": ["C", "I"], "kode": "hasil", "bobot": 25, "label": "Hasil, pembahasan, dan kesimpulan", "uraian": ["Hasil menjawab semua tujuan; pembahasan kritis dan dibandingkan dengan pustaka; kesimpulan dan saran didukung data.", "Hasil menjawab tujuan; pembahasan atau saran kurang mendalam.", "Sebagian tujuan belum terjawab atau kesimpulan kurang didukung hasil.", "Hasil tidak menjawab tujuan."]}, {"cpl": ["E"], "kode": "penulisan", "bobot": 15, "label": "Penulisan naskah", "uraian": ["Sistematis, bahasa baku dan runtut; gambar, tabel, sitasi, dan daftar pustaka sesuai pedoman.", "Sistematis; ada kesalahan kecil bahasa atau format.", "Banyak kesalahan bahasa, format, atau sitasi.", "Tidak mengikuti pedoman; sulit dipahami."]}, {"cpl": ["E"], "kode": "presentasi", "bobot": 15, "label": "Presentasi dan tanya jawab", "uraian": ["Penyajian jelas dan tepat waktu; menjawab pertanyaan dengan tepat dan menguasai materi.", "Penyajian jelas; sebagian jawaban kurang tepat.", "Penyajian kurang runtut; banyak pertanyaan tidak terjawab dengan baik.", "Tidak menguasai materi."]}]', 40.00, 55.00, '{85.00,70.00,55.00,0.00}', 'Draf awal (pemilik 2026-11-25).', 'pemasangan', '2026-12-09 01:52:40.849+00', 50.00, '[{"cpl": ["F"], "kode": "keaktifan", "bobot": 30, "label": "Keaktifan dan keteraturan bimbingan", "uraian": ["Bimbingan teratur sesuai jadwal; selalu membawa kemajuan dan pertanyaan yang siap dibahas.", "Bimbingan cukup teratur; sesekali tanpa kemajuan berarti.", "Bimbingan jarang atau tidak teratur.", "Hampir tidak pernah bimbingan."]}, {"cpl": ["F"], "kode": "kemandirian", "bobot": 25, "label": "Kemandirian dan inisiatif", "uraian": ["Mencari solusi sendiri, mengusulkan langkah, dan memakai sumber dengan tepat.", "Cukup mandiri; sesekali menunggu arahan.", "Banyak bergantung pada arahan pembimbing.", "Tidak menunjukkan inisiatif."]}, {"cpl": ["F"], "kode": "ketepatan", "bobot": 25, "label": "Ketepatan waktu dan kemajuan sesuai rencana", "uraian": ["Tahapan selesai sesuai atau lebih cepat dari rencana.", "Terlambat sedikit dengan alasan yang wajar.", "Sering terlambat dari rencana.", "Jauh tertinggal dari rencana."]}, {"cpl": ["F"], "kode": "sikap", "bobot": 20, "label": "Sikap, etika, dan tindak lanjut arahan", "uraian": ["Santun, jujur secara akademik, dan menindaklanjuti semua arahan.", "Baik; sebagian kecil arahan belum ditindaklanjuti.", "Banyak arahan tidak ditindaklanjuti.", "Ada pelanggaran etika atau arahan diabaikan."]}]');
 
-INSERT INTO public.ta_syarat_bimbingan (tahap, minimal, oleh, diperbarui) VALUES ('seminar_proposal', 4, NULL, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.ta_syarat_bimbingan (tahap, minimal, oleh, diperbarui) VALUES ('seminar_kemajuan', 4, NULL, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.ta_syarat_bimbingan (tahap, minimal, oleh, diperbarui) VALUES ('sidang_akhir', 4, NULL, '2026-11-25 12:04:57.303+00');
+INSERT INTO public.ta_syarat_bimbingan (tahap, minimal, oleh, diperbarui) VALUES ('seminar_proposal', 4, NULL, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_syarat_bimbingan (tahap, minimal, oleh, diperbarui) VALUES ('seminar_kemajuan', 4, NULL, '2026-12-09 01:52:40.849+00');
+INSERT INTO public.ta_syarat_bimbingan (tahap, minimal, oleh, diperbarui) VALUES ('sidang_akhir', 4, NULL, '2026-12-09 01:52:40.849+00');
 
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_form_pendaftaran', 'Form pendaftaran yudisium', '', true, 1, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_laporan_ta', 'Laporan Tugas Akhir', '', true, 2, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_transkrip', 'Transkrip', '', true, 3, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_pem', 'PEM', '', true, 4, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_toefl', 'TOEFL', '', true, 5, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_bebas_pustaka', 'SKET bebas pustaka', '', true, 6, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_repository', 'SKET repository', '', true, 7, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_bebas_alat_lab', 'Bebas pinjam alat laboratorium', '', true, 8, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_foto_warna', 'Foto warna', '', true, 9, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_foto_bw', 'Foto BW', '', true, 10, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_bebas_fasilitas', 'Bebas pinjam fasilitas universitas', '', true, 11, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_bebas_plagiasi', 'Bebas plagiasi', '', true, 12, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_form_fpi', 'Form FPI pengumpulan draft publikasi', '', true, 13, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_artikel', 'Artikel ilmiah', '', true, 14, true, '2026-11-25 12:04:57.303+00');
-INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui) VALUES ('yud_bukti_tambahan', 'Bukti tambahan', '', false, 99, true, '2026-11-25 12:04:57.303+00');
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_form_pendaftaran', 'Form Pendaftaran Yudisium', '', true, 1, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_laporan_ta', 'Laporan TA', '', true, 2, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_transkrip', 'Transkrip Nilai', '', true, 3, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_hapus_mk', 'Form Penghapusan Mata Kuliah', 'Jika ada mata kuliah pilihan yang dihapus dari transkrip.', false, 4, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_pem', 'PEM', '', true, 5, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_repository', 'SKET REPOSITORY', '', true, 8, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_bebas_fasilitas', 'Bebas Pinjam Fasilitas Universitas', '', true, 12, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_bebas_plagiasi', 'Bebas Plagiasi', '', true, 13, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_form_fpi', 'Form Pengumpulan Draft Publikasi', '', true, 14, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_artikel', 'Artikel Ilmiah', '', true, 15, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_bukti_tambahan', 'Bukti tambahan', '', false, 99, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_spp', 'Bukti Lunas SPP', '', true, 16, true, '2026-12-09 01:52:40.849+00', NULL, NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_bebas_pustaka', 'SKET BEBAS PUSTAKA', '', true, 7, true, '2026-12-09 01:52:40.849+00', 'https://upertamina.sharepoint.com/sites/Library_UniversitasPertamina', NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_bebas_alat_lab', 'Bebas Pinjam Alat Laboratorium', '', true, 9, true, '2026-12-09 01:52:40.849+00', 'https://upertamina-my.sharepoint.com/personal/civil_universitaspertamina_ac_id/_layouts/15/onedrive.aspx?id=%2Fpersonal%2Fcivil%5Funiversitaspertamina%5Fac%5Fid%2FDocuments%2FS%2FSidang%20TA%2FForm%20Yudisium%2F6%2E%20Alur%20Pengajuan%20Keterangan%20Bebas%20Laboratorium%20Fakultas%20Perencanaan%20Infrastruktur%20Universitas%20Pertamina%2Epdf&parent=%2Fpersonal%2Fcivil%5Funiversitaspertamina%5Fac%5Fid%2FDocuments%2FS%2FSidang%20TA%2FForm%20Yudisium&ga=1', NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_toefl', 'TOEFL', '', true, 6, true, '2026-12-09 01:52:40.849+00', 'https://upertamina-my.sharepoint.com/personal/civil_universitaspertamina_ac_id/_layouts/15/onedrive.aspx?id=%2Fpersonal%2Fcivil%5Funiversitaspertamina%5Fac%5Fid%2FDocuments%2FS%2FSidang%20TA%2FForm%20Yudisium%2F7%2E%20Jenis%20Sertifikat%20Kemampuan%20Bahasa%20Inggris%20dan%20Lembaga%20Penyelenggaranya%20untuk%20Syarat%20Kelulusan%2Epdf&parent=%2Fpersonal%2Fcivil%5Funiversitaspertamina%5Fac%5Fid%2FDocuments%2FS%2FSidang%20TA%2FForm%20Yudisium&ga=1', NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_foto_warna', 'Foto Warna', '', true, 10, true, '2026-12-09 01:52:40.849+00', 'https://upertamina-my.sharepoint.com/personal/civil_universitaspertamina_ac_id/_layouts/15/onedrive.aspx?id=%2Fpersonal%2Fcivil%5Funiversitaspertamina%5Fac%5Fid%2FDocuments%2FS%2FSidang%20TA%2FForm%20Yudisium%2FKetentuan%20Pas%20Foto%20untuk%20Kelulusan%2Epdf&parent=%2Fpersonal%2Fcivil%5Funiversitaspertamina%5Fac%5Fid%2FDocuments%2FS%2FSidang%20TA%2FForm%20Yudisium&ga=1', NULL);
+INSERT INTO public.yudisium_berkas (kode, label, keterangan, wajib, urut, aktif, diperbarui, info_url, templat_url) VALUES ('yud_foto_bw', 'Foto BW', '', true, 11, true, '2026-12-09 01:52:40.849+00', 'https://upertamina-my.sharepoint.com/personal/civil_universitaspertamina_ac_id/_layouts/15/onedrive.aspx?id=%2Fpersonal%2Fcivil%5Funiversitaspertamina%5Fac%5Fid%2FDocuments%2FS%2FSidang%20TA%2FForm%20Yudisium%2FKetentuan%20Pas%20Foto%20untuk%20Kelulusan%2Epdf&parent=%2Fpersonal%2Fcivil%5Funiversitaspertamina%5Fac%5Fid%2FDocuments%2FS%2FSidang%20TA%2FForm%20Yudisium&ga=1', NULL);
+
+SELECT pg_catalog.setval('public.agenda_tugas_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.ajuan_bkd_id_seq', 1, false);
 
@@ -9150,6 +15687,12 @@ SELECT pg_catalog.setval('public.ajuan_prestasi_id_seq', 1, false);
 SELECT pg_catalog.setval('public.ajuan_ubah_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.ami_temuan_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.asisten_lamaran_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.asisten_rekrutmen_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.berkas_buang_antre_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.butir_bukti_id_seq', 1, false);
 
@@ -9171,6 +15714,8 @@ SELECT pg_catalog.setval('public.evaluasi_mk_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.evaluasi_tindak_id_seq', 1, false);
 
+SELECT pg_catalog.setval('public.galat_halaman_id_seq', 1, false);
+
 SELECT pg_catalog.setval('public.hibah_panggilan_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.insentif_pengajuan_id_seq', 1, false);
@@ -9191,15 +15736,41 @@ SELECT pg_catalog.setval('public.karya_bukti_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.kegiatan_id_seq', 1, false);
 
+SELECT pg_catalog.setval('public.kelas_batal_id_seq', 1, false);
+
 SELECT pg_catalog.setval('public.kelas_kuliah_id_seq', 1, false);
 
+SELECT pg_catalog.setval('public.kelas_pertemuan_id_seq', 1, false);
+
 SELECT pg_catalog.setval('public.koordinator_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.kp_bimbingan_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.kp_dispensasi_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.kp_kuota_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.kp_tolak_instansi_id_seq', 1, false);
 
+SELECT pg_catalog.setval('public.lab_alat_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.lab_induksi_k3_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.lab_klien_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.lab_layanan_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.lab_perawatan_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.lab_permintaan_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.lab_pinjam_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.lab_sertifikat_id_seq', 1, false);
+
 SELECT pg_catalog.setval('public.laboratorium_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.laporan_semester_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.led_tim_id_seq', 1, false);
 
@@ -9251,9 +15822,13 @@ SELECT pg_catalog.setval('public.lkps_tracer_lulusan_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.lkps_vmts_id_seq', 1, false);
 
+SELECT pg_catalog.setval('public.lowongan_id_seq', 1, false);
+
 SELECT pg_catalog.setval('public.masukan_mahasiswa_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.mhs_email_alt_riwayat_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.mhs_kabar_antre_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.mk_padanan_sah_log_id_seq', 1, false);
 
@@ -9273,6 +15848,10 @@ SELECT pg_catalog.setval('public.mk_silabus_log_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.mk_struktur_riwayat_id_seq', 1, false);
 
+SELECT pg_catalog.setval('public.pemangku_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.pemangku_masukan_id_seq', 1, false);
+
 SELECT pg_catalog.setval('public.pengajuan_berkas_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.pengajuan_mahasiswa_id_seq', 1, false);
@@ -9284,6 +15863,8 @@ SELECT pg_catalog.setval('public.pengelola_prodi_id_seq', 1, false);
 SELECT pg_catalog.setval('public.pengumuman_mahasiswa_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.peringatan_keamanan_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.perwalian_catatan_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.portofolio_berkas_id_seq', 1, false);
 
@@ -9313,9 +15894,17 @@ SELECT pg_catalog.setval('public.ref_tema_peta_jalan_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.ref_topik_keahlian_id_seq', 1, false);
 
+SELECT pg_catalog.setval('public.sdm_rencana_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.soal_validasi_id_seq', 1, false);
+
 SELECT pg_catalog.setval('public.spmi_standar_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.spmi_standar_revisi_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.surat_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.surat_jejak_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.survei_id_seq', 1, false);
 
@@ -9331,11 +15920,29 @@ SELECT pg_catalog.setval('public.ta_nilai_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.ta_rubrik_id_seq', 3, true);
 
+SELECT pg_catalog.setval('public.ta_ubah_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.ta_ubah_ttd_id_seq', 1, false);
+
 SELECT pg_catalog.setval('public.tanya_jawab_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.tautan_ami_id_seq', 1, false);
 
 SELECT pg_catalog.setval('public.testimoni_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.ttd_dokumen_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.ujian_jadwal_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.yudisium_periode_id_seq', 1, false);
+
+SELECT pg_catalog.setval('public.yudisium_salinan_id_seq', 1, false);
+
+ALTER TABLE ONLY public.agenda_tugas
+    ADD CONSTRAINT agenda_tugas_asal_id_key UNIQUE (asal_id);
+
+ALTER TABLE ONLY public.agenda_tugas
+    ADD CONSTRAINT agenda_tugas_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.ajuan_bkd
     ADD CONSTRAINT ajuan_bkd_pkey PRIMARY KEY (id);
@@ -9355,8 +15962,23 @@ ALTER TABLE ONLY public.ajuan_ubah
 ALTER TABLE ONLY public.ami_temuan
     ADD CONSTRAINT ami_temuan_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.asisten_lamaran
+    ADD CONSTRAINT asisten_lamaran_kode_key UNIQUE (kode);
+
+ALTER TABLE ONLY public.asisten_lamaran
+    ADD CONSTRAINT asisten_lamaran_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.asisten_lamaran
+    ADD CONSTRAINT asisten_lamaran_rekrutmen_id_nim_key UNIQUE (rekrutmen_id, nim);
+
+ALTER TABLE ONLY public.asisten_rekrutmen
+    ADD CONSTRAINT asisten_rekrutmen_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.berhalangan_konfirmasi
     ADD CONSTRAINT berhalangan_konfirmasi_pkey PRIMARY KEY (dosen_id, tahun_akademik, semester);
+
+ALTER TABLE ONLY public.berkas_buang_antre
+    ADD CONSTRAINT berkas_buang_antre_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.butir_bukti
     ADD CONSTRAINT butir_bukti_pkey PRIMARY KEY (id);
@@ -9417,6 +16039,12 @@ ALTER TABLE ONLY public.evaluasi_mk
 
 ALTER TABLE ONLY public.evaluasi_tindak
     ADD CONSTRAINT evaluasi_tindak_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.galat_halaman
+    ADD CONSTRAINT galat_halaman_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.galat_halaman
+    ADD CONSTRAINT galat_halaman_sidik_key UNIQUE (sidik);
 
 ALTER TABLE ONLY public.hari_libur
     ADD CONSTRAINT hari_libur_pkey PRIMARY KEY (tanggal);
@@ -9490,6 +16118,12 @@ ALTER TABLE ONLY public.kegiatan_dosen
 ALTER TABLE ONLY public.kegiatan
     ADD CONSTRAINT kegiatan_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.kelas_batal
+    ADD CONSTRAINT kelas_batal_kelas_id_tanggal_key UNIQUE (kelas_id, tanggal);
+
+ALTER TABLE ONLY public.kelas_batal
+    ADD CONSTRAINT kelas_batal_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.kelas_dosen
     ADD CONSTRAINT kelas_dosen_pkey PRIMARY KEY (kelas_id, dosen_id);
 
@@ -9499,8 +16133,23 @@ ALTER TABLE ONLY public.kelas_kuliah
 ALTER TABLE ONLY public.kelas_kuliah
     ADD CONSTRAINT kelas_kuliah_tahun_akademik_semester_kurikulum_kode_mk_kela_key UNIQUE (tahun_akademik, semester, kurikulum, kode_mk, kelas);
 
+ALTER TABLE ONLY public.kelas_pertemuan
+    ADD CONSTRAINT kelas_pertemuan_kelas_id_pertemuan_ke_key UNIQUE (kelas_id, pertemuan_ke);
+
+ALTER TABLE ONLY public.kelas_pertemuan
+    ADD CONSTRAINT kelas_pertemuan_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.koordinator
     ADD CONSTRAINT koordinator_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.kp_bimbingan
+    ADD CONSTRAINT kp_bimbingan_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.kp_dispensasi
+    ADD CONSTRAINT kp_dispensasi_kode_verifikasi_key UNIQUE (kode_verifikasi);
+
+ALTER TABLE ONLY public.kp_dispensasi
+    ADD CONSTRAINT kp_dispensasi_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.kp_instansi_keputusan
     ADD CONSTRAINT kp_instansi_keputusan_pkey PRIMARY KEY (kunci);
@@ -9508,11 +16157,50 @@ ALTER TABLE ONLY public.kp_instansi_keputusan
 ALTER TABLE ONLY public.kp_kuota
     ADD CONSTRAINT kp_kuota_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.kp_seminar
+    ADD CONSTRAINT kp_seminar_pkey PRIMARY KEY (pengajuan_id);
+
 ALTER TABLE ONLY public.kp_tolak_instansi
     ADD CONSTRAINT kp_tolak_instansi_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.kunjungan_publik
     ADD CONSTRAINT kunjungan_publik_pkey PRIMARY KEY (tanggal, halaman, rujukan, peristiwa);
+
+ALTER TABLE ONLY public.lab_alat
+    ADD CONSTRAINT lab_alat_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.lab_induksi_k3
+    ADD CONSTRAINT lab_induksi_k3_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.lab_klien
+    ADD CONSTRAINT lab_klien_laboratorium_id_instansi_pekerjaan_tahun_key UNIQUE (laboratorium_id, instansi, pekerjaan, tahun);
+
+ALTER TABLE ONLY public.lab_klien
+    ADD CONSTRAINT lab_klien_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.lab_layanan
+    ADD CONSTRAINT lab_layanan_laboratorium_id_nama_key UNIQUE (laboratorium_id, nama);
+
+ALTER TABLE ONLY public.lab_layanan
+    ADD CONSTRAINT lab_layanan_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.lab_perawatan
+    ADD CONSTRAINT lab_perawatan_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.lab_permintaan
+    ADD CONSTRAINT lab_permintaan_kode_key UNIQUE (kode);
+
+ALTER TABLE ONLY public.lab_permintaan
+    ADD CONSTRAINT lab_permintaan_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.lab_pinjam
+    ADD CONSTRAINT lab_pinjam_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.lab_sertifikat
+    ADD CONSTRAINT lab_sertifikat_laboratorium_id_nama_key UNIQUE (laboratorium_id, nama);
+
+ALTER TABLE ONLY public.lab_sertifikat
+    ADD CONSTRAINT lab_sertifikat_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.laboratorium
     ADD CONSTRAINT laboratorium_nama_key UNIQUE (nama);
@@ -9520,8 +16208,17 @@ ALTER TABLE ONLY public.laboratorium
 ALTER TABLE ONLY public.laboratorium
     ADD CONSTRAINT laboratorium_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.laporan_semester
+    ADD CONSTRAINT laporan_semester_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.laporan_semester
+    ADD CONSTRAINT laporan_semester_tahun_akademik_semester_key UNIQUE (tahun_akademik, semester);
+
 ALTER TABLE ONLY public.layanan_kunci
     ADD CONSTRAINT layanan_kunci_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.layanan_nilai
+    ADD CONSTRAINT layanan_nilai_pkey PRIMARY KEY (pengajuan_id);
 
 ALTER TABLE ONLY public.led_narasi
     ADD CONSTRAINT led_narasi_pkey PRIMARY KEY (kunci);
@@ -9640,8 +16337,20 @@ ALTER TABLE ONLY public.lkps_vmts
 ALTER TABLE ONLY public.lkps_vmts
     ADD CONSTRAINT lkps_vmts_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.lowongan
+    ADD CONSTRAINT lowongan_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mahasiswa
+    ADD CONSTRAINT mahasiswa_pkey PRIMARY KEY (nim);
+
+ALTER TABLE ONLY public.mahasiswa_semester
+    ADD CONSTRAINT mahasiswa_semester_pkey PRIMARY KEY (nim, ts, semester);
+
 ALTER TABLE ONLY public.masukan_mahasiswa
     ADD CONSTRAINT masukan_mahasiswa_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mhs_ajakan_terkirim
+    ADD CONSTRAINT mhs_ajakan_terkirim_pkey PRIMARY KEY (pengajuan_id, jenis, acuan);
 
 ALTER TABLE ONLY public.mhs_email_alt
     ADD CONSTRAINT mhs_email_alt_calon_hash_key UNIQUE (calon_hash);
@@ -9651,6 +16360,12 @@ ALTER TABLE ONLY public.mhs_email_alt
 
 ALTER TABLE ONLY public.mhs_email_alt_riwayat
     ADD CONSTRAINT mhs_email_alt_riwayat_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mhs_kabar_antre
+    ADD CONSTRAINT mhs_kabar_antre_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.mk_koordinator_semester
+    ADD CONSTRAINT mk_koordinator_semester_pkey PRIMARY KEY (kurikulum, kode_mk, tahun_akademik, semester);
 
 ALTER TABLE ONLY public.mk_padanan_sah_log
     ADD CONSTRAINT mk_padanan_sah_log_pkey PRIMARY KEY (id);
@@ -9700,6 +16415,15 @@ ALTER TABLE ONLY public.mk_struktur_riwayat
 ALTER TABLE ONLY public.pemakaian_halaman
     ADD CONSTRAINT pemakaian_halaman_pkey PRIMARY KEY (tanggal, halaman, dosen_id);
 
+ALTER TABLE ONLY public.pemakaian_harian
+    ADD CONSTRAINT pemakaian_harian_pkey PRIMARY KEY (tanggal);
+
+ALTER TABLE ONLY public.pemangku_masukan
+    ADD CONSTRAINT pemangku_masukan_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.pemangku
+    ADD CONSTRAINT pemangku_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.pengajuan_berkas
     ADD CONSTRAINT pengajuan_berkas_pkey PRIMARY KEY (id);
 
@@ -9712,6 +16436,9 @@ ALTER TABLE ONLY public.pengajuan_mahasiswa
 ALTER TABLE ONLY public.pengajuan_riwayat
     ADD CONSTRAINT pengajuan_riwayat_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.pengajuan_token_lain
+    ADD CONSTRAINT pengajuan_token_lain_pkey PRIMARY KEY (token_hash);
+
 ALTER TABLE ONLY public.pengaturan
     ADD CONSTRAINT pengaturan_pkey PRIMARY KEY (kunci);
 
@@ -9723,6 +16450,12 @@ ALTER TABLE ONLY public.pengumuman_mahasiswa
 
 ALTER TABLE ONLY public.peringatan_keamanan
     ADD CONSTRAINT peringatan_keamanan_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.perwalian_catatan
+    ADD CONSTRAINT perwalian_catatan_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.pintasan_saya
+    ADD CONSTRAINT pintasan_saya_pkey PRIMARY KEY (dosen_id);
 
 ALTER TABLE ONLY public.portofolio_berkas
     ADD CONSTRAINT portofolio_berkas_pkey PRIMARY KEY (id);
@@ -9802,6 +16535,18 @@ ALTER TABLE ONLY public.ref_topik_keahlian
 ALTER TABLE ONLY public.ref_topik_keahlian
     ADD CONSTRAINT ref_topik_keahlian_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.sdm_rencana
+    ADD CONSTRAINT sdm_rencana_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.sidik_pdf
+    ADD CONSTRAINT sidik_pdf_pkey PRIMARY KEY (sidik);
+
+ALTER TABLE ONLY public.soal_validasi
+    ADD CONSTRAINT soal_validasi_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.soal_validasi
+    ADD CONSTRAINT soal_validasi_tahun_akademik_semester_kurikulum_kode_mk_ase_key UNIQUE (tahun_akademik, semester, kurikulum, kode_mk, asesmen);
+
 ALTER TABLE ONLY public.spmi_capaian
     ADD CONSTRAINT spmi_capaian_pkey PRIMARY KEY (standar_id, tahun_ts);
 
@@ -9816,6 +16561,18 @@ ALTER TABLE ONLY public.spmi_standar_revisi
 
 ALTER TABLE ONLY public.status_sistem
     ADD CONSTRAINT status_sistem_pkey PRIMARY KEY (kunci);
+
+ALTER TABLE ONLY public.surat_jejak
+    ADD CONSTRAINT surat_jejak_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.surat_jenis
+    ADD CONSTRAINT surat_jenis_pkey PRIMARY KEY (kode);
+
+ALTER TABLE ONLY public.surat_nomor_urut
+    ADD CONSTRAINT surat_nomor_urut_pkey PRIMARY KEY (urutan, tahun);
+
+ALTER TABLE ONLY public.surat
+    ADD CONSTRAINT surat_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.survei_jawaban
     ADD CONSTRAINT survei_jawaban_pkey PRIMARY KEY (id);
@@ -9850,6 +16607,9 @@ ALTER TABLE ONLY public.ta_kuota
 ALTER TABLE ONLY public.ta_nilai
     ADD CONSTRAINT ta_nilai_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.ta_pengingat_terkirim
+    ADD CONSTRAINT ta_pengingat_terkirim_pkey PRIMARY KEY (jadwal_id, jenis, tanggal);
+
 ALTER TABLE ONLY public.ta_rubrik
     ADD CONSTRAINT ta_rubrik_pkey PRIMARY KEY (id);
 
@@ -9858,6 +16618,12 @@ ALTER TABLE ONLY public.ta_rubrik
 
 ALTER TABLE ONLY public.ta_syarat_bimbingan
     ADD CONSTRAINT ta_syarat_bimbingan_pkey PRIMARY KEY (tahap);
+
+ALTER TABLE ONLY public.ta_ubah
+    ADD CONSTRAINT ta_ubah_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.ta_ubah_ttd
+    ADD CONSTRAINT ta_ubah_ttd_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.tanya_jawab
     ADD CONSTRAINT tanya_jawab_pkey PRIMARY KEY (id);
@@ -9880,8 +16646,37 @@ ALTER TABLE ONLY public.templat_email
 ALTER TABLE ONLY public.testimoni
     ADD CONSTRAINT testimoni_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.ttd_dokumen
+    ADD CONSTRAINT ttd_dokumen_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.ttd_qr
+    ADD CONSTRAINT ttd_qr_pkey PRIMARY KEY (kode);
+
+ALTER TABLE ONLY public.ttd_spesimen
+    ADD CONSTRAINT ttd_spesimen_pkey PRIMARY KEY (dosen_id);
+
+ALTER TABLE ONLY public.ujian_jadwal
+    ADD CONSTRAINT ujian_jadwal_kelas_id_jenis_key UNIQUE (kelas_id, jenis);
+
+ALTER TABLE ONLY public.ujian_jadwal
+    ADD CONSTRAINT ujian_jadwal_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.ujian_pengawas
+    ADD CONSTRAINT ujian_pengawas_pkey PRIMARY KEY (ujian_id, dosen_id);
+
 ALTER TABLE ONLY public.yudisium_berkas
     ADD CONSTRAINT yudisium_berkas_pkey PRIMARY KEY (kode);
+
+ALTER TABLE ONLY public.yudisium_kabar
+    ADD CONSTRAINT yudisium_kabar_pkey PRIMARY KEY (pengajuan_id);
+
+ALTER TABLE ONLY public.yudisium_periode
+    ADD CONSTRAINT yudisium_periode_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.yudisium_salinan
+    ADD CONSTRAINT yudisium_salinan_pkey PRIMARY KEY (id);
+
+CREATE INDEX agenda_tugas_mulai ON public.agenda_tugas USING btree (status, mulai);
 
 CREATE UNIQUE INDEX ajuan_bkd_menunggu ON public.ajuan_bkd USING btree (bkd_id) WHERE (status = 'menunggu'::text);
 
@@ -9965,17 +16760,23 @@ CREATE INDEX kegiatan_dosen_dosen ON public.kegiatan_dosen USING btree (dosen_id
 
 CREATE INDEX kegiatan_mulai ON public.kegiatan USING btree (mulai);
 
+CREATE INDEX kelas_batal_kelas ON public.kelas_batal USING btree (kelas_id);
+
 CREATE INDEX kelas_dosen_dosen ON public.kelas_dosen USING btree (dosen_id);
 
 CREATE UNIQUE INDEX kelas_dosen_satu_koordinator ON public.kelas_dosen USING btree (kelas_id) WHERE (peran = 'koordinator'::text);
 
 CREATE INDEX kelas_kuliah_periode ON public.kelas_kuliah USING btree (tahun_akademik, semester);
 
+CREATE INDEX kelas_pertemuan_kelas ON public.kelas_pertemuan USING btree (kelas_id);
+
 CREATE INDEX km_karya ON public.karya_mahasiswa USING btree (karya_id);
 
 CREATE INDEX km_koresp ON public.karya_mahasiswa USING btree (korespondensi) WHERE korespondensi;
 
 CREATE INDEX km_nim ON public.karya_mahasiswa USING btree (nim);
+
+CREATE INDEX km_nim_baku ON public.karya_mahasiswa USING btree (public.nim_baku(nim));
 
 CREATE INDEX kmi_karya ON public.karya_mitra USING btree (karya_id);
 
@@ -9985,6 +16786,10 @@ CREATE UNIQUE INDEX kmi_unik ON public.karya_mitra USING btree (karya_id, lower(
 
 CREATE INDEX koordinator_dosen ON public.koordinator USING btree (dosen_id);
 
+CREATE INDEX kp_bimbingan_pengajuan ON public.kp_bimbingan USING btree (pengajuan_id, tanggal);
+
+CREATE INDEX kp_dispensasi_pengajuan ON public.kp_dispensasi USING btree (pengajuan_id);
+
 CREATE INDEX kp_dosen ON public.karya_penulis USING btree (dosen_id);
 
 CREATE INDEX kp_koresp ON public.karya_penulis USING btree (korespondensi) WHERE korespondensi;
@@ -9992,6 +16797,30 @@ CREATE INDEX kp_koresp ON public.karya_penulis USING btree (korespondensi) WHERE
 CREATE UNIQUE INDEX kp_kuota_unik ON public.kp_kuota USING btree (ts, COALESCE(dosen_id, '00000000-0000-0000-0000-000000000000'::uuid));
 
 CREATE INDEX kp_tolak_instansi_pengajuan ON public.kp_tolak_instansi USING btree (pengajuan_id);
+
+CREATE INDEX lab_alat_lab ON public.lab_alat USING btree (laboratorium_id);
+
+CREATE INDEX lab_induksi_lab ON public.lab_induksi_k3 USING btree (laboratorium_id, tanggal);
+
+CREATE INDEX lab_klien_lab ON public.lab_klien USING btree (laboratorium_id, tahun DESC);
+
+CREATE INDEX lab_layanan_lab ON public.lab_layanan USING btree (laboratorium_id, urutan);
+
+CREATE INDEX lab_perawatan_alat ON public.lab_perawatan USING btree (alat_id, tanggal);
+
+CREATE INDEX lab_permintaan_email ON public.lab_permintaan USING btree (lower(email), status);
+
+CREATE INDEX lab_permintaan_lab ON public.lab_permintaan USING btree (laboratorium_id, status);
+
+CREATE INDEX lab_pinjam_alat ON public.lab_pinjam USING btree (alat_id);
+
+CREATE UNIQUE INDEX lab_pinjam_kode ON public.lab_pinjam USING btree (kode) WHERE (kode IS NOT NULL);
+
+CREATE INDEX lab_pinjam_status ON public.lab_pinjam USING btree (status);
+
+CREATE INDEX lab_sertifikat_lab ON public.lab_sertifikat USING btree (laboratorium_id);
+
+CREATE UNIQUE INDEX laporan_semester_kode ON public.laporan_semester USING btree (kode_verifikasi) WHERE (kode_verifikasi IS NOT NULL);
 
 CREATE INDEX lkps_bukti_baris ON public.lkps_bukti USING btree (tabel, baris_id);
 
@@ -10001,9 +16830,17 @@ CREATE INDEX lkps_bukti_sha256 ON public.lkps_bukti USING btree (sha256) WHERE (
 
 CREATE INDEX lkps_prestasi_status ON public.lkps_prestasi_mahasiswa USING btree (status);
 
+CREATE INDEX lowongan_status ON public.lowongan USING btree (status, batas);
+
+CREATE INDEX mahasiswa_semester_wali ON public.mahasiswa_semester USING btree (wali_id, ts, semester);
+
 CREATE INDEX masukan_mahasiswa_dikirim ON public.masukan_mahasiswa USING btree (dikirim DESC);
 
+CREATE UNIQUE INDEX masukan_mahasiswa_kode ON public.masukan_mahasiswa USING btree (kode);
+
 CREATE INDEX mhs_email_alt_riwayat_nim ON public.mhs_email_alt_riwayat USING btree (nim, waktu DESC);
+
+CREATE INDEX mhs_kabar_antre_tunggu ON public.mhs_kabar_antre USING btree (dibuat) WHERE (selesai IS NULL);
 
 CREATE INDEX mk_padanan_sah_log_pasangan ON public.mk_padanan_sah_log USING btree (kurikulum_lama, kurikulum_baru, pada DESC);
 
@@ -10023,6 +16860,8 @@ CREATE INDEX mk_silabus_log_mk ON public.mk_silabus_log USING btree (kurikulum, 
 
 CREATE INDEX mk_struktur_riwayat_mk ON public.mk_struktur_riwayat USING btree (kurikulum, kode_mk, waktu DESC);
 
+CREATE INDEX pemangku_masukan_tanggal ON public.pemangku_masukan USING btree (tanggal);
+
 CREATE INDEX pengajuan_berkas_induk ON public.pengajuan_berkas USING btree (pengajuan_id);
 
 CREATE INDEX pengajuan_mahasiswa_nim ON public.pengajuan_mahasiswa USING btree (nim);
@@ -10031,7 +16870,13 @@ CREATE INDEX pengajuan_mahasiswa_status ON public.pengajuan_mahasiswa USING btre
 
 CREATE INDEX pengajuan_riwayat_induk ON public.pengajuan_riwayat USING btree (pengajuan_id, waktu);
 
+CREATE INDEX pengajuan_token_lain_asal ON public.pengajuan_token_lain USING btree (asal_id);
+
+CREATE INDEX pengajuan_token_lain_tujuan ON public.pengajuan_token_lain USING btree (pengajuan_id);
+
 CREATE INDEX peringatan_keamanan_belum ON public.peringatan_keamanan USING btree (id) WHERE (dikirim IS NULL);
+
+CREATE INDEX perwalian_catatan_nim ON public.perwalian_catatan USING btree (nim, ts, semester);
 
 CREATE INDEX portofolio_berkas_mk ON public.portofolio_berkas USING btree (tahun_akademik, semester, kode_mk);
 
@@ -10059,7 +16904,23 @@ CREATE UNIQUE INDEX ref_mk_padanan_unik ON public.ref_mk_padanan USING btree (ku
 
 CREATE INDEX ref_topik_keahlian_bidang ON public.ref_topik_keahlian USING btree (bidang, urutan);
 
+CREATE INDEX sdm_rencana_dosen ON public.sdm_rencana USING btree (dosen_id);
+
+CREATE INDEX sdm_rencana_tahun ON public.sdm_rencana USING btree (tahun_target);
+
+CREATE INDEX sidik_pdf_kode ON public.sidik_pdf USING btree (kode);
+
 CREATE INDEX spmi_standar_revisi_standar ON public.spmi_standar_revisi USING btree (standar_id);
+
+CREATE INDEX surat_jejak_surat ON public.surat_jejak USING btree (surat_id);
+
+CREATE INDEX surat_kategori_semester ON public.surat USING btree (kategori, tahun_akademik, semester);
+
+CREATE UNIQUE INDEX surat_kode_verifikasi ON public.surat USING btree (kode_verifikasi) WHERE (kode_verifikasi IS NOT NULL);
+
+CREATE UNIQUE INDEX surat_nomor_unik ON public.surat USING btree (nomor) WHERE (nomor IS NOT NULL);
+
+CREATE INDEX surat_tanggal ON public.surat USING btree (tanggal);
 
 CREATE INDEX ta_bimbingan_nim ON public.ta_bimbingan USING btree (upper(btrim(nim)), tanggal);
 
@@ -10069,9 +16930,37 @@ CREATE UNIQUE INDEX ta_kuota_unik_smt ON public.ta_kuota USING btree (ts, semest
 
 CREATE UNIQUE INDEX ta_nilai_penilai ON public.ta_nilai USING btree (jadwal_id, bagian, COALESCE(penilai_nidn, ('luar:'::text || lower(btrim(penilai_nama)))));
 
+CREATE INDEX ta_ubah_pengajuan ON public.ta_ubah USING btree (pengajuan_id);
+
+CREATE INDEX ta_ubah_ttd_dosen ON public.ta_ubah_ttd USING btree (dosen_id);
+
+CREATE INDEX ta_ubah_ttd_ubah ON public.ta_ubah_ttd USING btree (ubah_id);
+
 CREATE INDEX target_dosen_dosen ON public.target_dosen USING btree (dosen_id);
 
+CREATE INDEX ttd_dokumen_status ON public.ttd_dokumen USING btree (status, diajukan DESC);
+
+CREATE INDEX ttd_qr_ref ON public.ttd_qr USING btree (jenis, ref_id);
+
+CREATE INDEX ujian_jadwal_tanggal ON public.ujian_jadwal USING btree (tanggal);
+
+CREATE UNIQUE INDEX yudisium_salinan_unik ON public.yudisium_salinan USING btree (berkas_id, folder_id) WHERE (berkas_id IS NOT NULL);
+
+CREATE TRIGGER agenda_cap BEFORE INSERT OR UPDATE ON public.agenda_tugas FOR EACH ROW EXECUTE FUNCTION public.agenda_cap();
+
+CREATE TRIGGER agenda_ulang AFTER INSERT OR UPDATE OF status ON public.agenda_tugas FOR EACH ROW EXECUTE FUNCTION public.agenda_ulang();
+
+CREATE TRIGGER asisten_rapikan BEFORE INSERT OR UPDATE ON public.asisten_lamaran FOR EACH ROW EXECUTE FUNCTION public.asisten_rapikan();
+
+CREATE TRIGGER asisten_rapikan BEFORE INSERT OR UPDATE ON public.asisten_rekrutmen FOR EACH ROW EXECUTE FUNCTION public.asisten_rapikan();
+
+CREATE TRIGGER cabut_token_lain AFTER UPDATE OF tautan_dikirim ON public.pengajuan_mahasiswa FOR EACH ROW WHEN ((new.tautan_dikirim IS DISTINCT FROM old.tautan_dikirim)) EXECUTE FUNCTION public.mhs_cabut_token_lain();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.agenda_tugas FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.ami_temuan FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.berhalangan_konfirmasi FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.butir_bukti FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
@@ -10084,6 +16973,12 @@ CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.cpl_ringka
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.dokumen FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.dosen FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.dosen_berhalangan FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.dosen_berhalangan_rentang FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.dosen_berhalangan_tgl FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.evaluasi_mk FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
@@ -10100,6 +16995,20 @@ CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.karya_mitr
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.karya_penulis FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.koordinator FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.kp_bimbingan FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.kp_dispensasi FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.kp_seminar FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.lab_klien FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.lab_layanan FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.lab_permintaan FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.lab_sertifikat FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.led_narasi FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
@@ -10171,6 +17080,8 @@ CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.ref_tema_p
 
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.ref_topik_keahlian FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.sidik_pdf FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.spmi_capaian FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.spmi_standar FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
@@ -10191,19 +17102,47 @@ CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.ta_rubrik 
 
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.ta_syarat_bimbingan FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.ta_ubah FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.ta_ubah_ttd FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.target_baku FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
 CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.target_dosen FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
 
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.ttd_dokumen FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.ttd_qr FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.yudisium_periode FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_jejak AFTER INSERT OR DELETE OR UPDATE ON public.yudisium_salinan FOR EACH ROW EXECUTE FUNCTION public.catat_jejak();
+
+CREATE TRIGGER catat_koordinator_semester AFTER INSERT OR UPDATE OF koordinator_nidn ON public.ref_mata_kuliah FOR EACH ROW EXECUTE FUNCTION public.catat_koordinator_semester();
+
+CREATE TRIGGER dosen_berhalangan_diisi_oleh BEFORE INSERT OR UPDATE ON public.dosen_berhalangan FOR EACH ROW EXECUTE FUNCTION public.berhalangan_diisi_oleh();
+
 CREATE TRIGGER dosen_berhalangan_rentang_cek BEFORE INSERT OR UPDATE ON public.dosen_berhalangan_rentang FOR EACH ROW EXECUTE FUNCTION public.berhalangan_rentang_cek();
+
+CREATE TRIGGER dosen_berhalangan_rentang_diisi_oleh BEFORE INSERT OR UPDATE ON public.dosen_berhalangan_rentang FOR EACH ROW EXECUTE FUNCTION public.berhalangan_diisi_oleh();
+
+CREATE TRIGGER dosen_berhalangan_tgl_diisi_oleh BEFORE INSERT OR UPDATE ON public.dosen_berhalangan_tgl FOR EACH ROW EXECUTE FUNCTION public.berhalangan_diisi_oleh();
+
+CREATE TRIGGER formulir_ttd_berkas_buang AFTER DELETE ON public.pengajuan_berkas FOR EACH ROW EXECUTE FUNCTION public.formulir_ttd_berkas_jaga();
+
+CREATE TRIGGER formulir_ttd_berkas_jaga BEFORE INSERT ON public.pengajuan_berkas FOR EACH ROW EXECUTE FUNCTION public.formulir_ttd_berkas_jaga();
 
 CREATE TRIGGER hapus_bukti_prestasi AFTER DELETE ON public.lkps_prestasi_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.hapus_bukti_prestasi();
 
 CREATE TRIGGER jadwal_slot_hapus_rentang AFTER DELETE ON public.jadwal_slot FOR EACH ROW EXECUTE FUNCTION public.berhalangan_rentang_slot_hapus();
 
+CREATE TRIGGER jadwal_ta_jaga_penguji BEFORE INSERT OR UPDATE OF penguji, penguji_luar, pengajuan_id ON public.jadwal_ta FOR EACH ROW EXECUTE FUNCTION public.jadwal_ta_jaga_penguji();
+
 CREATE TRIGGER jaga_email_alternatif BEFORE INSERT OR UPDATE OF email, email_alternatif ON public.dosen FOR EACH ROW EXECUTE FUNCTION public.jaga_email_alternatif();
 
 CREATE TRIGGER jaga_evaluasi_mk BEFORE UPDATE ON public.evaluasi_mk FOR EACH ROW EXECUTE FUNCTION public.jaga_evaluasi_mk();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.agenda_tugas FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ajuan_bkd FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
@@ -10215,7 +17154,13 @@ CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON 
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ami_temuan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.asisten_lamaran FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.asisten_rekrutmen FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.berhalangan_konfirmasi FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.berkas_buang_antre FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.butir_bukti FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
@@ -10240,6 +17185,8 @@ CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.evaluasi_mk FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.evaluasi_tindak FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.galat_halaman FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.hari_libur FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
@@ -10283,23 +17230,53 @@ CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON 
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kegiatan_dosen FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kelas_batal FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kelas_dosen FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kelas_kuliah FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kelas_pertemuan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.koordinator FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kp_bimbingan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kp_dispensasi FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kp_instansi_keputusan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kp_kuota FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kp_seminar FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kp_tolak_instansi FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.kunjungan_publik FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.lab_alat FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.lab_induksi_k3 FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.lab_klien FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.lab_layanan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.lab_perawatan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.lab_permintaan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.lab_pinjam FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.lab_sertifikat FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.laboratorium FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.laporan_semester FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.layanan_kunci FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.layanan_nilai FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.led_narasi FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
@@ -10355,11 +17332,23 @@ CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON 
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.lkps_vmts FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.lowongan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.mahasiswa FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.mahasiswa_semester FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.masukan_mahasiswa FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.mhs_ajakan_terkirim FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.mhs_email_alt FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.mhs_email_alt_riwayat FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.mhs_kabar_antre FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.mk_koordinator_semester FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.mk_padanan_sah FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
@@ -10387,11 +17376,19 @@ CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON 
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.mk_struktur_riwayat FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.pemakaian_harian FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.pemangku FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.pemangku_masukan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.pengajuan_berkas FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.pengajuan_mahasiswa FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.pengajuan_riwayat FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.pengajuan_token_lain FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.pengaturan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
@@ -10400,6 +17397,10 @@ CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.pengumuman_mahasiswa FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.peringatan_keamanan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.perwalian_catatan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.pintasan_saya FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.portofolio_berkas FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
@@ -10439,6 +17440,12 @@ CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON 
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ref_topik_keahlian FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.sdm_rencana FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.sidik_pdf FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.soal_validasi FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.spmi_capaian FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.spmi_standar FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
@@ -10446,6 +17453,14 @@ CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.spmi_standar_revisi FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.status_sistem FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.surat FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.surat_jejak FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.surat_jenis FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.surat_nomor_urut FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.survei FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
@@ -10465,9 +17480,15 @@ CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON 
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ta_nilai FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ta_pengingat_terkirim FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ta_rubrik FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ta_syarat_bimbingan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ta_ubah FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ta_ubah_ttd FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.tanya_jawab FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
@@ -10481,7 +17502,23 @@ CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON 
 
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.testimoni FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ttd_dokumen FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ttd_qr FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ttd_spesimen FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ujian_jadwal FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.ujian_pengawas FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
 CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.yudisium_berkas FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.yudisium_kabar FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.yudisium_periode FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
+
+CREATE TRIGGER jaga_hanya_baca BEFORE INSERT OR DELETE OR UPDATE OR TRUNCATE ON public.yudisium_salinan FOR EACH STATEMENT EXECUTE FUNCTION public.jaga_hanya_baca();
 
 CREATE TRIGGER jaga_hibah_ajuan BEFORE UPDATE ON public.hibah_ajuan FOR EACH ROW EXECUTE FUNCTION public.jaga_hibah_ajuan();
 
@@ -10501,21 +17538,83 @@ CREATE TRIGGER jejak_portofolio BEFORE INSERT ON public.portofolio_berkas FOR EA
 
 CREATE TRIGGER karya_induk_periksa BEFORE INSERT OR UPDATE ON public.karya FOR EACH ROW EXECUTE FUNCTION public.periksa_induk();
 
+CREATE TRIGGER kegiatan_hapus_draf AFTER DELETE ON public.kegiatan FOR EACH ROW EXECUTE FUNCTION public.kegiatan_hapus_draf();
+
+CREATE TRIGGER kelas_batal_rapikan BEFORE INSERT OR UPDATE ON public.kelas_batal FOR EACH ROW EXECUTE FUNCTION public.kelas_batal_rapikan();
+
+CREATE TRIGGER kelas_pertemuan_rapikan BEFORE INSERT OR UPDATE ON public.kelas_pertemuan FOR EACH ROW EXECUTE FUNCTION public.kelas_pertemuan_rapikan();
+
+CREATE TRIGGER km_tandai_sipil BEFORE INSERT OR UPDATE ON public.karya_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.km_tandai_sipil();
+
 CREATE TRIGGER kp_instansi_keputusan_rapikan BEFORE INSERT OR UPDATE ON public.kp_instansi_keputusan FOR EACH ROW EXECUTE FUNCTION public.kp_instansi_keputusan_rapikan();
 
+CREATE TRIGGER kp_periksa_bimbingan BEFORE UPDATE OF tahap, status ON public.pengajuan_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.kp_periksa_bimbingan();
+
+CREATE TRIGGER kp_periksa_seminar BEFORE UPDATE OF status ON public.pengajuan_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.kp_periksa_seminar();
+
+CREATE TRIGGER lab_klien_rapikan BEFORE INSERT OR UPDATE ON public.lab_klien FOR EACH ROW EXECUTE FUNCTION public.lab_klien_rapikan();
+
+CREATE TRIGGER lab_layanan_rapikan BEFORE INSERT OR UPDATE ON public.lab_layanan FOR EACH ROW EXECUTE FUNCTION public.lab_layanan_rapikan();
+
+CREATE TRIGGER lab_perawatan_ke_alat AFTER INSERT ON public.lab_perawatan FOR EACH ROW EXECUTE FUNCTION public.lab_perawatan_ke_alat();
+
+CREATE TRIGGER lab_permintaan_rapikan BEFORE INSERT OR UPDATE ON public.lab_permintaan FOR EACH ROW EXECUTE FUNCTION public.lab_permintaan_rapikan();
+
+CREATE TRIGGER lab_pinjam_status BEFORE INSERT OR UPDATE ON public.lab_pinjam FOR EACH ROW EXECUTE FUNCTION public.lab_pinjam_status();
+
+CREATE TRIGGER lab_rapikan BEFORE INSERT OR UPDATE ON public.lab_alat FOR EACH ROW EXECUTE FUNCTION public.lab_rapikan();
+
+CREATE TRIGGER lab_rapikan BEFORE INSERT OR UPDATE ON public.lab_induksi_k3 FOR EACH ROW EXECUTE FUNCTION public.lab_rapikan();
+
+CREATE TRIGGER lab_rapikan BEFORE INSERT OR UPDATE ON public.lab_perawatan FOR EACH ROW EXECUTE FUNCTION public.lab_rapikan();
+
+CREATE TRIGGER lab_rapikan BEFORE INSERT OR UPDATE ON public.lab_pinjam FOR EACH ROW EXECUTE FUNCTION public.lab_rapikan();
+
+CREATE TRIGGER lab_sertifikat_rapikan BEFORE INSERT OR UPDATE ON public.lab_sertifikat FOR EACH ROW EXECUTE FUNCTION public.lab_sertifikat_rapikan();
+
+CREATE TRIGGER layanan_akademik_jaga BEFORE UPDATE OF status ON public.pengajuan_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.layanan_akademik_jaga();
+
+CREATE TRIGGER layanan_akademik_stempel BEFORE UPDATE ON public.pengajuan_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.layanan_akademik_stempel();
+
 CREATE TRIGGER led_tim_sinkron AFTER INSERT OR DELETE OR UPDATE OF dosen_id ON public.led_tim FOR EACH ROW EXECUTE FUNCTION public.sinkron_tim_penyusun();
+
+CREATE TRIGGER lowongan_rapikan BEFORE INSERT OR UPDATE ON public.lowongan FOR EACH ROW EXECUTE FUNCTION public.lowongan_rapikan();
+
+CREATE TRIGGER mahasiswa_segarkan_karya AFTER INSERT OR DELETE OR UPDATE OF nim ON public.mahasiswa FOR EACH ROW EXECUTE FUNCTION public.mahasiswa_segarkan_karya();
+
+CREATE TRIGGER masukan_mahasiswa_rapikan BEFORE INSERT OR UPDATE ON public.masukan_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.masukan_mahasiswa_rapikan();
 
 CREATE TRIGGER mhs_email_alt_jejak AFTER INSERT OR DELETE OR UPDATE ON public.mhs_email_alt FOR EACH ROW EXECUTE FUNCTION public.mhs_email_alt_jejak();
 
 CREATE TRIGGER mhs_email_alt_rapikan BEFORE INSERT OR UPDATE ON public.mhs_email_alt FOR EACH ROW EXECUTE FUNCTION public.mhs_email_alt_rapikan();
 
+CREATE TRIGGER pemangku_rapikan BEFORE INSERT OR UPDATE ON public.pemangku FOR EACH ROW EXECUTE FUNCTION public.pemangku_rapikan();
+
+CREATE TRIGGER pemangku_rapikan BEFORE INSERT OR UPDATE ON public.pemangku_masukan FOR EACH ROW EXECUTE FUNCTION public.pemangku_rapikan();
+
+CREATE TRIGGER pengajuan_tandai_sipil BEFORE INSERT OR UPDATE OF data, nim, nama ON public.pengajuan_mahasiswa FOR EACH ROW WHEN ((new.jenis = ANY (ARRAY['lomba'::text, 'luaran'::text]))) EXECUTE FUNCTION public.pengajuan_tandai_sipil();
+
 CREATE TRIGGER periksa_keamanan AFTER INSERT ON public.jejak FOR EACH ROW EXECUTE FUNCTION public.periksa_keamanan();
+
+CREATE TRIGGER pintasan_saya_periksa BEFORE INSERT OR UPDATE ON public.pintasan_saya FOR EACH ROW EXECUTE FUNCTION public.pintasan_saya_periksa();
 
 CREATE TRIGGER ref_mk_padanan_berubah AFTER INSERT OR DELETE OR UPDATE ON public.ref_mk_padanan FOR EACH ROW EXECUTE FUNCTION public.padanan_berubah();
 
 CREATE TRIGGER rps_b_berubah AFTER INSERT OR UPDATE ON public.mk_struktur FOR EACH ROW EXECUTE FUNCTION public.rps_b_berubah();
 
+CREATE TRIGGER sdm_rencana_rapikan BEFORE INSERT OR UPDATE ON public.sdm_rencana FOR EACH ROW EXECUTE FUNCTION public.sdm_rencana_rapikan();
+
+CREATE TRIGGER surat_rapikan BEFORE INSERT OR UPDATE ON public.surat FOR EACH ROW EXECUTE FUNCTION public.surat_rapikan();
+
+CREATE TRIGGER surat_rapikan BEFORE INSERT OR UPDATE ON public.surat_jenis FOR EACH ROW EXECUTE FUNCTION public.surat_rapikan();
+
+CREATE TRIGGER surat_rapikan BEFORE INSERT OR UPDATE ON public.surat_nomor_urut FOR EACH ROW EXECUTE FUNCTION public.surat_rapikan();
+
+CREATE TRIGGER surat_sah_rincian BEFORE UPDATE ON public.surat FOR EACH ROW EXECUTE FUNCTION public.surat_sah_rincian();
+
 CREATE TRIGGER ta_jaga_ba BEFORE INSERT OR DELETE OR UPDATE ON public.jadwal_ta FOR EACH ROW EXECUTE FUNCTION public.ta_jaga_ba();
+
+CREATE TRIGGER ta_jaga_kemiripan BEFORE UPDATE OF status ON public.pengajuan_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.ta_jaga_kemiripan();
 
 CREATE TRIGGER ta_jaga_urutan BEFORE UPDATE OF status ON public.pengajuan_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.ta_jaga_urutan();
 
@@ -10523,7 +17622,18 @@ CREATE TRIGGER ta_periksa_berkas BEFORE UPDATE OF status ON public.pengajuan_mah
 
 CREATE TRIGGER ta_periksa_bimbingan BEFORE UPDATE OF status ON public.pengajuan_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.ta_periksa_bimbingan();
 
+CREATE TRIGGER ta_periksa_kemiripan BEFORE UPDATE OF status ON public.pengajuan_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.ta_periksa_kemiripan();
+
+CREATE TRIGGER ta_syarat_mk_pilihan BEFORE INSERT OR UPDATE ON public.pengajuan_mahasiswa FOR EACH ROW EXECUTE FUNCTION public.ta_syarat_mk_pilihan();
+
+CREATE TRIGGER ta_tolak_nilai_riwayat BEFORE INSERT OR UPDATE ON public.ta_nilai FOR EACH ROW EXECUTE FUNCTION public.ta_tolak_nilai_riwayat();
+
 CREATE TRIGGER trg_turunkan BEFORE INSERT OR UPDATE ON public.karya FOR EACH ROW EXECUTE FUNCTION public.turunkan_kategori_lkps();
+
+CREATE TRIGGER ttd_qr_cabut AFTER INSERT OR DELETE OR UPDATE OF formulir ON public.insentif_publikasi FOR EACH ROW EXECUTE FUNCTION public.ttd_qr_cabut_insentif();
+
+ALTER TABLE ONLY public.agenda_tugas
+    ADD CONSTRAINT agenda_tugas_asal_id_fkey FOREIGN KEY (asal_id) REFERENCES public.agenda_tugas(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY public.ajuan_bkd
     ADD CONSTRAINT ajuan_bkd_bkd_id_fkey FOREIGN KEY (bkd_id) REFERENCES public.lkps_bkd(id) ON DELETE CASCADE;
@@ -10555,6 +17665,18 @@ ALTER TABLE ONLY public.ajuan_ubah
 ALTER TABLE ONLY public.ami_temuan
     ADD CONSTRAINT ami_temuan_standar_id_fkey FOREIGN KEY (standar_id) REFERENCES public.spmi_standar(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY public.asisten_lamaran
+    ADD CONSTRAINT asisten_lamaran_rekrutmen_id_fkey FOREIGN KEY (rekrutmen_id) REFERENCES public.asisten_rekrutmen(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.asisten_rekrutmen
+    ADD CONSTRAINT asisten_rekrutmen_laboratorium_id_fkey FOREIGN KEY (laboratorium_id) REFERENCES public.laboratorium(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.asisten_rekrutmen
+    ADD CONSTRAINT asisten_rekrutmen_pj_dosen_id_fkey FOREIGN KEY (pj_dosen_id) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.asisten_rekrutmen
+    ADD CONSTRAINT asisten_rekrutmen_sk_surat_id_fkey FOREIGN KEY (sk_surat_id) REFERENCES public.surat(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY public.berhalangan_konfirmasi
     ADD CONSTRAINT berhalangan_konfirmasi_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
 
@@ -10568,13 +17690,22 @@ ALTER TABLE ONLY public.dosen_ampu_ts
     ADD CONSTRAINT dosen_ampu_ts_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.dosen_berhalangan
+    ADD CONSTRAINT dosen_berhalangan_diisi_oleh_fkey FOREIGN KEY (diisi_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.dosen_berhalangan
     ADD CONSTRAINT dosen_berhalangan_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.dosen_berhalangan_rentang
+    ADD CONSTRAINT dosen_berhalangan_rentang_diisi_oleh_fkey FOREIGN KEY (diisi_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY public.dosen_berhalangan_rentang
     ADD CONSTRAINT dosen_berhalangan_rentang_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.dosen_berhalangan
     ADD CONSTRAINT dosen_berhalangan_slot_id_fkey FOREIGN KEY (slot_id) REFERENCES public.jadwal_slot(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.dosen_berhalangan_tgl
+    ADD CONSTRAINT dosen_berhalangan_tgl_diisi_oleh_fkey FOREIGN KEY (diisi_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY public.dosen_berhalangan_tgl
     ADD CONSTRAINT dosen_berhalangan_tgl_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
@@ -10690,6 +17821,12 @@ ALTER TABLE ONLY public.kegiatan_dosen
 ALTER TABLE ONLY public.kegiatan_dosen
     ADD CONSTRAINT kegiatan_dosen_kegiatan_id_fkey FOREIGN KEY (kegiatan_id) REFERENCES public.kegiatan(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.kegiatan
+    ADD CONSTRAINT kegiatan_rapat_id_fkey FOREIGN KEY (rapat_id) REFERENCES public.rapat(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.kelas_batal
+    ADD CONSTRAINT kelas_batal_kelas_id_fkey FOREIGN KEY (kelas_id) REFERENCES public.kelas_kuliah(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.kelas_dosen
     ADD CONSTRAINT kelas_dosen_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
 
@@ -10698,6 +17835,12 @@ ALTER TABLE ONLY public.kelas_dosen
 
 ALTER TABLE ONLY public.kelas_kuliah
     ADD CONSTRAINT kelas_kuliah_kurikulum_kode_mk_fkey FOREIGN KEY (kurikulum, kode_mk) REFERENCES public.ref_mata_kuliah(kurikulum, kode) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.kelas_pertemuan
+    ADD CONSTRAINT kelas_pertemuan_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.kelas_pertemuan
+    ADD CONSTRAINT kelas_pertemuan_kelas_id_fkey FOREIGN KEY (kelas_id) REFERENCES public.kelas_kuliah(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.koordinator
     ADD CONSTRAINT koordinator_dokumen_id_fkey FOREIGN KEY (dokumen_id) REFERENCES public.dokumen(id) ON DELETE SET NULL;
@@ -10708,11 +17851,56 @@ ALTER TABLE ONLY public.koordinator
 ALTER TABLE ONLY public.koordinator
     ADD CONSTRAINT koordinator_laboratorium_id_fkey FOREIGN KEY (laboratorium_id) REFERENCES public.laboratorium(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY public.kp_bimbingan
+    ADD CONSTRAINT kp_bimbingan_pembimbing_id_fkey FOREIGN KEY (pembimbing_id) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.kp_bimbingan
+    ADD CONSTRAINT kp_bimbingan_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.kp_dispensasi
+    ADD CONSTRAINT kp_dispensasi_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.kp_kuota
     ADD CONSTRAINT kp_kuota_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.kp_seminar
+    ADD CONSTRAINT kp_seminar_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.kp_tolak_instansi
     ADD CONSTRAINT kp_tolak_instansi_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.lab_alat
+    ADD CONSTRAINT lab_alat_laboratorium_id_fkey FOREIGN KEY (laboratorium_id) REFERENCES public.laboratorium(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.lab_induksi_k3
+    ADD CONSTRAINT lab_induksi_k3_laboratorium_id_fkey FOREIGN KEY (laboratorium_id) REFERENCES public.laboratorium(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.lab_klien
+    ADD CONSTRAINT lab_klien_laboratorium_id_fkey FOREIGN KEY (laboratorium_id) REFERENCES public.laboratorium(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.lab_layanan
+    ADD CONSTRAINT lab_layanan_laboratorium_id_fkey FOREIGN KEY (laboratorium_id) REFERENCES public.laboratorium(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.lab_perawatan
+    ADD CONSTRAINT lab_perawatan_alat_id_fkey FOREIGN KEY (alat_id) REFERENCES public.lab_alat(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.lab_permintaan
+    ADD CONSTRAINT lab_permintaan_laboratorium_id_fkey FOREIGN KEY (laboratorium_id) REFERENCES public.laboratorium(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.lab_permintaan
+    ADD CONSTRAINT lab_permintaan_layanan_id_fkey FOREIGN KEY (layanan_id) REFERENCES public.lab_layanan(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.lab_pinjam
+    ADD CONSTRAINT lab_pinjam_alat_id_fkey FOREIGN KEY (alat_id) REFERENCES public.lab_alat(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.lab_sertifikat
+    ADD CONSTRAINT lab_sertifikat_laboratorium_id_fkey FOREIGN KEY (laboratorium_id) REFERENCES public.laboratorium(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.laporan_semester
+    ADD CONSTRAINT laporan_semester_sah_oleh_fkey FOREIGN KEY (sah_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.layanan_nilai
+    ADD CONSTRAINT layanan_nilai_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.led_tim
     ADD CONSTRAINT led_tim_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
@@ -10743,6 +17931,27 @@ ALTER TABLE ONLY public.lkps_target_kinerja
 
 ALTER TABLE ONLY public.lkps_tendik
     ADD CONSTRAINT lkps_tendik_laboratorium_id_fkey FOREIGN KEY (laboratorium_id) REFERENCES public.laboratorium(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.lowongan
+    ADD CONSTRAINT lowongan_kerjasama_id_fkey FOREIGN KEY (kerjasama_id) REFERENCES public.lkps_kerjasama(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.lowongan
+    ADD CONSTRAINT lowongan_pemangku_id_fkey FOREIGN KEY (pemangku_id) REFERENCES public.pemangku(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.mahasiswa_semester
+    ADD CONSTRAINT mahasiswa_semester_nim_fkey FOREIGN KEY (nim) REFERENCES public.mahasiswa(nim) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mahasiswa_semester
+    ADD CONSTRAINT mahasiswa_semester_wali_id_fkey FOREIGN KEY (wali_id) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.mhs_ajakan_terkirim
+    ADD CONSTRAINT mhs_ajakan_terkirim_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mhs_kabar_antre
+    ADD CONSTRAINT mhs_kabar_antre_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.mk_koordinator_semester
+    ADD CONSTRAINT mk_koordinator_semester_kurikulum_kode_mk_fkey FOREIGN KEY (kurikulum, kode_mk) REFERENCES public.ref_mata_kuliah(kurikulum, kode) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.mk_padanan_sah_log
     ADD CONSTRAINT mk_padanan_sah_log_oleh_id_fkey FOREIGN KEY (oleh_id) REFERENCES public.dosen(id) ON DELETE SET NULL;
@@ -10816,6 +18025,18 @@ ALTER TABLE ONLY public.mk_struktur
 ALTER TABLE ONLY public.pemakaian_halaman
     ADD CONSTRAINT pemakaian_halaman_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.pemangku_masukan
+    ADD CONSTRAINT pemangku_masukan_pemangku_id_fkey FOREIGN KEY (pemangku_id) REFERENCES public.pemangku(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.pemangku_masukan
+    ADD CONSTRAINT pemangku_masukan_pj_dosen_id_fkey FOREIGN KEY (pj_dosen_id) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.pemangku_masukan
+    ADD CONSTRAINT pemangku_masukan_rapat_id_fkey FOREIGN KEY (rapat_id) REFERENCES public.rapat(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.pengajuan_berkas
+    ADD CONSTRAINT pengajuan_berkas_diperiksa_oleh_fkey FOREIGN KEY (diperiksa_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY public.pengajuan_berkas
     ADD CONSTRAINT pengajuan_berkas_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
 
@@ -10830,6 +18051,21 @@ ALTER TABLE ONLY public.pengajuan_mahasiswa
 
 ALTER TABLE ONLY public.pengajuan_riwayat
     ADD CONSTRAINT pengajuan_riwayat_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.pengajuan_token_lain
+    ADD CONSTRAINT pengajuan_token_lain_asal_id_fkey FOREIGN KEY (asal_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.pengajuan_token_lain
+    ADD CONSTRAINT pengajuan_token_lain_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.perwalian_catatan
+    ADD CONSTRAINT perwalian_catatan_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id);
+
+ALTER TABLE ONLY public.perwalian_catatan
+    ADD CONSTRAINT perwalian_catatan_nim_ts_semester_fkey FOREIGN KEY (nim, ts, semester) REFERENCES public.mahasiswa_semester(nim, ts, semester) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.pintasan_saya
+    ADD CONSTRAINT pintasan_saya_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.portofolio_berkas
     ADD CONSTRAINT portofolio_berkas_kurikulum_kode_mk_fkey FOREIGN KEY (kurikulum, kode_mk) REFERENCES public.ref_mata_kuliah(kurikulum, kode) ON UPDATE CASCADE ON DELETE CASCADE;
@@ -10879,6 +18115,21 @@ ALTER TABLE ONLY public.ref_skema_dana
 ALTER TABLE ONLY public.ref_topik_keahlian
     ADD CONSTRAINT ref_topik_keahlian_bidang_fkey FOREIGN KEY (bidang) REFERENCES public.ref_bidang_keahlian(kode) ON UPDATE CASCADE;
 
+ALTER TABLE ONLY public.sdm_rencana
+    ADD CONSTRAINT sdm_rencana_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.sdm_rencana
+    ADD CONSTRAINT sdm_rencana_tendik_id_fkey FOREIGN KEY (tendik_id) REFERENCES public.lkps_tendik(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.sidik_pdf
+    ADD CONSTRAINT sidik_pdf_oleh_fkey FOREIGN KEY (oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.soal_validasi
+    ADD CONSTRAINT soal_validasi_kurikulum_kode_mk_fkey FOREIGN KEY (kurikulum, kode_mk) REFERENCES public.ref_mata_kuliah(kurikulum, kode) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.soal_validasi
+    ADD CONSTRAINT soal_validasi_validator_id_fkey FOREIGN KEY (validator_id) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY public.spmi_capaian
     ADD CONSTRAINT spmi_capaian_dokumen_id_fkey FOREIGN KEY (dokumen_id) REFERENCES public.dokumen(id) ON DELETE SET NULL;
 
@@ -10900,6 +18151,24 @@ ALTER TABLE ONLY public.spmi_standar_revisi
 ALTER TABLE ONLY public.spmi_standar_revisi
     ADD CONSTRAINT spmi_standar_revisi_temuan_id_fkey FOREIGN KEY (temuan_id) REFERENCES public.ami_temuan(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY public.surat
+    ADD CONSTRAINT surat_dibuat_oleh_fkey FOREIGN KEY (dibuat_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.surat_jejak
+    ADD CONSTRAINT surat_jejak_oleh_id_fkey FOREIGN KEY (oleh_id) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.surat_jejak
+    ADD CONSTRAINT surat_jejak_surat_id_fkey FOREIGN KEY (surat_id) REFERENCES public.surat(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.surat
+    ADD CONSTRAINT surat_jenis_fkey FOREIGN KEY (jenis) REFERENCES public.surat_jenis(kode);
+
+ALTER TABLE ONLY public.surat
+    ADD CONSTRAINT surat_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.surat
+    ADD CONSTRAINT surat_sah_oleh_fkey FOREIGN KEY (sah_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY public.survei_jawaban
     ADD CONSTRAINT survei_jawaban_survei_id_fkey FOREIGN KEY (survei_id) REFERENCES public.survei(id) ON DELETE CASCADE;
 
@@ -10915,79 +18184,171 @@ ALTER TABLE ONLY public.ta_nilai
 ALTER TABLE ONLY public.ta_nilai
     ADD CONSTRAINT ta_nilai_rubrik_id_fkey FOREIGN KEY (rubrik_id) REFERENCES public.ta_rubrik(id);
 
+ALTER TABLE ONLY public.ta_pengingat_terkirim
+    ADD CONSTRAINT ta_pengingat_terkirim_jadwal_id_fkey FOREIGN KEY (jadwal_id) REFERENCES public.jadwal_ta(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.ta_ubah
+    ADD CONSTRAINT ta_ubah_baru1_fkey FOREIGN KEY (baru1) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.ta_ubah
+    ADD CONSTRAINT ta_ubah_baru2_fkey FOREIGN KEY (baru2) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.ta_ubah
+    ADD CONSTRAINT ta_ubah_lama1_fkey FOREIGN KEY (lama1) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.ta_ubah
+    ADD CONSTRAINT ta_ubah_lama2_fkey FOREIGN KEY (lama2) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.ta_ubah
+    ADD CONSTRAINT ta_ubah_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.ta_ubah_ttd
+    ADD CONSTRAINT ta_ubah_ttd_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.ta_ubah_ttd
+    ADD CONSTRAINT ta_ubah_ttd_ubah_id_fkey FOREIGN KEY (ubah_id) REFERENCES public.ta_ubah(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.tanya_jawab
     ADD CONSTRAINT tanya_jawab_sumber_id_fkey FOREIGN KEY (sumber_id) REFERENCES public.masukan_mahasiswa(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY public.target_dosen
     ADD CONSTRAINT target_dosen_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.ttd_dokumen
+    ADD CONSTRAINT ttd_dokumen_diajukan_oleh_fkey FOREIGN KEY (diajukan_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.ttd_dokumen
+    ADD CONSTRAINT ttd_dokumen_dihapus_oleh_fkey FOREIGN KEY (dihapus_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.ttd_dokumen
+    ADD CONSTRAINT ttd_dokumen_diputuskan_oleh_fkey FOREIGN KEY (diputuskan_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.ttd_dokumen
+    ADD CONSTRAINT ttd_dokumen_diunduh_oleh_fkey FOREIGN KEY (diunduh_oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.ttd_qr
+    ADD CONSTRAINT ttd_qr_penanda_id_fkey FOREIGN KEY (penanda_id) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.ttd_spesimen
+    ADD CONSTRAINT ttd_spesimen_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.ujian_jadwal
+    ADD CONSTRAINT ujian_jadwal_kelas_id_fkey FOREIGN KEY (kelas_id) REFERENCES public.kelas_kuliah(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.ujian_pengawas
+    ADD CONSTRAINT ujian_pengawas_dosen_id_fkey FOREIGN KEY (dosen_id) REFERENCES public.dosen(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.ujian_pengawas
+    ADD CONSTRAINT ujian_pengawas_ujian_id_fkey FOREIGN KEY (ujian_id) REFERENCES public.ujian_jadwal(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.yudisium_kabar
+    ADD CONSTRAINT yudisium_kabar_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.yudisium_salinan
+    ADD CONSTRAINT yudisium_salinan_berkas_id_fkey FOREIGN KEY (berkas_id) REFERENCES public.pengajuan_berkas(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.yudisium_salinan
+    ADD CONSTRAINT yudisium_salinan_oleh_fkey FOREIGN KEY (oleh) REFERENCES public.dosen(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.yudisium_salinan
+    ADD CONSTRAINT yudisium_salinan_pengajuan_id_fkey FOREIGN KEY (pengajuan_id) REFERENCES public.pengajuan_mahasiswa(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.yudisium_salinan
+    ADD CONSTRAINT yudisium_salinan_periode_id_fkey FOREIGN KEY (periode_id) REFERENCES public.yudisium_periode(id) ON DELETE CASCADE;
+
+ALTER TABLE public.agenda_tugas ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY agenda_tugas_baca ON public.agenda_tugas FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+CREATE POLICY agenda_tugas_kelola ON public.agenda_tugas TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif) OR ( SELECT public.koordinator_aktif('gkm'::text) AS koordinator_aktif))) WITH CHECK ((( SELECT public.is_admin() AS is_admin) OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif) OR ( SELECT public.koordinator_aktif('gkm'::text) AS koordinator_aktif)));
+
 ALTER TABLE public.ajuan_bkd ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ajuan_bkd_admin ON public.ajuan_bkd TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ajuan_bkd_admin ON public.ajuan_bkd TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ajuan_bkd_ajukan ON public.ajuan_bkd FOR INSERT TO authenticated WITH CHECK (((oleh = public.me()) AND (status = 'menunggu'::text) AND public.bkd_milik(bkd_id)));
+CREATE POLICY ajuan_bkd_ajukan ON public.ajuan_bkd FOR INSERT TO authenticated WITH CHECK (((oleh = ( SELECT public.me() AS me)) AND (status = 'menunggu'::text) AND public.bkd_milik(bkd_id)));
 
-CREATE POLICY ajuan_bkd_baca ON public.ajuan_bkd FOR SELECT TO authenticated USING ((oleh = public.me()));
+CREATE POLICY ajuan_bkd_baca ON public.ajuan_bkd FOR SELECT TO authenticated USING ((oleh = ( SELECT public.me() AS me)));
 
-CREATE POLICY ajuan_bkd_batal ON public.ajuan_bkd FOR DELETE TO authenticated USING ((oleh = public.me()));
+CREATE POLICY ajuan_bkd_batal ON public.ajuan_bkd FOR DELETE TO authenticated USING ((oleh = ( SELECT public.me() AS me)));
 
 ALTER TABLE public.ajuan_hapus ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ajuan_hapus_admin ON public.ajuan_hapus TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ajuan_hapus_admin ON public.ajuan_hapus TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ajuan_hapus_ajukan ON public.ajuan_hapus FOR INSERT TO authenticated WITH CHECK ((public.penulis_karya(karya_id) AND (oleh = public.me())));
+CREATE POLICY ajuan_hapus_ajukan ON public.ajuan_hapus FOR INSERT TO authenticated WITH CHECK ((public.penulis_karya(karya_id) AND (oleh = ( SELECT public.me() AS me))));
 
-CREATE POLICY ajuan_hapus_baca ON public.ajuan_hapus FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ajuan_hapus_baca ON public.ajuan_hapus FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY ajuan_hapus_batal ON public.ajuan_hapus FOR DELETE TO authenticated USING ((oleh = public.me()));
+CREATE POLICY ajuan_hapus_batal ON public.ajuan_hapus FOR DELETE TO authenticated USING ((oleh = ( SELECT public.me() AS me)));
 
 ALTER TABLE public.ajuan_prestasi ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ajuan_prestasi_admin ON public.ajuan_prestasi TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ajuan_prestasi_admin ON public.ajuan_prestasi TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ajuan_prestasi_ajukan ON public.ajuan_prestasi FOR INSERT TO authenticated WITH CHECK (((oleh = public.me()) AND (status = 'menunggu'::text) AND public.prestasi_milik(prestasi_id)));
+CREATE POLICY ajuan_prestasi_ajukan ON public.ajuan_prestasi FOR INSERT TO authenticated WITH CHECK (((oleh = ( SELECT public.me() AS me)) AND (status = 'menunggu'::text) AND public.prestasi_milik(prestasi_id)));
 
-CREATE POLICY ajuan_prestasi_baca ON public.ajuan_prestasi FOR SELECT TO authenticated USING ((oleh = public.me()));
+CREATE POLICY ajuan_prestasi_baca ON public.ajuan_prestasi FOR SELECT TO authenticated USING ((oleh = ( SELECT public.me() AS me)));
 
-CREATE POLICY ajuan_prestasi_batal ON public.ajuan_prestasi FOR DELETE TO authenticated USING ((oleh = public.me()));
+CREATE POLICY ajuan_prestasi_batal ON public.ajuan_prestasi FOR DELETE TO authenticated USING ((oleh = ( SELECT public.me() AS me)));
 
 ALTER TABLE public.ajuan_ubah ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ajuan_ubah_admin ON public.ajuan_ubah TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ajuan_ubah_admin ON public.ajuan_ubah TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ajuan_ubah_ajukan ON public.ajuan_ubah FOR INSERT TO authenticated WITH CHECK (((oleh = public.me()) AND (status = 'menunggu'::text) AND (((jenis = 'karya'::text) AND (public.penulis_karya(karya_id) OR (EXISTS ( SELECT 1
+CREATE POLICY ajuan_ubah_ajukan ON public.ajuan_ubah FOR INSERT TO authenticated WITH CHECK (((oleh = ( SELECT public.me() AS me)) AND (status = 'menunggu'::text) AND (((jenis = 'karya'::text) AND (public.penulis_karya(karya_id) OR (EXISTS ( SELECT 1
    FROM public.karya k
-  WHERE ((k.id = ajuan_ubah.karya_id) AND (k.dilaporkan_oleh = public.me())))))) OR ((jenis = 'profil'::text) AND (dosen_id = public.me())))));
+  WHERE ((k.id = ajuan_ubah.karya_id) AND (k.dilaporkan_oleh = ( SELECT public.me() AS me))))))) OR ((jenis = 'profil'::text) AND (dosen_id = ( SELECT public.me() AS me))))));
 
-CREATE POLICY ajuan_ubah_baca ON public.ajuan_ubah FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ajuan_ubah_baca ON public.ajuan_ubah FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY ajuan_ubah_batal ON public.ajuan_ubah FOR DELETE TO authenticated USING ((oleh = public.me()));
+CREATE POLICY ajuan_ubah_batal ON public.ajuan_ubah FOR DELETE TO authenticated USING ((oleh = ( SELECT public.me() AS me)));
 
 ALTER TABLE public.ami_temuan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ami_temuan_admin ON public.ami_temuan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ami_temuan_admin ON public.ami_temuan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ami_temuan_baca ON public.ami_temuan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ami_temuan_baca ON public.ami_temuan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY ami_temuan_gkm ON public.ami_temuan TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
+ALTER TABLE public.asisten_lamaran ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY asisten_lamaran_baca ON public.asisten_lamaran FOR SELECT TO authenticated USING (public.asisten_kelola(rekrutmen_id));
+
+CREATE POLICY asisten_lamaran_ubah ON public.asisten_lamaran FOR UPDATE TO authenticated USING (public.asisten_kelola(rekrutmen_id)) WITH CHECK (public.asisten_kelola(rekrutmen_id));
+
+ALTER TABLE public.asisten_rekrutmen ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY asisten_rekrutmen_baca ON public.asisten_rekrutmen FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY asisten_rekrutmen_hapus ON public.asisten_rekrutmen FOR DELETE TO authenticated USING ((public.asisten_kelola(id) AND (NOT (EXISTS ( SELECT 1
+   FROM public.asisten_lamaran l
+  WHERE (l.rekrutmen_id = asisten_rekrutmen.id))))));
+
+CREATE POLICY asisten_rekrutmen_tambah ON public.asisten_rekrutmen FOR INSERT TO authenticated WITH CHECK ((( SELECT public.is_admin() AS is_admin) OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif) OR ((laboratorium_id IS NOT NULL) AND public.kepala_lab_dari(laboratorium_id))));
+
+CREATE POLICY asisten_rekrutmen_ubah ON public.asisten_rekrutmen FOR UPDATE TO authenticated USING (public.asisten_kelola(id)) WITH CHECK (public.asisten_kelola(id));
+
 ALTER TABLE public.berhalangan_konfirmasi ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY berhalangan_konfirmasi_baca ON public.berhalangan_konfirmasi FOR SELECT TO authenticated USING (((dosen_id = public.me()) OR public.pengatur_jadwal()));
+CREATE POLICY berhalangan_konfirmasi_baca ON public.berhalangan_konfirmasi FOR SELECT TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR public.pengatur_jadwal()));
 
-CREATE POLICY berhalangan_konfirmasi_tulis ON public.berhalangan_konfirmasi TO authenticated USING (((dosen_id = public.me()) OR public.is_admin())) WITH CHECK ((((dosen_id = public.me()) AND (public.me() IS NOT NULL)) OR public.is_admin()));
+CREATE POLICY berhalangan_konfirmasi_tulis ON public.berhalangan_konfirmasi TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR ( SELECT public.is_admin() AS is_admin))) WITH CHECK ((((dosen_id = ( SELECT public.me() AS me)) AND (( SELECT public.me() AS me) IS NOT NULL)) OR ( SELECT public.is_admin() AS is_admin)));
+
+ALTER TABLE public.berkas_buang_antre ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.butir_bukti ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY butir_bukti_admin ON public.butir_bukti TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY butir_bukti_admin ON public.butir_bukti TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY butir_bukti_baca ON public.butir_bukti FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY butir_bukti_baca ON public.butir_bukti FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY butir_bukti_gkm ON public.butir_bukti TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.cpl_berkas ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY cpl_berkas_admin ON public.cpl_berkas TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY cpl_berkas_admin ON public.cpl_berkas TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 CREATE POLICY cpl_berkas_baca_sendiri ON public.cpl_berkas FOR SELECT TO authenticated USING (public.cpl_kelas_milik(kelas_id));
 
@@ -10995,185 +18356,187 @@ CREATE POLICY cpl_berkas_tambah_sendiri ON public.cpl_berkas FOR INSERT TO authe
 
 ALTER TABLE public.cpl_kelas ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY cpl_kelas_admin ON public.cpl_kelas TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY cpl_kelas_admin ON public.cpl_kelas TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY cpl_kelas_baca_sendiri ON public.cpl_kelas FOR SELECT TO authenticated USING (((public.me() IS NOT NULL) AND (lower(dosen_email) = public.email_saya())));
+CREATE POLICY cpl_kelas_baca_sendiri ON public.cpl_kelas FOR SELECT TO authenticated USING (((( SELECT public.me() AS me) IS NOT NULL) AND (lower(dosen_email) = ( SELECT public.email_saya() AS email_saya))));
 
 CREATE POLICY cpl_kelas_gkm ON public.cpl_kelas FOR SELECT TO authenticated USING (public.boleh_mutu());
 
 ALTER TABLE public.cpl_ringkasan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY cpl_ringkasan_admin ON public.cpl_ringkasan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY cpl_ringkasan_admin ON public.cpl_ringkasan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY cpl_ringkasan_baca ON public.cpl_ringkasan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY cpl_ringkasan_baca ON public.cpl_ringkasan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.dokumen ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY dokumen_admin ON public.dokumen TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY dokumen_admin ON public.dokumen TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY dokumen_baca ON public.dokumen FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY dokumen_baca ON public.dokumen FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY dokumen_gkm ON public.dokumen TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.dosen ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY dosen_admin ON public.dosen TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY dosen_admin ON public.dosen TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.dosen_ampu_ts ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY dosen_ampu_ts_admin ON public.dosen_ampu_ts TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY dosen_ampu_ts_admin ON public.dosen_ampu_ts TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY dosen_ampu_ts_baca ON public.dosen_ampu_ts FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY dosen_ampu_ts_baca ON public.dosen_ampu_ts FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY dosen_baca ON public.dosen FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY dosen_baca ON public.dosen FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.dosen_berhalangan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY dosen_berhalangan_baca ON public.dosen_berhalangan FOR SELECT TO authenticated USING (((dosen_id = public.me()) OR public.pengatur_jadwal()));
+CREATE POLICY dosen_berhalangan_baca ON public.dosen_berhalangan FOR SELECT TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR public.pengatur_jadwal()));
 
 ALTER TABLE public.dosen_berhalangan_rentang ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY dosen_berhalangan_rentang_baca ON public.dosen_berhalangan_rentang FOR SELECT TO authenticated USING (((dosen_id = public.me()) OR public.pengatur_jadwal()));
+CREATE POLICY dosen_berhalangan_rentang_baca ON public.dosen_berhalangan_rentang FOR SELECT TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR public.pengatur_jadwal()));
 
-CREATE POLICY dosen_berhalangan_rentang_tulis ON public.dosen_berhalangan_rentang TO authenticated USING (((dosen_id = public.me()) OR public.is_admin())) WITH CHECK ((((dosen_id = public.me()) AND (public.me() IS NOT NULL)) OR public.is_admin()));
+CREATE POLICY dosen_berhalangan_rentang_tulis ON public.dosen_berhalangan_rentang TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR ( SELECT public.is_admin() AS is_admin))) WITH CHECK ((((dosen_id = ( SELECT public.me() AS me)) AND (( SELECT public.me() AS me) IS NOT NULL)) OR ( SELECT public.is_admin() AS is_admin)));
 
 ALTER TABLE public.dosen_berhalangan_tgl ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY dosen_berhalangan_tgl_baca ON public.dosen_berhalangan_tgl FOR SELECT TO authenticated USING (((dosen_id = public.me()) OR public.pengatur_jadwal()));
+CREATE POLICY dosen_berhalangan_tgl_baca ON public.dosen_berhalangan_tgl FOR SELECT TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR public.pengatur_jadwal()));
 
-CREATE POLICY dosen_berhalangan_tgl_tulis ON public.dosen_berhalangan_tgl TO authenticated USING (((dosen_id = public.me()) OR public.is_admin())) WITH CHECK ((((dosen_id = public.me()) AND (public.me() IS NOT NULL)) OR public.is_admin()));
+CREATE POLICY dosen_berhalangan_tgl_tulis ON public.dosen_berhalangan_tgl TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR ( SELECT public.is_admin() AS is_admin))) WITH CHECK ((((dosen_id = ( SELECT public.me() AS me)) AND (( SELECT public.me() AS me) IS NOT NULL)) OR ( SELECT public.is_admin() AS is_admin)));
 
-CREATE POLICY dosen_berhalangan_tulis ON public.dosen_berhalangan TO authenticated USING (((dosen_id = public.me()) OR public.is_admin())) WITH CHECK ((((dosen_id = public.me()) AND (public.me() IS NOT NULL)) OR public.is_admin()));
+CREATE POLICY dosen_berhalangan_tulis ON public.dosen_berhalangan TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR ( SELECT public.is_admin() AS is_admin))) WITH CHECK ((((dosen_id = ( SELECT public.me() AS me)) AND (( SELECT public.me() AS me) IS NOT NULL)) OR ( SELECT public.is_admin() AS is_admin)));
 
 ALTER TABLE public.evaluasi_mk ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY evaluasi_mk_admin ON public.evaluasi_mk TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY evaluasi_mk_admin ON public.evaluasi_mk TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY evaluasi_mk_baca ON public.evaluasi_mk FOR SELECT TO authenticated USING (((dosen_id = public.me()) OR public.lihat_semua_hibah()));
+CREATE POLICY evaluasi_mk_baca ON public.evaluasi_mk FOR SELECT TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR public.lihat_semua_hibah() OR public.boleh_mutu() OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif)));
 
 CREATE POLICY evaluasi_mk_gkm ON public.evaluasi_mk TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
-CREATE POLICY evaluasi_mk_pengampu ON public.evaluasi_mk FOR UPDATE TO authenticated USING ((dosen_id = public.me())) WITH CHECK ((dosen_id = public.me()));
+CREATE POLICY evaluasi_mk_pengampu ON public.evaluasi_mk FOR UPDATE TO authenticated USING ((dosen_id = ( SELECT public.me() AS me))) WITH CHECK ((dosen_id = ( SELECT public.me() AS me)));
 
 ALTER TABLE public.evaluasi_tindak ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY evaluasi_tindak_admin ON public.evaluasi_tindak TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY evaluasi_tindak_admin ON public.evaluasi_tindak TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY evaluasi_tindak_baca ON public.evaluasi_tindak FOR SELECT TO authenticated USING (((pj_id = public.me()) OR public.pengampu_evaluasi(evaluasi_id) OR public.lihat_semua_hibah()));
+CREATE POLICY evaluasi_tindak_baca ON public.evaluasi_tindak FOR SELECT TO authenticated USING (((pj_id = ( SELECT public.me() AS me)) OR public.pengampu_evaluasi(evaluasi_id) OR public.lihat_semua_hibah() OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif)));
 
 CREATE POLICY evaluasi_tindak_gkm ON public.evaluasi_tindak TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 CREATE POLICY evaluasi_tindak_tambah ON public.evaluasi_tindak FOR INSERT TO authenticated WITH CHECK (public.pengampu_evaluasi(evaluasi_id));
 
-CREATE POLICY evaluasi_tindak_ubah ON public.evaluasi_tindak FOR UPDATE TO authenticated USING (((pj_id = public.me()) OR public.pengampu_evaluasi(evaluasi_id))) WITH CHECK (((pj_id = public.me()) OR public.pengampu_evaluasi(evaluasi_id)));
+CREATE POLICY evaluasi_tindak_ubah ON public.evaluasi_tindak FOR UPDATE TO authenticated USING (((pj_id = ( SELECT public.me() AS me)) OR public.pengampu_evaluasi(evaluasi_id))) WITH CHECK (((pj_id = ( SELECT public.me() AS me)) OR public.pengampu_evaluasi(evaluasi_id)));
+
+ALTER TABLE public.galat_halaman ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.hari_libur ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY hari_libur_admin ON public.hari_libur TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY hari_libur_admin ON public.hari_libur TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY hari_libur_baca ON public.hari_libur FOR SELECT TO authenticated USING (((public.me() IS NOT NULL) OR public.is_admin()));
+CREATE POLICY hari_libur_baca ON public.hari_libur FOR SELECT TO authenticated USING (((( SELECT public.me() AS me) IS NOT NULL) OR ( SELECT public.is_admin() AS is_admin)));
 
 ALTER TABLE public.hibah_ajuan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY hibah_ajuan_baca ON public.hibah_ajuan FOR SELECT TO authenticated USING ((public.lihat_semua_hibah() OR (dibuat_oleh = public.me()) OR public.tim_hibah(id)));
+CREATE POLICY hibah_ajuan_baca ON public.hibah_ajuan FOR SELECT TO authenticated USING ((public.lihat_semua_hibah() OR (dibuat_oleh = ( SELECT public.me() AS me)) OR public.tim_hibah(id)));
 
-CREATE POLICY hibah_ajuan_hapus ON public.hibah_ajuan FOR DELETE TO authenticated USING ((public.is_admin() OR public.tim_hibah(id)));
+CREATE POLICY hibah_ajuan_hapus ON public.hibah_ajuan FOR DELETE TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR public.tim_hibah(id)));
 
-CREATE POLICY hibah_ajuan_tambah ON public.hibah_ajuan FOR INSERT TO authenticated WITH CHECK ((public.boleh_hibah() AND (dibuat_oleh = public.me())));
+CREATE POLICY hibah_ajuan_tambah ON public.hibah_ajuan FOR INSERT TO authenticated WITH CHECK ((public.boleh_hibah() AND (dibuat_oleh = ( SELECT public.me() AS me))));
 
-CREATE POLICY hibah_ajuan_ubah ON public.hibah_ajuan FOR UPDATE TO authenticated USING ((public.is_admin() OR public.tim_hibah(id))) WITH CHECK ((public.is_admin() OR public.tim_hibah(id)));
+CREATE POLICY hibah_ajuan_ubah ON public.hibah_ajuan FOR UPDATE TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR public.tim_hibah(id))) WITH CHECK ((( SELECT public.is_admin() AS is_admin) OR public.tim_hibah(id)));
 
 ALTER TABLE public.hibah_panggilan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY hibah_panggilan_admin ON public.hibah_panggilan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY hibah_panggilan_admin ON public.hibah_panggilan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY hibah_panggilan_baca ON public.hibah_panggilan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY hibah_panggilan_baca ON public.hibah_panggilan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.hibah_tim ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY hibah_tim_baca ON public.hibah_tim FOR SELECT TO authenticated USING ((public.lihat_semua_hibah() OR public.tim_hibah(ajuan_id)));
 
-CREATE POLICY hibah_tim_ubah ON public.hibah_tim TO authenticated USING ((public.is_admin() OR public.tim_hibah(ajuan_id))) WITH CHECK ((public.is_admin() OR public.tim_hibah(ajuan_id)));
+CREATE POLICY hibah_tim_ubah ON public.hibah_tim TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR public.tim_hibah(ajuan_id))) WITH CHECK ((( SELECT public.is_admin() AS is_admin) OR public.tim_hibah(ajuan_id)));
 
 ALTER TABLE public.insentif_pengajuan ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY insentif_pengajuan_baca ON public.insentif_pengajuan FOR SELECT TO authenticated USING ((public.pengelola_insentif() OR (EXISTS ( SELECT 1
    FROM public.insentif_publikasi i
-  WHERE ((i.pengajuan_id = insentif_pengajuan.id) AND ((i.pengklaim_id = public.me()) OR public.penulis_karya(i.karya_id)))))));
+  WHERE ((i.pengajuan_id = insentif_pengajuan.id) AND ((i.pengklaim_id = ( SELECT public.me() AS me)) OR public.penulis_karya(i.karya_id)))))));
 
 ALTER TABLE public.insentif_publikasi ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY insentif_publikasi_baca ON public.insentif_publikasi FOR SELECT TO authenticated USING (((pengklaim_id = public.me()) OR public.penulis_karya(karya_id) OR public.pengelola_insentif()));
+CREATE POLICY insentif_publikasi_baca ON public.insentif_publikasi FOR SELECT TO authenticated USING (((pengklaim_id = ( SELECT public.me() AS me)) OR public.penulis_karya(karya_id) OR public.pengelola_insentif()));
 
 ALTER TABLE public.jadwal_hari ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY jadwal_hari_admin ON public.jadwal_hari TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY jadwal_hari_admin ON public.jadwal_hari TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY jadwal_hari_baca ON public.jadwal_hari FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY jadwal_hari_baca ON public.jadwal_hari FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.jadwal_kuliah ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY jadwal_kuliah_baca ON public.jadwal_kuliah FOR SELECT TO authenticated USING (((public.me() IS NOT NULL) AND (public.pengatur_kelas() OR (EXISTS ( SELECT 1
+CREATE POLICY jadwal_kuliah_baca ON public.jadwal_kuliah FOR SELECT TO authenticated USING (((( SELECT public.me() AS me) IS NOT NULL) AND (public.pengatur_kelas() OR (EXISTS ( SELECT 1
    FROM public.kelas_kuliah k
   WHERE ((k.id = jadwal_kuliah.kelas_id) AND public.jadwal_periode_sah(k.tahun_akademik, k.semester)))))));
 
 ALTER TABLE public.jadwal_kuliah_sah ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY jadwal_kuliah_sah_baca ON public.jadwal_kuliah_sah FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY jadwal_kuliah_sah_baca ON public.jadwal_kuliah_sah FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.jadwal_slot ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY jadwal_slot_admin ON public.jadwal_slot TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY jadwal_slot_admin ON public.jadwal_slot TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY jadwal_slot_baca ON public.jadwal_slot FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY jadwal_slot_baca ON public.jadwal_slot FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.jadwal_ta ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY jadwal_ta_admin ON public.jadwal_ta TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY jadwal_ta_admin ON public.jadwal_ta TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY jadwal_ta_baca ON public.jadwal_ta FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY jadwal_ta_baca ON public.jadwal_ta FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY jadwal_ta_koordinator ON public.jadwal_ta TO authenticated USING (public.boleh_tabel('jadwal_ta'::text)) WITH CHECK (public.boleh_tabel('jadwal_ta'::text));
+CREATE POLICY jadwal_ta_koordinator ON public.jadwal_ta TO authenticated USING (( SELECT public.boleh_tabel('jadwal_ta'::text) AS boleh_tabel)) WITH CHECK (( SELECT public.boleh_tabel('jadwal_ta'::text) AS boleh_tabel));
 
 ALTER TABLE public.jejak ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY jejak_admin_baca ON public.jejak FOR SELECT TO authenticated USING (public.is_admin());
+CREATE POLICY jejak_admin_baca ON public.jejak FOR SELECT TO authenticated USING (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY kabar_admin ON public.kabar_kegiatan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY kabar_admin ON public.kabar_kegiatan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY kabar_ajukan ON public.kabar_kegiatan FOR INSERT TO authenticated WITH CHECK (((public.me() IS NOT NULL) AND (dilaporkan_oleh = public.me()) AND (status = 'diajukan'::text) AND (catatan IS NULL)));
+CREATE POLICY kabar_ajukan ON public.kabar_kegiatan FOR INSERT TO authenticated WITH CHECK (((( SELECT public.me() AS me) IS NOT NULL) AND (dilaporkan_oleh = ( SELECT public.me() AS me)) AND (status = 'diajukan'::text) AND (catatan IS NULL)));
 
-CREATE POLICY kabar_baca ON public.kabar_kegiatan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kabar_baca ON public.kabar_kegiatan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY kabar_hapus ON public.kabar_kegiatan FOR DELETE TO authenticated USING (((dilaporkan_oleh = public.me()) AND (status <> 'terbit'::text)));
+CREATE POLICY kabar_hapus ON public.kabar_kegiatan FOR DELETE TO authenticated USING (((dilaporkan_oleh = ( SELECT public.me() AS me)) AND (status <> 'terbit'::text)));
 
 ALTER TABLE public.kabar_kegiatan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY kabar_ubah ON public.kabar_kegiatan FOR UPDATE TO authenticated USING (((dilaporkan_oleh = public.me()) AND (status <> 'terbit'::text))) WITH CHECK (((dilaporkan_oleh = public.me()) AND (status = 'diajukan'::text) AND (catatan IS NULL)));
+CREATE POLICY kabar_ubah ON public.kabar_kegiatan FOR UPDATE TO authenticated USING (((dilaporkan_oleh = ( SELECT public.me() AS me)) AND (status <> 'terbit'::text))) WITH CHECK (((dilaporkan_oleh = ( SELECT public.me() AS me)) AND (status = 'diajukan'::text) AND (catatan IS NULL)));
 
 ALTER TABLE public.kalender_akademik ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY kalender_akademik_admin ON public.kalender_akademik TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY kalender_akademik_admin ON public.kalender_akademik TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY kalender_akademik_baca ON public.kalender_akademik FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kalender_akademik_baca ON public.kalender_akademik FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.karya ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY karya_admin ON public.karya TO authenticated USING ((public.is_admin() AND ((status <> 'draf'::text) OR (dilaporkan_oleh = public.me())))) WITH CHECK (public.is_admin());
+CREATE POLICY karya_admin ON public.karya TO authenticated USING ((( SELECT public.is_admin() AS is_admin) AND ((status <> 'draf'::text) OR (dilaporkan_oleh = ( SELECT public.me() AS me))))) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY karya_baca ON public.karya FOR SELECT TO authenticated USING (((public.me() IS NOT NULL) AND ((status <> 'draf'::text) OR (dilaporkan_oleh = public.me()) OR public.penulis_karya(id))));
+CREATE POLICY karya_baca ON public.karya FOR SELECT TO authenticated USING (((( SELECT public.me() AS me) IS NOT NULL) AND ((status <> 'draf'::text) OR (dilaporkan_oleh = ( SELECT public.me() AS me)) OR public.penulis_karya(id))));
 
 ALTER TABLE public.karya_bukti ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY karya_bukti_admin ON public.karya_bukti TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY karya_bukti_admin ON public.karya_bukti TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY karya_bukti_baca ON public.karya_bukti FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY karya_bukti_baca ON public.karya_bukti FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY karya_bukti_hapus ON public.karya_bukti FOR DELETE TO authenticated USING (((oleh = public.me()) OR public.penulis_karya(karya_id)));
+CREATE POLICY karya_bukti_hapus ON public.karya_bukti FOR DELETE TO authenticated USING (((oleh = ( SELECT public.me() AS me)) OR public.penulis_karya(karya_id)));
 
-CREATE POLICY karya_bukti_tambah ON public.karya_bukti FOR INSERT TO authenticated WITH CHECK ((public.penulis_karya(karya_id) AND (oleh = public.me())));
+CREATE POLICY karya_bukti_tambah ON public.karya_bukti FOR INSERT TO authenticated WITH CHECK ((public.penulis_karya(karya_id) AND (oleh = ( SELECT public.me() AS me))));
 
-CREATE POLICY karya_hapus ON public.karya FOR DELETE TO authenticated USING (((status <> 'terverifikasi'::text) AND (dilaporkan_oleh = public.me())));
+CREATE POLICY karya_hapus ON public.karya FOR DELETE TO authenticated USING (((status <> 'terverifikasi'::text) AND (dilaporkan_oleh = ( SELECT public.me() AS me))));
 
 ALTER TABLE public.karya_mahasiswa ENABLE ROW LEVEL SECURITY;
 
@@ -11187,95 +18550,119 @@ CREATE POLICY karya_sitasi_baca ON public.karya_sitasi FOR SELECT TO authenticat
    FROM public.karya k
   WHERE (k.id = karya_sitasi.karya_id))));
 
-CREATE POLICY karya_sitasi_tulis ON public.karya_sitasi TO authenticated USING ((public.penulis_karya(karya_id) OR (public.is_admin() AND (EXISTS ( SELECT 1
+CREATE POLICY karya_sitasi_tulis ON public.karya_sitasi TO authenticated USING ((public.penulis_karya(karya_id) OR (( SELECT public.is_admin() AS is_admin) AND (EXISTS ( SELECT 1
    FROM public.karya k
-  WHERE (k.id = karya_sitasi.karya_id)))))) WITH CHECK ((public.penulis_karya(karya_id) OR (public.is_admin() AND (EXISTS ( SELECT 1
+  WHERE (k.id = karya_sitasi.karya_id)))))) WITH CHECK ((public.penulis_karya(karya_id) OR (( SELECT public.is_admin() AS is_admin) AND (EXISTS ( SELECT 1
    FROM public.karya k
   WHERE (k.id = karya_sitasi.karya_id))))));
 
-CREATE POLICY karya_tambah ON public.karya FOR INSERT TO authenticated WITH CHECK (((dilaporkan_oleh = public.me()) AND (status = ANY (ARRAY['diajukan'::text, 'draf'::text]))));
+CREATE POLICY karya_tambah ON public.karya FOR INSERT TO authenticated WITH CHECK (((dilaporkan_oleh = ( SELECT public.me() AS me)) AND (status = ANY (ARRAY['diajukan'::text, 'draf'::text]))));
 
 CREATE POLICY karya_ubah ON public.karya FOR UPDATE TO authenticated USING (((status <> 'terverifikasi'::text) AND public.penulis_karya(id))) WITH CHECK (((status = ANY (ARRAY['diajukan'::text, 'draf'::text])) AND public.penulis_karya(id)));
 
-CREATE POLICY kata_visi_admin ON public.ref_kata_visi TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY kata_visi_admin ON public.ref_kata_visi TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY kata_visi_baca ON public.ref_kata_visi FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kata_visi_baca ON public.ref_kata_visi FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.kegiatan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY kegiatan_admin ON public.kegiatan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY kegiatan_admin ON public.kegiatan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY kegiatan_baca ON public.kegiatan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kegiatan_baca ON public.kegiatan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.kegiatan_dosen ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY kegiatan_dosen_admin ON public.kegiatan_dosen TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY kegiatan_dosen_admin ON public.kegiatan_dosen TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY kegiatan_dosen_baca ON public.kegiatan_dosen FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kegiatan_dosen_baca ON public.kegiatan_dosen FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+ALTER TABLE public.kelas_batal ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY kelas_batal_baca ON public.kelas_batal FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+CREATE POLICY kelas_batal_tulis ON public.kelas_batal TO authenticated USING (public.jurnal_tulis(kelas_id)) WITH CHECK (public.jurnal_tulis(kelas_id));
 
 ALTER TABLE public.kelas_dosen ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY kelas_dosen_atur ON public.kelas_dosen TO authenticated USING (public.pengatur_kelas()) WITH CHECK (public.pengatur_kelas());
 
-CREATE POLICY kelas_dosen_baca ON public.kelas_dosen FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kelas_dosen_baca ON public.kelas_dosen FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.kelas_kuliah ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY kelas_kuliah_atur ON public.kelas_kuliah TO authenticated USING (public.pengatur_kelas()) WITH CHECK (public.pengatur_kelas());
 
-CREATE POLICY kelas_kuliah_baca ON public.kelas_kuliah FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kelas_kuliah_baca ON public.kelas_kuliah FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY km_admin ON public.karya_mahasiswa TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+ALTER TABLE public.kelas_pertemuan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY km_baca ON public.karya_mahasiswa FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kelas_pertemuan_baca ON public.kelas_pertemuan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+CREATE POLICY kelas_pertemuan_tulis ON public.kelas_pertemuan TO authenticated USING (public.jurnal_tulis(kelas_id)) WITH CHECK (public.jurnal_tulis(kelas_id));
+
+CREATE POLICY km_admin ON public.karya_mahasiswa TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
+
+CREATE POLICY km_baca ON public.karya_mahasiswa FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY km_hapus ON public.karya_mahasiswa FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.karya k
-  WHERE ((k.id = karya_mahasiswa.karya_id) AND (k.status <> 'terverifikasi'::text) AND ((k.dilaporkan_oleh = public.me()) OR public.penulis_karya(k.id))))));
+  WHERE ((k.id = karya_mahasiswa.karya_id) AND (k.status <> 'terverifikasi'::text) AND ((k.dilaporkan_oleh = ( SELECT public.me() AS me)) OR public.penulis_karya(k.id))))));
 
 CREATE POLICY km_tambah ON public.karya_mahasiswa FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
    FROM public.karya k
-  WHERE ((k.id = karya_mahasiswa.karya_id) AND (k.status <> 'terverifikasi'::text) AND ((k.dilaporkan_oleh = public.me()) OR public.penulis_karya(k.id))))));
+  WHERE ((k.id = karya_mahasiswa.karya_id) AND (k.status <> 'terverifikasi'::text) AND ((k.dilaporkan_oleh = ( SELECT public.me() AS me)) OR public.penulis_karya(k.id))))));
 
-CREATE POLICY kmi_admin ON public.karya_mitra TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY kmi_admin ON public.karya_mitra TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY kmi_baca ON public.karya_mitra FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kmi_baca ON public.karya_mitra FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY kmi_hapus ON public.karya_mitra FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
    FROM public.karya k
-  WHERE ((k.id = karya_mitra.karya_id) AND (k.status <> 'terverifikasi'::text) AND ((k.dilaporkan_oleh = public.me()) OR public.penulis_karya(k.id))))));
+  WHERE ((k.id = karya_mitra.karya_id) AND (k.status <> 'terverifikasi'::text) AND ((k.dilaporkan_oleh = ( SELECT public.me() AS me)) OR public.penulis_karya(k.id))))));
 
 CREATE POLICY kmi_tambah ON public.karya_mitra FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
    FROM public.karya k
-  WHERE ((k.id = karya_mitra.karya_id) AND (k.status <> 'terverifikasi'::text) AND ((k.dilaporkan_oleh = public.me()) OR public.penulis_karya(k.id))))));
+  WHERE ((k.id = karya_mitra.karya_id) AND (k.status <> 'terverifikasi'::text) AND ((k.dilaporkan_oleh = ( SELECT public.me() AS me)) OR public.penulis_karya(k.id))))));
 
 ALTER TABLE public.koordinator ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY koordinator_admin ON public.koordinator TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY koordinator_admin ON public.koordinator TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY koordinator_baca ON public.koordinator FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY koordinator_baca ON public.koordinator FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY kp_admin ON public.karya_penulis TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY kp_admin ON public.karya_penulis TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY kp_baca ON public.karya_penulis FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kp_baca ON public.karya_penulis FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY kp_hapus ON public.karya_penulis FOR DELETE TO authenticated USING (((dosen_id = public.me()) OR (EXISTS ( SELECT 1
+ALTER TABLE public.kp_bimbingan ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY kp_bimbingan_baca ON public.kp_bimbingan FOR SELECT TO authenticated USING ((( SELECT public.boleh_pengajuan('kp'::text) AS boleh_pengajuan) OR public.kp_bimbingan_boleh(pengajuan_id)));
+
+ALTER TABLE public.kp_dispensasi ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY kp_dispensasi_baca ON public.kp_dispensasi FOR SELECT TO authenticated USING ((( SELECT public.boleh_pengajuan('kp'::text) AS boleh_pengajuan) OR public.kp_bimbingan_boleh(pengajuan_id)));
+
+CREATE POLICY kp_hapus ON public.karya_penulis FOR DELETE TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR (EXISTS ( SELECT 1
    FROM public.karya k
-  WHERE ((k.id = karya_penulis.karya_id) AND (k.status <> 'terverifikasi'::text) AND (k.dilaporkan_oleh = public.me()))))));
+  WHERE ((k.id = karya_penulis.karya_id) AND (k.status <> 'terverifikasi'::text) AND (k.dilaporkan_oleh = ( SELECT public.me() AS me)))))));
 
 ALTER TABLE public.kp_instansi_keputusan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY kp_instansi_keputusan_baca ON public.kp_instansi_keputusan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kp_instansi_keputusan_baca ON public.kp_instansi_keputusan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY kp_instansi_keputusan_tulis ON public.kp_instansi_keputusan TO authenticated USING (public.boleh_pengajuan('kp'::text)) WITH CHECK (public.boleh_pengajuan('kp'::text));
+CREATE POLICY kp_instansi_keputusan_tulis ON public.kp_instansi_keputusan TO authenticated USING (( SELECT public.boleh_pengajuan('kp'::text) AS boleh_pengajuan)) WITH CHECK (( SELECT public.boleh_pengajuan('kp'::text) AS boleh_pengajuan));
 
 ALTER TABLE public.kp_kuota ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY kp_kuota_baca ON public.kp_kuota FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY kp_kuota_baca ON public.kp_kuota FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY kp_tambah ON public.karya_penulis FOR INSERT TO authenticated WITH CHECK ((((dosen_id = public.me()) AND (ditambahkan_sendiri = true) AND (public.me() IS NOT NULL)) OR ((ditambahkan_sendiri = false) AND (EXISTS ( SELECT 1
+ALTER TABLE public.kp_seminar ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY kp_seminar_baca ON public.kp_seminar FOR SELECT TO authenticated USING ((( SELECT public.boleh_pengajuan('kp'::text) AS boleh_pengajuan) OR public.kp_bimbingan_boleh(pengajuan_id)));
+
+CREATE POLICY kp_tambah ON public.karya_penulis FOR INSERT TO authenticated WITH CHECK ((((dosen_id = ( SELECT public.me() AS me)) AND (ditambahkan_sendiri = true) AND (( SELECT public.me() AS me) IS NOT NULL)) OR ((ditambahkan_sendiri = false) AND (EXISTS ( SELECT 1
    FROM public.karya k
-  WHERE ((k.id = karya_penulis.karya_id) AND (k.status <> 'terverifikasi'::text) AND (k.dilaporkan_oleh = public.me())))))));
+  WHERE ((k.id = karya_penulis.karya_id) AND (k.status <> 'terverifikasi'::text) AND (k.dilaporkan_oleh = ( SELECT public.me() AS me))))))));
 
 ALTER TABLE public.kp_tolak_instansi ENABLE ROW LEVEL SECURITY;
 
@@ -11283,19 +18670,75 @@ CREATE POLICY kp_tolak_instansi_baca ON public.kp_tolak_instansi FOR SELECT TO a
 
 ALTER TABLE public.kunjungan_publik ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE public.lab_alat ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY lab_alat_baca ON public.lab_alat FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+CREATE POLICY lab_alat_kelola ON public.lab_alat TO authenticated USING (public.lab_kelola(laboratorium_id)) WITH CHECK (public.lab_kelola(laboratorium_id));
+
+CREATE POLICY lab_induksi_baca ON public.lab_induksi_k3 FOR SELECT TO authenticated USING (public.lab_baca_pribadi(laboratorium_id));
+
+ALTER TABLE public.lab_induksi_k3 ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY lab_induksi_kelola ON public.lab_induksi_k3 TO authenticated USING (public.lab_kelola(laboratorium_id)) WITH CHECK (public.lab_kelola(laboratorium_id));
+
+ALTER TABLE public.lab_klien ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY lab_klien_baca ON public.lab_klien FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+CREATE POLICY lab_klien_kelola ON public.lab_klien TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR public.kepala_lab_dari(laboratorium_id))) WITH CHECK ((( SELECT public.is_admin() AS is_admin) OR public.kepala_lab_dari(laboratorium_id)));
+
+ALTER TABLE public.lab_layanan ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY lab_layanan_baca ON public.lab_layanan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+CREATE POLICY lab_layanan_kelola ON public.lab_layanan TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR public.kepala_lab_dari(laboratorium_id))) WITH CHECK ((( SELECT public.is_admin() AS is_admin) OR public.kepala_lab_dari(laboratorium_id)));
+
+ALTER TABLE public.lab_perawatan ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY lab_perawatan_baca ON public.lab_perawatan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+CREATE POLICY lab_perawatan_kelola ON public.lab_perawatan TO authenticated USING (public.lab_kelola(public.lab_dari_alat(alat_id))) WITH CHECK (public.lab_kelola(public.lab_dari_alat(alat_id)));
+
+ALTER TABLE public.lab_permintaan ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY lab_permintaan_baca ON public.lab_permintaan FOR SELECT TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif) OR public.kepala_lab_dari(laboratorium_id)));
+
+CREATE POLICY lab_permintaan_ubah ON public.lab_permintaan FOR UPDATE TO authenticated USING ((( SELECT public.admin_dosen() AS admin_dosen) OR public.kepala_lab_dari(laboratorium_id))) WITH CHECK ((( SELECT public.admin_dosen() AS admin_dosen) OR public.kepala_lab_dari(laboratorium_id)));
+
+ALTER TABLE public.lab_pinjam ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY lab_pinjam_baca ON public.lab_pinjam FOR SELECT TO authenticated USING (public.lab_baca_pribadi(public.lab_dari_alat(alat_id)));
+
+CREATE POLICY lab_pinjam_kelola ON public.lab_pinjam TO authenticated USING (public.lab_kelola(public.lab_dari_alat(alat_id))) WITH CHECK (public.lab_kelola(public.lab_dari_alat(alat_id)));
+
+ALTER TABLE public.lab_sertifikat ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY lab_sertifikat_baca ON public.lab_sertifikat FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+CREATE POLICY lab_sertifikat_kelola ON public.lab_sertifikat TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR public.kepala_lab_dari(laboratorium_id))) WITH CHECK ((( SELECT public.is_admin() AS is_admin) OR public.kepala_lab_dari(laboratorium_id)));
+
 ALTER TABLE public.laboratorium ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY laboratorium_admin ON public.laboratorium TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY laboratorium_admin ON public.laboratorium TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY laboratorium_baca ON public.laboratorium FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY laboratorium_baca ON public.laboratorium FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY laboratorium_kepala ON public.laboratorium FOR UPDATE TO authenticated USING (public.kepala_lab_dari(id)) WITH CHECK (public.kepala_lab_dari(id));
 
+ALTER TABLE public.laporan_semester ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY laporan_semester_baca ON public.laporan_semester FOR SELECT TO authenticated USING ((public.lihat_semua_hibah() OR public.boleh_mutu() OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif)));
+
 ALTER TABLE public.layanan_kunci ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.layanan_nilai ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY layanan_nilai_baca ON public.layanan_nilai FOR SELECT TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif) OR ( SELECT public.koordinator_aktif('gkm'::text) AS koordinator_aktif)));
 
 ALTER TABLE public.led_narasi ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY led_narasi_baca ON public.led_narasi FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY led_narasi_baca ON public.led_narasi FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY led_narasi_gkm ON public.led_narasi TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
@@ -11303,29 +18746,29 @@ CREATE POLICY led_narasi_tulis ON public.led_narasi TO authenticated USING (publ
 
 ALTER TABLE public.led_penugasan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY led_penugasan_admin ON public.led_penugasan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY led_penugasan_admin ON public.led_penugasan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY led_penugasan_baca ON public.led_penugasan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY led_penugasan_baca ON public.led_penugasan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY led_penugasan_gkm ON public.led_penugasan TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.led_tim ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY led_tim_admin ON public.led_tim TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY led_tim_admin ON public.led_tim TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY led_tim_baca ON public.led_tim FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY led_tim_baca ON public.led_tim FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY led_tim_gkm ON public.led_tim TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.lkps_bimbingan_utama ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_bimbingan_utama_admin ON public.lkps_bimbingan_utama TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_bimbingan_utama_admin ON public.lkps_bimbingan_utama TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_bkd ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_bkd_admin ON public.lkps_bkd TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_bkd_admin ON public.lkps_bkd TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY lkps_bkd_ajukan ON public.lkps_bkd FOR INSERT TO authenticated WITH CHECK (((nidn = public.nidn_saya()) AND public.saya_dtps() AND (status = 'dtps'::text) AND (verifikasi = 'diajukan'::text) AND (catatan IS NULL) AND (dilaporkan_oleh = public.me())));
+CREATE POLICY lkps_bkd_ajukan ON public.lkps_bkd FOR INSERT TO authenticated WITH CHECK (((nidn = public.nidn_saya()) AND public.saya_dtps() AND (status = 'dtps'::text) AND (verifikasi = 'diajukan'::text) AND (catatan IS NULL) AND (dilaporkan_oleh = ( SELECT public.me() AS me))));
 
 CREATE POLICY lkps_bkd_baca ON public.lkps_bkd FOR SELECT TO authenticated USING ((nidn = public.nidn_saya()));
 
@@ -11335,131 +18778,157 @@ CREATE POLICY lkps_bkd_ubah ON public.lkps_bkd FOR UPDATE TO authenticated USING
 
 ALTER TABLE public.lkps_bukti ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_bukti_admin ON public.lkps_bukti TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_bukti_admin ON public.lkps_bukti TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY lkps_bukti_ami_baca ON public.lkps_bukti FOR SELECT TO authenticated USING (((tabel = 'ami_temuan'::text) AND (public.me() IS NOT NULL)));
+CREATE POLICY lkps_bukti_ami_baca ON public.lkps_bukti FOR SELECT TO authenticated USING (((tabel = 'ami_temuan'::text) AND (( SELECT public.me() AS me) IS NOT NULL)));
 
 CREATE POLICY lkps_bukti_koordinator ON public.lkps_bukti TO authenticated USING (public.boleh_tabel(tabel)) WITH CHECK (public.boleh_tabel(tabel));
 
 CREATE POLICY lkps_bukti_prestasi_baca ON public.lkps_bukti FOR SELECT TO authenticated USING (((tabel = 'lkps_prestasi_mahasiswa'::text) AND public.prestasi_milik(baris_id)));
 
-CREATE POLICY lkps_bukti_prestasi_hapus ON public.lkps_bukti FOR DELETE TO authenticated USING (((tabel = 'lkps_prestasi_mahasiswa'::text) AND public.prestasi_milik(baris_id) AND public.prestasi_belum_verifikasi(baris_id) AND (lower(oleh) = public.email_saya())));
+CREATE POLICY lkps_bukti_prestasi_hapus ON public.lkps_bukti FOR DELETE TO authenticated USING (((tabel = 'lkps_prestasi_mahasiswa'::text) AND public.prestasi_milik(baris_id) AND public.prestasi_belum_verifikasi(baris_id) AND (lower(oleh) = ( SELECT public.email_saya() AS email_saya))));
 
-CREATE POLICY lkps_bukti_prestasi_tambah ON public.lkps_bukti FOR INSERT TO authenticated WITH CHECK (((tabel = 'lkps_prestasi_mahasiswa'::text) AND (dokumen_id IS NULL) AND public.prestasi_milik(baris_id) AND (lower(oleh) = public.email_saya())));
+CREATE POLICY lkps_bukti_prestasi_tambah ON public.lkps_bukti FOR INSERT TO authenticated WITH CHECK (((tabel = 'lkps_prestasi_mahasiswa'::text) AND (dokumen_id IS NULL) AND public.prestasi_milik(baris_id) AND (lower(oleh) = ( SELECT public.email_saya() AS email_saya))));
 
 ALTER TABLE public.lkps_dokumen_k3l ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_dokumen_k3l_admin ON public.lkps_dokumen_k3l TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_dokumen_k3l_admin ON public.lkps_dokumen_k3l TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_fasilitas_k3l ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_fasilitas_k3l_admin ON public.lkps_fasilitas_k3l TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_fasilitas_k3l_admin ON public.lkps_fasilitas_k3l TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_kepuasan_pengguna ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_kepuasan_pengguna_admin ON public.lkps_kepuasan_pengguna TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_kepuasan_pengguna_admin ON public.lkps_kepuasan_pengguna TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 CREATE POLICY lkps_kepuasan_pengguna_gkm ON public.lkps_kepuasan_pengguna TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.lkps_kerjasama ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_kerjasama_admin ON public.lkps_kerjasama TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_kerjasama_admin ON public.lkps_kerjasama TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY lkps_kerjasama_baca ON public.lkps_kerjasama FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY lkps_kerjasama_baca ON public.lkps_kerjasama FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.lkps_keuangan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_keuangan_admin ON public.lkps_keuangan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_keuangan_admin ON public.lkps_keuangan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_kohort_lulusan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_kohort_lulusan_admin ON public.lkps_kohort_lulusan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_kohort_lulusan_admin ON public.lkps_kohort_lulusan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_luaran_mahasiswa ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_luaran_mahasiswa_admin ON public.lkps_luaran_mahasiswa TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_luaran_mahasiswa_admin ON public.lkps_luaran_mahasiswa TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY lkps_luaran_mahasiswa_koordinator ON public.lkps_luaran_mahasiswa TO authenticated USING (public.boleh_tabel('lkps_luaran_mahasiswa'::text)) WITH CHECK (public.boleh_tabel('lkps_luaran_mahasiswa'::text));
+CREATE POLICY lkps_luaran_mahasiswa_koordinator ON public.lkps_luaran_mahasiswa TO authenticated USING (( SELECT public.boleh_tabel('lkps_luaran_mahasiswa'::text) AS boleh_tabel)) WITH CHECK (( SELECT public.boleh_tabel('lkps_luaran_mahasiswa'::text) AS boleh_tabel));
 
 ALTER TABLE public.lkps_mahasiswa_angkatan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_mahasiswa_angkatan_admin ON public.lkps_mahasiswa_angkatan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_mahasiswa_angkatan_admin ON public.lkps_mahasiswa_angkatan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_mahasiswa_ta ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_mahasiswa_ta_admin ON public.lkps_mahasiswa_ta TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_mahasiswa_ta_admin ON public.lkps_mahasiswa_ta TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_penggunaan_dana ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_penggunaan_dana_admin ON public.lkps_penggunaan_dana TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_penggunaan_dana_admin ON public.lkps_penggunaan_dana TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_peta_jalan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_peta_jalan_admin ON public.lkps_peta_jalan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_peta_jalan_admin ON public.lkps_peta_jalan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY lkps_peta_jalan_baca ON public.lkps_peta_jalan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY lkps_peta_jalan_baca ON public.lkps_peta_jalan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.lkps_prasarana ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_prasarana_admin ON public.lkps_prasarana TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_prasarana_admin ON public.lkps_prasarana TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY lkps_prestasi_ajukan ON public.lkps_prestasi_mahasiswa FOR INSERT TO authenticated WITH CHECK (((dilaporkan_oleh = public.me()) AND (status = 'diajukan'::text) AND (catatan IS NULL) AND (public.nidn_saya() = ANY (pembimbing))));
+CREATE POLICY lkps_prestasi_ajukan ON public.lkps_prestasi_mahasiswa FOR INSERT TO authenticated WITH CHECK (((dilaporkan_oleh = ( SELECT public.me() AS me)) AND (status = 'diajukan'::text) AND (catatan IS NULL) AND (public.nidn_saya() = ANY (pembimbing))));
 
-CREATE POLICY lkps_prestasi_baca ON public.lkps_prestasi_mahasiswa FOR SELECT TO authenticated USING (((dilaporkan_oleh = public.me()) OR (public.nidn_saya() = ANY (pembimbing))));
+CREATE POLICY lkps_prestasi_baca ON public.lkps_prestasi_mahasiswa FOR SELECT TO authenticated USING (((dilaporkan_oleh = ( SELECT public.me() AS me)) OR (public.nidn_saya() = ANY (pembimbing))));
 
-CREATE POLICY lkps_prestasi_hapus ON public.lkps_prestasi_mahasiswa FOR DELETE TO authenticated USING (((status <> 'terverifikasi'::text) AND (dilaporkan_oleh = public.me())));
+CREATE POLICY lkps_prestasi_hapus ON public.lkps_prestasi_mahasiswa FOR DELETE TO authenticated USING (((status <> 'terverifikasi'::text) AND (dilaporkan_oleh = ( SELECT public.me() AS me))));
 
 ALTER TABLE public.lkps_prestasi_mahasiswa ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_prestasi_mahasiswa_admin ON public.lkps_prestasi_mahasiswa TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_prestasi_mahasiswa_admin ON public.lkps_prestasi_mahasiswa TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY lkps_prestasi_mahasiswa_koordinator ON public.lkps_prestasi_mahasiswa TO authenticated USING (public.boleh_tabel('lkps_prestasi_mahasiswa'::text)) WITH CHECK (public.boleh_tabel('lkps_prestasi_mahasiswa'::text));
+CREATE POLICY lkps_prestasi_mahasiswa_koordinator ON public.lkps_prestasi_mahasiswa TO authenticated USING (( SELECT public.boleh_tabel('lkps_prestasi_mahasiswa'::text) AS boleh_tabel)) WITH CHECK (( SELECT public.boleh_tabel('lkps_prestasi_mahasiswa'::text) AS boleh_tabel));
 
-CREATE POLICY lkps_prestasi_ubah ON public.lkps_prestasi_mahasiswa FOR UPDATE TO authenticated USING (((status <> 'terverifikasi'::text) AND (dilaporkan_oleh = public.me()))) WITH CHECK (((status = 'diajukan'::text) AND (catatan IS NULL) AND (dilaporkan_oleh = public.me()) AND (public.nidn_saya() = ANY (pembimbing))));
+CREATE POLICY lkps_prestasi_ubah ON public.lkps_prestasi_mahasiswa FOR UPDATE TO authenticated USING (((status <> 'terverifikasi'::text) AND (dilaporkan_oleh = ( SELECT public.me() AS me)))) WITH CHECK (((status = 'diajukan'::text) AND (catatan IS NULL) AND (dilaporkan_oleh = ( SELECT public.me() AS me)) AND (public.nidn_saya() = ANY (pembimbing))));
 
 ALTER TABLE public.lkps_prodi_upps ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_prodi_upps_admin ON public.lkps_prodi_upps TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_prodi_upps_admin ON public.lkps_prodi_upps TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_publikasi_mahasiswa ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_publikasi_mahasiswa_admin ON public.lkps_publikasi_mahasiswa TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_publikasi_mahasiswa_admin ON public.lkps_publikasi_mahasiswa TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY lkps_publikasi_mahasiswa_koordinator ON public.lkps_publikasi_mahasiswa TO authenticated USING (public.boleh_tabel('lkps_publikasi_mahasiswa'::text)) WITH CHECK (public.boleh_tabel('lkps_publikasi_mahasiswa'::text));
+CREATE POLICY lkps_publikasi_mahasiswa_koordinator ON public.lkps_publikasi_mahasiswa TO authenticated USING (( SELECT public.boleh_tabel('lkps_publikasi_mahasiswa'::text) AS boleh_tabel)) WITH CHECK (( SELECT public.boleh_tabel('lkps_publikasi_mahasiswa'::text) AS boleh_tabel));
 
 ALTER TABLE public.lkps_sarana_standar ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_sarana_standar_admin ON public.lkps_sarana_standar TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_sarana_standar_admin ON public.lkps_sarana_standar TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_spmi_ppepp ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_spmi_ppepp_admin ON public.lkps_spmi_ppepp TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_spmi_ppepp_admin ON public.lkps_spmi_ppepp TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 CREATE POLICY lkps_spmi_ppepp_gkm ON public.lkps_spmi_ppepp TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.lkps_target_kinerja ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_target_kinerja_admin ON public.lkps_target_kinerja TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_target_kinerja_admin ON public.lkps_target_kinerja TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY lkps_target_kinerja_baca ON public.lkps_target_kinerja FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY lkps_target_kinerja_baca ON public.lkps_target_kinerja FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY lkps_target_kinerja_gkm ON public.lkps_target_kinerja TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.lkps_tendik ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_tendik_admin ON public.lkps_tendik TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_tendik_admin ON public.lkps_tendik TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_tracer_lulusan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_tracer_lulusan_admin ON public.lkps_tracer_lulusan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_tracer_lulusan_admin ON public.lkps_tracer_lulusan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.lkps_vmts ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY lkps_vmts_admin ON public.lkps_vmts TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY lkps_vmts_admin ON public.lkps_vmts TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
+
+ALTER TABLE public.lowongan ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY lowongan_baca ON public.lowongan FOR SELECT TO authenticated USING ((public.lowongan_kelola() OR (status = 'tayang'::text)));
+
+CREATE POLICY lowongan_kelola ON public.lowongan TO authenticated USING (public.lowongan_kelola()) WITH CHECK (public.lowongan_kelola());
+
+ALTER TABLE public.mahasiswa ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY mahasiswa_baca ON public.mahasiswa FOR SELECT TO authenticated USING ((public.boleh_perwalian_semua() OR public.wali_nim(nim)));
+
+ALTER TABLE public.mahasiswa_semester ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY mahasiswa_semester_baca ON public.mahasiswa_semester FOR SELECT TO authenticated USING ((public.boleh_perwalian_semua() OR public.wali_nim(nim)));
 
 ALTER TABLE public.masukan_mahasiswa ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY masukan_mahasiswa_admin ON public.masukan_mahasiswa TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY masukan_mahasiswa_kelola ON public.masukan_mahasiswa TO authenticated USING (
+CASE
+    WHEN (jenis = 'pengaduan'::text) THEN (( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif) OR ( SELECT public.koordinator_aktif('gkm'::text) AS koordinator_aktif))
+    ELSE (( SELECT public.is_admin() AS is_admin) OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif) OR ( SELECT public.koordinator_aktif('gkm'::text) AS koordinator_aktif))
+END) WITH CHECK (
+CASE
+    WHEN (jenis = 'pengaduan'::text) THEN (( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif) OR ( SELECT public.koordinator_aktif('gkm'::text) AS koordinator_aktif))
+    ELSE (( SELECT public.is_admin() AS is_admin) OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif) OR ( SELECT public.koordinator_aktif('gkm'::text) AS koordinator_aktif))
+END);
+
+CREATE POLICY mhs_ajakan_baca ON public.mhs_ajakan_terkirim FOR SELECT TO authenticated USING (( SELECT public.is_admin() AS is_admin));
+
+ALTER TABLE public.mhs_ajakan_terkirim ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.mhs_email_alt ENABLE ROW LEVEL SECURITY;
 
@@ -11469,29 +18938,35 @@ ALTER TABLE public.mhs_email_alt_riwayat ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY mhs_email_alt_riwayat_baca ON public.mhs_email_alt_riwayat FOR SELECT TO authenticated USING (public.boleh_email_alt());
 
-CREATE POLICY mk_admin ON public.ref_mata_kuliah TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+ALTER TABLE public.mhs_kabar_antre ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_baca ON public.ref_mata_kuliah FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_admin ON public.ref_mata_kuliah TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
+
+CREATE POLICY mk_baca ON public.ref_mata_kuliah FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+ALTER TABLE public.mk_koordinator_semester ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY mk_koordinator_semester_baca ON public.mk_koordinator_semester FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.mk_padanan_sah ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_padanan_sah_baca ON public.mk_padanan_sah FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_padanan_sah_baca ON public.mk_padanan_sah FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.mk_padanan_sah_log ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_padanan_sah_log_baca ON public.mk_padanan_sah_log FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_padanan_sah_log_baca ON public.mk_padanan_sah_log FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.mk_rps ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_rps_baca ON public.mk_rps FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_rps_baca ON public.mk_rps FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.mk_rps_pengesahan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_rps_pengesahan_baca ON public.mk_rps_pengesahan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_rps_pengesahan_baca ON public.mk_rps_pengesahan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.mk_rps_review ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_rps_review_baca ON public.mk_rps_review FOR SELECT TO authenticated USING (((reviewer_id = public.me()) OR public.is_admin() OR public.koordinator_aktif('kaprodi'::text)));
+CREATE POLICY mk_rps_review_baca ON public.mk_rps_review FOR SELECT TO authenticated USING (((reviewer_id = ( SELECT public.me() AS me)) OR ( SELECT public.is_admin() AS is_admin) OR ( SELECT public.koordinator_aktif('kaprodi'::text) AS koordinator_aktif)));
 
 ALTER TABLE public.mk_rps_riwayat ENABLE ROW LEVEL SECURITY;
 
@@ -11499,11 +18974,11 @@ CREATE POLICY mk_rps_riwayat_baca ON public.mk_rps_riwayat FOR SELECT TO authent
 
 ALTER TABLE public.mk_rps_tinjauan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_rps_tinjauan_baca ON public.mk_rps_tinjauan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_rps_tinjauan_baca ON public.mk_rps_tinjauan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.mk_rps_tinjauan_log ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_rps_tinjauan_log_baca ON public.mk_rps_tinjauan_log FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_rps_tinjauan_log_baca ON public.mk_rps_tinjauan_log FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY mk_rps_tinjauan_tambah ON public.mk_rps_tinjauan FOR INSERT TO authenticated WITH CHECK ((public.tinjauan_boleh(kurikulum, kode_mk, tahun_akademik, semester) AND (status = 'draf'::text)));
 
@@ -11511,37 +18986,55 @@ CREATE POLICY mk_rps_tinjauan_ubah ON public.mk_rps_tinjauan FOR UPDATE TO authe
 
 ALTER TABLE public.mk_rps_ttd ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_rps_ttd_baca ON public.mk_rps_ttd FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_rps_ttd_baca ON public.mk_rps_ttd FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY mk_rps_tulis ON public.mk_rps TO authenticated USING ((public.boleh_rps(kurikulum, kode_mk) AND (status <> 'diajukan'::text))) WITH CHECK ((public.boleh_rps(kurikulum, kode_mk) AND (status = 'draf'::text)));
+CREATE POLICY mk_rps_tulis ON public.mk_rps TO authenticated USING ((public.boleh_susun_mk(kurikulum, kode_mk) AND (status <> 'diajukan'::text))) WITH CHECK ((public.boleh_susun_mk(kurikulum, kode_mk) AND (status = 'draf'::text)));
 
 ALTER TABLE public.mk_silabus ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_silabus_baca ON public.mk_silabus FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_silabus_baca ON public.mk_silabus FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.mk_silabus_log ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_silabus_log_baca ON public.mk_silabus_log FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_silabus_log_baca ON public.mk_silabus_log FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.mk_struktur ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY mk_struktur_baca ON public.mk_struktur FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY mk_struktur_baca ON public.mk_struktur FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.mk_struktur_riwayat ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY mk_struktur_riwayat_baca ON public.mk_struktur_riwayat FOR SELECT TO authenticated USING (public.boleh_mk(kurikulum, kode_mk));
 
-CREATE POLICY mk_struktur_tulis ON public.mk_struktur TO authenticated USING (public.boleh_mk(kurikulum, kode_mk)) WITH CHECK (public.boleh_mk(kurikulum, kode_mk));
+CREATE POLICY mk_struktur_tulis ON public.mk_struktur TO authenticated USING (public.boleh_susun_mk(kurikulum, kode_mk)) WITH CHECK (public.boleh_susun_mk(kurikulum, kode_mk));
 
 ALTER TABLE public.pemakaian_halaman ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY pengajuan_baca ON public.pengajuan_mahasiswa FOR SELECT TO authenticated USING ((public.boleh_pengajuan(jenis) OR ((pembimbing_id = public.me()) AND (status <> 'draf'::text)) OR ((jenis = 'kp'::text) AND (tahap = 'selesai'::text) AND (status = 'disetujui'::text) AND public.asesor_aktif())));
+ALTER TABLE public.pemakaian_harian ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY pemakaian_harian_baca ON public.pemakaian_harian FOR SELECT TO authenticated USING (( SELECT public.is_admin() AS is_admin));
+
+ALTER TABLE public.pemangku ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY pemangku_baca ON public.pemangku FOR SELECT TO authenticated USING (public.pemangku_baca());
+
+CREATE POLICY pemangku_kelola ON public.pemangku TO authenticated USING (public.pemangku_kelola()) WITH CHECK (public.pemangku_kelola());
+
+ALTER TABLE public.pemangku_masukan ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY pemangku_masukan_baca ON public.pemangku_masukan FOR SELECT TO authenticated USING ((public.pemangku_baca() OR ((( SELECT public.me() AS me) IS NOT NULL) AND (pj_dosen_id = ( SELECT public.me() AS me)))));
+
+CREATE POLICY pemangku_masukan_kelola ON public.pemangku_masukan TO authenticated USING (public.pemangku_kelola()) WITH CHECK (public.pemangku_kelola());
+
+CREATE POLICY pengajuan_baca ON public.pengajuan_mahasiswa FOR SELECT TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR (jenis = ANY (( SELECT public.jenis_pengajuan_saya() AS jenis_pengajuan_saya)::text[])) OR ((pembimbing_id = ( SELECT public.me() AS me)) AND (status <> 'draf'::text)) OR ((jenis = 'kp'::text) AND (tahap = 'selesai'::text) AND (status = 'disetujui'::text) AND ( SELECT public.asesor_aktif() AS asesor_aktif))));
 
 ALTER TABLE public.pengajuan_berkas ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY pengajuan_berkas_baca ON public.pengajuan_berkas FOR SELECT TO authenticated USING (((EXISTS ( SELECT 1
    FROM public.pengajuan_mahasiswa p
-  WHERE (p.id = pengajuan_berkas.pengajuan_id))) AND ((NOT public.asesor_aktif()) OR (jenis = ANY (ARRAY['laporan_kp'::text, 'surat_selesai'::text])))));
+  WHERE (p.id = pengajuan_berkas.pengajuan_id))) AND ((NOT ( SELECT public.asesor_aktif() AS asesor_aktif)) OR (jenis = ANY (ARRAY['laporan_kp'::text, 'surat_selesai'::text])))));
+
+CREATE POLICY pengajuan_berkas_fpi_baca ON public.pengajuan_berkas FOR SELECT TO authenticated USING (((jenis = 'yud_artikel'::text) AND ( SELECT public.yud_fpi_boleh_baca(pengajuan_berkas.pengajuan_id) AS yud_fpi_boleh_baca)));
 
 ALTER TABLE public.pengajuan_mahasiswa ENABLE ROW LEVEL SECURITY;
 
@@ -11549,31 +19042,49 @@ ALTER TABLE public.pengajuan_riwayat ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY pengajuan_riwayat_baca ON public.pengajuan_riwayat FOR SELECT TO authenticated USING (((EXISTS ( SELECT 1
    FROM public.pengajuan_mahasiswa p
-  WHERE (p.id = pengajuan_riwayat.pengajuan_id))) AND (NOT public.asesor_aktif())));
+  WHERE (p.id = pengajuan_riwayat.pengajuan_id))) AND (NOT ( SELECT public.asesor_aktif() AS asesor_aktif))));
+
+ALTER TABLE public.pengajuan_token_lain ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.pengaturan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY pengaturan_admin ON public.pengaturan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY pengaturan_admin ON public.pengaturan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY pengaturan_baca ON public.pengaturan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY pengaturan_baca ON public.pengaturan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY pengaturan_gkm ON public.pengaturan TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.pengelola_prodi ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY pengelola_prodi_admin ON public.pengelola_prodi TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY pengelola_prodi_admin ON public.pengelola_prodi TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY pengelola_prodi_baca ON public.pengelola_prodi FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY pengelola_prodi_baca ON public.pengelola_prodi FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.pengumuman_mahasiswa ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY pengumuman_mahasiswa_admin ON public.pengumuman_mahasiswa TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY pengumuman_mahasiswa_admin ON public.pengumuman_mahasiswa TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY pengumuman_mahasiswa_baca ON public.pengumuman_mahasiswa FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY pengumuman_mahasiswa_baca ON public.pengumuman_mahasiswa FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.peringatan_keamanan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY peringatan_keamanan_admin ON public.peringatan_keamanan FOR SELECT TO authenticated USING (public.is_admin());
+CREATE POLICY peringatan_keamanan_admin ON public.peringatan_keamanan FOR SELECT TO authenticated USING (( SELECT public.is_admin() AS is_admin));
+
+ALTER TABLE public.perwalian_catatan ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY perwalian_catatan_baca ON public.perwalian_catatan FOR SELECT TO authenticated USING ((public.boleh_perwalian_semua() OR public.wali_nim(nim) OR (dosen_id = ( SELECT public.me() AS me))));
+
+CREATE POLICY perwalian_catatan_hapus ON public.perwalian_catatan FOR DELETE TO authenticated USING ((dosen_id = ( SELECT public.me() AS me)));
+
+CREATE POLICY perwalian_catatan_tambah ON public.perwalian_catatan FOR INSERT TO authenticated WITH CHECK (((dosen_id = ( SELECT public.me() AS me)) AND (EXISTS ( SELECT 1
+   FROM public.mahasiswa_semester s
+  WHERE ((s.nim = perwalian_catatan.nim) AND (s.ts = perwalian_catatan.ts) AND (s.semester = perwalian_catatan.semester) AND (s.wali_id = ( SELECT public.me() AS me)))))));
+
+CREATE POLICY perwalian_catatan_ubah ON public.perwalian_catatan FOR UPDATE TO authenticated USING ((dosen_id = ( SELECT public.me() AS me))) WITH CHECK ((dosen_id = ( SELECT public.me() AS me)));
+
+ALTER TABLE public.pintasan_saya ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY pintasan_saya_milik ON public.pintasan_saya TO authenticated USING ((dosen_id = ( SELECT public.me() AS me))) WITH CHECK ((dosen_id = ( SELECT public.me() AS me)));
 
 CREATE POLICY portofolio_baca ON public.portofolio_berkas FOR SELECT TO authenticated USING (public.boleh_portofolio_baca(tahun_akademik, semester, kurikulum, kode_mk));
 
@@ -11585,63 +19096,63 @@ CREATE POLICY portofolio_tambah ON public.portofolio_berkas FOR INSERT TO authen
 
 ALTER TABLE public.potret_skor ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY potret_skor_admin ON public.potret_skor TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY potret_skor_admin ON public.potret_skor TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY potret_skor_baca ON public.potret_skor FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY potret_skor_baca ON public.potret_skor FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY potret_skor_gkm ON public.potret_skor TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.profil_prodi ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY profil_prodi_admin ON public.profil_prodi TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY profil_prodi_admin ON public.profil_prodi TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY profil_prodi_baca ON public.profil_prodi FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY profil_prodi_baca ON public.profil_prodi FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.rapat ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY rapat_baca ON public.rapat FOR SELECT TO authenticated USING (((dibuat_oleh = public.me()) OR public.rapat_baca(id)));
+CREATE POLICY rapat_baca ON public.rapat FOR SELECT TO authenticated USING (((dibuat_oleh = ( SELECT public.me() AS me)) OR public.rapat_baca(id)));
 
 CREATE POLICY rapat_hapus ON public.rapat FOR DELETE TO authenticated USING (public.rapat_editor(id));
 
 ALTER TABLE public.rapat_peserta ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY rapat_peserta_baca ON public.rapat_peserta FOR SELECT TO authenticated USING (((dosen_id = public.me()) OR public.rapat_isi_boleh(rapat_id)));
+CREATE POLICY rapat_peserta_baca ON public.rapat_peserta FOR SELECT TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR public.rapat_isi_boleh(rapat_id)));
 
 CREATE POLICY rapat_peserta_ubah ON public.rapat_peserta TO authenticated USING (public.rapat_editor(rapat_id)) WITH CHECK (public.rapat_editor(rapat_id));
 
-CREATE POLICY rapat_tambah ON public.rapat FOR INSERT TO authenticated WITH CHECK ((public.boleh_hibah() AND (dibuat_oleh = public.me())));
+CREATE POLICY rapat_tambah ON public.rapat FOR INSERT TO authenticated WITH CHECK ((public.boleh_hibah() AND (dibuat_oleh = ( SELECT public.me() AS me))));
 
 ALTER TABLE public.rapat_tindak ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY rapat_tindak_baca ON public.rapat_tindak FOR SELECT TO authenticated USING (((pj_dosen_id = public.me()) OR public.rapat_isi_boleh(rapat_id)));
+CREATE POLICY rapat_tindak_baca ON public.rapat_tindak FOR SELECT TO authenticated USING (((pj_dosen_id = ( SELECT public.me() AS me)) OR public.rapat_isi_boleh(rapat_id)));
 
 CREATE POLICY rapat_tindak_ubah ON public.rapat_tindak TO authenticated USING (public.rapat_editor(rapat_id)) WITH CHECK (public.rapat_editor(rapat_id));
 
 CREATE POLICY rapat_ubah ON public.rapat FOR UPDATE TO authenticated USING (public.rapat_editor(id)) WITH CHECK (public.rapat_editor(id));
 
-CREATE POLICY ref1_baca ON public.ref_kelompok_dana FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ref1_baca ON public.ref_kelompok_dana FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY ref2_baca ON public.ref_skema_dana FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ref2_baca ON public.ref_skema_dana FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY ref3_baca ON public.ref_kategori_publikasi FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ref3_baca ON public.ref_kategori_publikasi FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.ref_bidang_keahlian ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ref_bidang_keahlian_admin ON public.ref_bidang_keahlian TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ref_bidang_keahlian_admin ON public.ref_bidang_keahlian TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ref_bidang_keahlian_baca ON public.ref_bidang_keahlian FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ref_bidang_keahlian_baca ON public.ref_bidang_keahlian FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.ref_cpl ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ref_cpl_admin ON public.ref_cpl TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ref_cpl_admin ON public.ref_cpl TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ref_cpl_baca ON public.ref_cpl FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ref_cpl_baca ON public.ref_cpl FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.ref_cpl_korelasi ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ref_cpl_korelasi_admin ON public.ref_cpl_korelasi TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ref_cpl_korelasi_admin ON public.ref_cpl_korelasi TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ref_cpl_korelasi_baca ON public.ref_cpl_korelasi FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ref_cpl_korelasi_baca ON public.ref_cpl_korelasi FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.ref_kata_visi ENABLE ROW LEVEL SECURITY;
 
@@ -11653,21 +19164,21 @@ ALTER TABLE public.ref_mata_kuliah ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.ref_mk_cpl ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ref_mk_cpl_admin ON public.ref_mk_cpl TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ref_mk_cpl_admin ON public.ref_mk_cpl TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ref_mk_cpl_baca ON public.ref_mk_cpl FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ref_mk_cpl_baca ON public.ref_mk_cpl FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.ref_mk_padanan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ref_mk_padanan_admin ON public.ref_mk_padanan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ref_mk_padanan_admin ON public.ref_mk_padanan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ref_mk_padanan_baca ON public.ref_mk_padanan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ref_mk_padanan_baca ON public.ref_mk_padanan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.ref_profil_lulusan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ref_profil_lulusan_admin ON public.ref_profil_lulusan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ref_profil_lulusan_admin ON public.ref_profil_lulusan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ref_profil_lulusan_baca ON public.ref_profil_lulusan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ref_profil_lulusan_baca ON public.ref_profil_lulusan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.ref_skema_dana ENABLE ROW LEVEL SECURITY;
 
@@ -11675,49 +19186,99 @@ ALTER TABLE public.ref_tema_peta_jalan ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.ref_topik_keahlian ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ref_topik_keahlian_admin ON public.ref_topik_keahlian TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY ref_topik_keahlian_admin ON public.ref_topik_keahlian TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY ref_topik_keahlian_baca ON public.ref_topik_keahlian FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ref_topik_keahlian_baca ON public.ref_topik_keahlian FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+ALTER TABLE public.sdm_rencana ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY sdm_rencana_baca ON public.sdm_rencana FOR SELECT TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR public.sdm_kelola() OR ( SELECT public.koordinator_aktif('gkm'::text) AS koordinator_aktif) OR (EXISTS ( SELECT 1
+   FROM public.dosen d
+  WHERE ((d.id = ( SELECT public.me() AS me)) AND (d.peran = 'pimpinan'::text))))));
+
+CREATE POLICY sdm_rencana_kelola ON public.sdm_rencana TO authenticated USING (public.sdm_kelola()) WITH CHECK (public.sdm_kelola());
+
+CREATE POLICY sdm_rencana_milik ON public.sdm_rencana TO authenticated USING (((( SELECT public.me() AS me) IS NOT NULL) AND (dosen_id = ( SELECT public.me() AS me)))) WITH CHECK (((( SELECT public.me() AS me) IS NOT NULL) AND (dosen_id = ( SELECT public.me() AS me)) AND (tendik_id IS NULL)));
+
+ALTER TABLE public.sidik_pdf ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY sidik_pdf_baca ON public.sidik_pdf FOR SELECT TO authenticated USING (( SELECT public.is_admin() AS is_admin));
+
+ALTER TABLE public.soal_validasi ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY soal_validasi_baca ON public.soal_validasi FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.spmi_capaian ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY spmi_capaian_admin ON public.spmi_capaian TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY spmi_capaian_admin ON public.spmi_capaian TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY spmi_capaian_baca ON public.spmi_capaian FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY spmi_capaian_baca ON public.spmi_capaian FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY spmi_capaian_gkm ON public.spmi_capaian TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.spmi_standar ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY spmi_standar_admin ON public.spmi_standar TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY spmi_standar_admin ON public.spmi_standar TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY spmi_standar_baca ON public.spmi_standar FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY spmi_standar_baca ON public.spmi_standar FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY spmi_standar_gkm ON public.spmi_standar TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.spmi_standar_revisi ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY spmi_standar_revisi_admin ON public.spmi_standar_revisi TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY spmi_standar_revisi_admin ON public.spmi_standar_revisi TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY spmi_standar_revisi_baca ON public.spmi_standar_revisi FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY spmi_standar_revisi_baca ON public.spmi_standar_revisi FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 CREATE POLICY spmi_standar_revisi_gkm ON public.spmi_standar_revisi TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.status_sistem ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY status_sistem_baca ON public.status_sistem FOR SELECT TO authenticated USING ((public.is_admin() OR (EXISTS ( SELECT 1
+CREATE POLICY status_sistem_baca ON public.status_sistem FOR SELECT TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR (EXISTS ( SELECT 1
    FROM public.dosen d
-  WHERE ((d.id = public.me()) AND (d.peran = 'pimpinan'::text))))));
+  WHERE ((d.id = ( SELECT public.me() AS me)) AND (d.peran = 'pimpinan'::text))))));
+
+ALTER TABLE public.surat ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY surat_baca ON public.surat FOR SELECT TO authenticated USING ((public.surat_baca_semua() OR ((status = ANY (ARRAY['disahkan'::text, 'arsip'::text, 'dibatalkan'::text])) AND (( SELECT public.me() AS me) IS NOT NULL) AND (( SELECT public.me() AS me) = ANY (dosen_ids)))));
+
+CREATE POLICY surat_baca_sk_dosen ON public.surat FOR SELECT TO authenticated USING (((status = ANY (ARRAY['disahkan'::text, 'arsip'::text])) AND (jenis IN ( SELECT j.kode
+   FROM public.surat_jenis j
+  WHERE (j.urutan = 'sk'::text))) AND (EXISTS ( SELECT 1
+   FROM public.dosen d
+  WHERE ((d.id = ( SELECT public.me() AS me)) AND d.aktif AND (d.peran <> 'asesor'::text))))));
+
+CREATE POLICY surat_hapus ON public.surat FOR DELETE TO authenticated USING ((public.surat_kelola() AND (status = ANY (ARRAY['draf'::text, 'dikembalikan'::text, 'arsip'::text]))));
+
+ALTER TABLE public.surat_jejak ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY surat_jejak_baca ON public.surat_jejak FOR SELECT TO authenticated USING (public.surat_baca_semua());
+
+ALTER TABLE public.surat_jenis ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY surat_jenis_baca ON public.surat_jenis FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY surat_jenis_kelola ON public.surat_jenis TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
+
+CREATE POLICY surat_nomor_baca ON public.surat_nomor_urut FOR SELECT TO authenticated USING (public.surat_baca_semua());
+
+CREATE POLICY surat_nomor_kelola ON public.surat_nomor_urut TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
+
+ALTER TABLE public.surat_nomor_urut ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY surat_tambah ON public.surat FOR INSERT TO authenticated WITH CHECK (public.surat_kelola());
+
+CREATE POLICY surat_ubah ON public.surat FOR UPDATE TO authenticated USING (public.surat_kelola()) WITH CHECK (public.surat_kelola());
 
 ALTER TABLE public.survei ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY survei_admin ON public.survei TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY survei_admin ON public.survei TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 CREATE POLICY survei_gkm ON public.survei TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
 ALTER TABLE public.survei_jawaban ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY survei_jawaban_admin ON public.survei_jawaban TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY survei_jawaban_admin ON public.survei_jawaban TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 CREATE POLICY survei_jawaban_gkm ON public.survei_jawaban TO authenticated USING (public.boleh_mutu()) WITH CHECK (public.boleh_mutu());
 
@@ -11727,11 +19288,11 @@ CREATE POLICY ta_arsip_baca ON public.ta_arsip FOR SELECT TO authenticated USING
 
 ALTER TABLE public.ta_berkas ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ta_berkas_baca ON public.ta_berkas FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ta_berkas_baca ON public.ta_berkas FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY ta_berkas_tambah ON public.ta_berkas FOR INSERT TO authenticated WITH CHECK (public.boleh_pengajuan('ta'::text));
+CREATE POLICY ta_berkas_tambah ON public.ta_berkas FOR INSERT TO authenticated WITH CHECK (( SELECT public.boleh_pengajuan('ta'::text) AS boleh_pengajuan));
 
-CREATE POLICY ta_berkas_ubah ON public.ta_berkas FOR UPDATE TO authenticated USING (public.boleh_pengajuan('ta'::text)) WITH CHECK (public.boleh_pengajuan('ta'::text));
+CREATE POLICY ta_berkas_ubah ON public.ta_berkas FOR UPDATE TO authenticated USING (( SELECT public.boleh_pengajuan('ta'::text) AS boleh_pengajuan)) WITH CHECK (( SELECT public.boleh_pengajuan('ta'::text) AS boleh_pengajuan));
 
 ALTER TABLE public.ta_bimbingan ENABLE ROW LEVEL SECURITY;
 
@@ -11739,86 +19300,146 @@ CREATE POLICY ta_bimbingan_baca ON public.ta_bimbingan FOR SELECT TO authenticat
 
 ALTER TABLE public.ta_kecuali_urutan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ta_kecuali_urutan_baca ON public.ta_kecuali_urutan FOR SELECT TO authenticated USING (public.boleh_pengajuan('ta'::text));
+CREATE POLICY ta_kecuali_urutan_baca ON public.ta_kecuali_urutan FOR SELECT TO authenticated USING (( SELECT public.boleh_pengajuan('ta'::text) AS boleh_pengajuan));
 
 ALTER TABLE public.ta_kk_dekat ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ta_kk_dekat_baca ON public.ta_kk_dekat FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ta_kk_dekat_baca ON public.ta_kk_dekat FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.ta_kuota ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ta_kuota_baca ON public.ta_kuota FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ta_kuota_baca ON public.ta_kuota FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.ta_nilai ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ta_nilai_baca ON public.ta_nilai FOR SELECT TO authenticated USING ((public.boleh_tabel('jadwal_ta'::text) OR (public.ta_panel_saya(jadwal_id) IS NOT NULL)));
+CREATE POLICY ta_nilai_baca ON public.ta_nilai FOR SELECT TO authenticated USING ((( SELECT public.boleh_tabel('jadwal_ta'::text) AS boleh_tabel) OR (public.ta_panel_saya(jadwal_id) IS NOT NULL)));
+
+CREATE POLICY ta_pengingat_baca ON public.ta_pengingat_terkirim FOR SELECT TO authenticated USING (( SELECT public.boleh_pengajuan('ta'::text) AS boleh_pengajuan));
+
+ALTER TABLE public.ta_pengingat_terkirim ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.ta_rubrik ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ta_rubrik_baca ON public.ta_rubrik FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ta_rubrik_baca ON public.ta_rubrik FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.ta_syarat_bimbingan ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ta_syarat_bimbingan_baca ON public.ta_syarat_bimbingan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY ta_syarat_bimbingan_baca ON public.ta_syarat_bimbingan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
-CREATE POLICY ta_syarat_bimbingan_ubah ON public.ta_syarat_bimbingan FOR UPDATE TO authenticated USING (public.boleh_pengajuan('ta'::text)) WITH CHECK (public.boleh_pengajuan('ta'::text));
+CREATE POLICY ta_syarat_bimbingan_ubah ON public.ta_syarat_bimbingan FOR UPDATE TO authenticated USING (( SELECT public.boleh_pengajuan('ta'::text) AS boleh_pengajuan)) WITH CHECK (( SELECT public.boleh_pengajuan('ta'::text) AS boleh_pengajuan));
+
+ALTER TABLE public.ta_ubah ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.ta_ubah_ttd ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.tanya_jawab ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY tanya_jawab_admin ON public.tanya_jawab TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY tanya_jawab_admin ON public.tanya_jawab TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY tanya_jawab_baca ON public.tanya_jawab FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY tanya_jawab_baca ON public.tanya_jawab FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.target_baku ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY target_baku_admin ON public.target_baku TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY target_baku_admin ON public.target_baku TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY target_baku_baca ON public.target_baku FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY target_baku_baca ON public.target_baku FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.target_dosen ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY target_dosen_admin ON public.target_dosen TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY target_dosen_admin ON public.target_dosen TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY target_dosen_baca ON public.target_dosen FOR SELECT TO authenticated USING (((dosen_id = public.me()) OR public.lihat_semua_hibah()));
+CREATE POLICY target_dosen_baca ON public.target_dosen FOR SELECT TO authenticated USING (((dosen_id = ( SELECT public.me() AS me)) OR public.lihat_semua_hibah()));
 
 ALTER TABLE public.tautan_ami ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY tautan_ami_admin ON public.tautan_ami TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY tautan_ami_admin ON public.tautan_ami TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY tema_admin ON public.ref_tema_peta_jalan TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY tema_admin ON public.ref_tema_peta_jalan TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY tema_baca ON public.ref_tema_peta_jalan FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY tema_baca ON public.ref_tema_peta_jalan FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
 
 ALTER TABLE public.templat_email ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY templat_email_admin ON public.templat_email TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY templat_email_admin ON public.templat_email TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
 ALTER TABLE public.testimoni ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY testimoni_admin ON public.testimoni TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY testimoni_admin ON public.testimoni TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY testimoni_baca ON public.testimoni FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY testimoni_baca ON public.testimoni FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+ALTER TABLE public.ttd_dokumen ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY ttd_dokumen_baca ON public.ttd_dokumen FOR SELECT TO authenticated USING ((( SELECT public.is_admin() AS is_admin) OR (public.pejabat_aktif(jabatan) = ( SELECT public.me() AS me)) OR (diputuskan_oleh = ( SELECT public.me() AS me)) OR (diajukan_oleh = ( SELECT public.me() AS me))));
+
+ALTER TABLE public.ttd_qr ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY ttd_qr_baca ON public.ttd_qr FOR SELECT TO authenticated USING (((penanda_id = ( SELECT public.me() AS me)) OR ((jenis = 'insentif'::text) AND ( SELECT public.pengelola_insentif() AS pengelola_insentif)) OR ((jenis = 'dokumen'::text) AND ( SELECT public.is_admin() AS is_admin))));
+
+ALTER TABLE public.ttd_spesimen ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY ttd_spesimen_baca ON public.ttd_spesimen FOR SELECT TO authenticated USING ((dosen_id = ( SELECT public.me() AS me)));
+
+ALTER TABLE public.ujian_jadwal ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY ujian_jadwal_baca ON public.ujian_jadwal FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+CREATE POLICY ujian_jadwal_kelola ON public.ujian_jadwal TO authenticated USING (public.ujian_kelola()) WITH CHECK (public.ujian_kelola());
+
+ALTER TABLE public.ujian_pengawas ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY ujian_pengawas_baca ON public.ujian_pengawas FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+CREATE POLICY ujian_pengawas_kelola ON public.ujian_pengawas TO authenticated USING (public.ujian_kelola()) WITH CHECK (public.ujian_kelola());
 
 ALTER TABLE public.yudisium_berkas ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY yudisium_berkas_admin ON public.yudisium_berkas TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY yudisium_berkas_admin ON public.yudisium_berkas TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
 
-CREATE POLICY yudisium_berkas_baca ON public.yudisium_berkas FOR SELECT TO authenticated USING ((public.me() IS NOT NULL));
+CREATE POLICY yudisium_berkas_baca ON public.yudisium_berkas FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+ALTER TABLE public.yudisium_kabar ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.yudisium_periode ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY yudisium_periode_admin ON public.yudisium_periode TO authenticated USING (( SELECT public.is_admin() AS is_admin)) WITH CHECK (( SELECT public.is_admin() AS is_admin));
+
+CREATE POLICY yudisium_periode_baca ON public.yudisium_periode FOR SELECT TO authenticated USING ((( SELECT public.me() AS me) IS NOT NULL));
+
+ALTER TABLE public.yudisium_salinan ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY yudisium_salinan_baca ON public.yudisium_salinan FOR SELECT TO authenticated USING (( SELECT public.is_admin() AS is_admin));
 
 -- Hak akses: tabel dan sequence ditulis lengkap (tidak bergantung pada kotak
 -- "Grant API access to new tables automatically"), lalu yang dibatasi dari bawaan Supabase
 revoke all on function public._terapkan_karya(uuid,jsonb) from public, anon, authenticated;
 grant execute on function public._terapkan_karya(uuid,jsonb) to service_role;
+revoke all on function public.admin_dosen() from public, anon;
+grant execute on function public.admin_dosen() to authenticated, service_role;
+revoke all on function public.agenda_ulang() from public, anon, authenticated;
+grant execute on function public.agenda_ulang() to service_role;
 revoke all on function public.ajukan_karya(uuid) from public, anon;
 grant execute on function public.ajukan_karya(uuid) to authenticated, service_role;
+revoke all on function public.ajukan_permintaan_uji(bigint,bigint,text,text,text,text,integer,text,date,text) from public;
+grant execute on function public.ajukan_permintaan_uji(bigint,bigint,text,text,text,text,integer,text,date,text) to anon, authenticated, service_role;
+revoke all on function public.ajukan_pinjam_alat(bigint,text,text,text,integer,text,date,date,text) from public;
+grant execute on function public.ajukan_pinjam_alat(bigint,text,text,text,integer,text,date,date,text) to anon, authenticated, service_role;
 revoke all on function public.akses_masuk_ditutup() from public, anon;
 grant execute on function public.akses_masuk_ditutup() to authenticated, service_role;
 revoke all on function public.ami_buka(text) from public;
 grant execute on function public.ami_buka(text) to anon, authenticated, service_role;
+revoke all on function public.ami_laporan_semester(text) from public;
+grant execute on function public.ami_laporan_semester(text) to anon, authenticated, service_role;
 revoke all on function public.ami_portofolio_cakup(text,text) from public, anon, authenticated;
 grant execute on function public.ami_portofolio_cakup(text,text) to service_role;
 revoke all on function public.asesor_aktif() from public, anon;
 grant execute on function public.asesor_aktif() to authenticated, service_role;
+revoke all on function public.asisten_ipk_sistem(bigint) from public, anon;
+grant execute on function public.asisten_ipk_sistem(bigint) to authenticated, service_role;
+revoke all on function public.asisten_kelola(bigint) from public, anon;
+grant execute on function public.asisten_kelola(bigint) to authenticated, service_role;
+revoke all on function public.asisten_rekrutmen_publik() from public;
+grant execute on function public.asisten_rekrutmen_publik() to anon, authenticated, service_role;
 revoke all on function public.atur_foto_profil(text) from public, anon;
 grant execute on function public.atur_foto_profil(text) to authenticated, service_role;
 revoke all on function public.atur_nama_gelar(text) from public, anon;
@@ -11827,8 +19448,18 @@ revoke all on function public.atur_nip_nuptk(text,text) from public, anon;
 grant execute on function public.atur_nip_nuptk(text,text) to authenticated, service_role;
 revoke all on function public.beban_bimbingan(integer) from public, anon;
 grant execute on function public.beban_bimbingan(integer) to authenticated, service_role;
+revoke all on function public.berhalangan_diisi_oleh() from public, anon, authenticated;
+grant execute on function public.berhalangan_diisi_oleh() to service_role;
+revoke all on function public.berkas_buang_ambil(text) from public;
+grant execute on function public.berkas_buang_ambil(text) to anon, authenticated, service_role;
+revoke all on function public.berkas_buang_selesai(text,bigint) from public;
+grant execute on function public.berkas_buang_selesai(text,bigint) to anon, authenticated, service_role;
+revoke all on function public.berkas_kedaluwarsa(public.pengajuan_berkas) from public, anon, authenticated;
+grant execute on function public.berkas_kedaluwarsa(public.pengajuan_berkas) to service_role;
 revoke all on function public.bersihkan_jejak() from public, anon, authenticated;
 grant execute on function public.bersihkan_jejak() to service_role;
+revoke all on function public.bimbingan_saya() from public, anon;
+grant execute on function public.bimbingan_saya() to authenticated, service_role;
 revoke all on function public.bkd_milik(bigint) from public, anon;
 grant execute on function public.bkd_milik(bigint) to authenticated, service_role;
 revoke all on function public.boleh_email_alt() from public;
@@ -11843,6 +19474,8 @@ revoke all on function public.boleh_narasi() from public, anon;
 grant execute on function public.boleh_narasi() to authenticated, service_role;
 revoke all on function public.boleh_pengajuan(text) from public, anon;
 grant execute on function public.boleh_pengajuan(text) to authenticated, service_role;
+revoke all on function public.boleh_perwalian_semua() from public, anon;
+grant execute on function public.boleh_perwalian_semua() to authenticated, service_role;
 revoke all on function public.boleh_portofolio_baca(text,text,text,text) from public, anon;
 grant execute on function public.boleh_portofolio_baca(text,text,text,text) to authenticated, service_role;
 revoke all on function public.boleh_portofolio_tulis(text,text,text,text,text) from public, anon;
@@ -11851,6 +19484,8 @@ revoke all on function public.boleh_rps(text,text) from public, anon;
 grant execute on function public.boleh_rps(text,text) to authenticated, service_role;
 revoke all on function public.boleh_silabus() from public, anon;
 grant execute on function public.boleh_silabus() to authenticated, service_role;
+revoke all on function public.boleh_susun_mk(text,text) from public, anon;
+grant execute on function public.boleh_susun_mk(text,text) to authenticated, service_role;
 revoke all on function public.boleh_tabel(text) from public, anon;
 grant execute on function public.boleh_tabel(text) to authenticated, service_role;
 revoke all on function public.cari_sha256(text) from public, anon;
@@ -11871,20 +19506,46 @@ revoke all on function public.catat_terbitan(jsonb) from public, anon;
 grant execute on function public.catat_terbitan(jsonb) to authenticated, service_role;
 revoke all on function public.catat_topik(jsonb) from public, anon;
 grant execute on function public.catat_topik(jsonb) to authenticated, service_role;
+revoke all on function public.cek_nim_sipil(text[]) from public, anon;
+grant execute on function public.cek_nim_sipil(text[]) to authenticated, service_role;
 revoke all on function public.cpl_belum_semester() from public, anon;
 grant execute on function public.cpl_belum_semester() to authenticated, service_role;
 revoke all on function public.cpl_belum_tanpa_evaluasi() from public, anon;
 grant execute on function public.cpl_belum_tanpa_evaluasi() to authenticated, service_role;
 revoke all on function public.cpl_kelas_milik(bigint) from public, anon;
 grant execute on function public.cpl_kelas_milik(bigint) to authenticated, service_role;
+revoke all on function public.dispensasi_kp_verifikasi(uuid) from public;
+grant execute on function public.dispensasi_kp_verifikasi(uuid) to anon, authenticated, service_role;
 revoke all on function public.dokumen_mahasiswa() from public;
 grant execute on function public.dokumen_mahasiswa() to anon, authenticated, service_role;
+revoke all on function public.dosen_belum_masuk() from public, anon;
+grant execute on function public.dosen_belum_masuk() to authenticated, service_role;
+revoke all on function public.dosen_luar_tambah(jsonb) from public, anon;
+grant execute on function public.dosen_luar_tambah(jsonb) to authenticated, service_role;
 revoke all on function public.dosen_mengampu(text) from public, anon;
 grant execute on function public.dosen_mengampu(text) to authenticated, service_role;
+revoke all on function public.dosen_sedang_tb(public.dosen) from public, anon;
+grant execute on function public.dosen_sedang_tb(public.dosen) to authenticated, service_role;
 revoke all on function public.email_saya() from public, anon;
 grant execute on function public.email_saya() to authenticated, service_role;
 revoke all on function public.evaluasi_perlu_tl() from public, anon;
 grant execute on function public.evaluasi_perlu_tl() to authenticated, service_role;
+revoke all on function public.formulir_mhs_verifikasi(text) from public;
+grant execute on function public.formulir_mhs_verifikasi(text) to anon, authenticated, service_role;
+revoke all on function public.formulir_peran(public.pengajuan_mahasiswa) from public, anon, authenticated;
+grant execute on function public.formulir_peran(public.pengajuan_mahasiswa) to service_role;
+revoke all on function public.formulir_stempel_catat(bigint,text,text) from public, anon;
+grant execute on function public.formulir_stempel_catat(bigint,text,text) to authenticated, service_role;
+revoke all on function public.formulir_stempel_siap(bigint) from public, anon;
+grant execute on function public.formulir_stempel_siap(bigint) to authenticated, service_role;
+revoke all on function public.formulir_ttd_berkas_jaga() from public, anon, authenticated;
+grant execute on function public.formulir_ttd_berkas_jaga() to service_role;
+revoke all on function public.galat_catat(text,text,text,text,text) from public;
+grant execute on function public.galat_catat(text,text,text,text,text) to anon, authenticated, service_role;
+revoke all on function public.galat_daftar() from public;
+grant execute on function public.galat_daftar() to anon, authenticated, service_role;
+revoke all on function public.galat_tandai(bigint[],boolean) from public;
+grant execute on function public.galat_tandai(bigint[],boolean) to anon, authenticated, service_role;
 revoke all on function public.hanya_baca() from public, anon;
 grant execute on function public.hanya_baca() to authenticated, service_role;
 revoke all on function public.hapus_bukti_awal(uuid) from public, anon;
@@ -11901,10 +19562,14 @@ revoke all on function public.insentif_batal(uuid) from public, anon;
 grant execute on function public.insentif_batal(uuid) to authenticated, service_role;
 revoke all on function public.insentif_berkas_kurang(uuid) from public, anon;
 grant execute on function public.insentif_berkas_kurang(uuid) to authenticated, service_role;
+revoke all on function public.insentif_formulir_simpan(bigint,jsonb) from public, anon;
+grant execute on function public.insentif_formulir_simpan(bigint,jsonb) to authenticated, service_role;
 revoke all on function public.insentif_hasil(bigint[],text,text) from public, anon;
 grant execute on function public.insentif_hasil(bigint[],text,text) to authenticated, service_role;
 revoke all on function public.insentif_klaim(uuid) from public, anon;
 grant execute on function public.insentif_klaim(uuid) to authenticated, service_role;
+revoke all on function public.insentif_lampiran_url(bigint) from public, anon;
+grant execute on function public.insentif_lampiran_url(bigint) to authenticated, service_role;
 revoke all on function public.insentif_periksa(bigint,text,text) from public, anon;
 grant execute on function public.insentif_periksa(bigint,text,text) to authenticated, service_role;
 revoke all on function public.is_admin() from public, anon;
@@ -11921,16 +19586,24 @@ revoke all on function public.jadwal_sahkan(text,text,boolean) from public, anon
 grant execute on function public.jadwal_sahkan(text,text,boolean) to authenticated, service_role;
 revoke all on function public.jadwal_simpan(jsonb) from public, anon;
 grant execute on function public.jadwal_simpan(jsonb) to authenticated, service_role;
+revoke all on function public.jadwal_ta_jaga_penguji() from public, anon, authenticated;
+grant execute on function public.jadwal_ta_jaga_penguji() to service_role;
 revoke all on function public.jaga_email_alternatif() from public, anon;
 grant execute on function public.jaga_email_alternatif() to authenticated, service_role;
 revoke all on function public.jaga_mk_rps_tinjauan() from public, anon, authenticated;
 grant execute on function public.jaga_mk_rps_tinjauan() to service_role;
+revoke all on function public.jenis_pengajuan_saya() from public, anon;
+grant execute on function public.jenis_pengajuan_saya() to authenticated, service_role;
 revoke all on function public.jumlah_rujukan(text) from public, anon;
 grant execute on function public.jumlah_rujukan(text) to authenticated, service_role;
+revoke all on function public.jurnal_tulis(bigint) from public, anon;
+grant execute on function public.jurnal_tulis(bigint) to authenticated, service_role;
 revoke all on function public.keamanan_antrean(text) from public;
 grant execute on function public.keamanan_antrean(text) to anon, authenticated, service_role;
 revoke all on function public.keamanan_tandai(text,bigint[]) from public;
 grant execute on function public.keamanan_tandai(text,bigint[]) to anon, authenticated, service_role;
+revoke all on function public.kegiatan_rapat_sinkron(bigint,text) from public, anon;
+grant execute on function public.kegiatan_rapat_sinkron(bigint,text) to authenticated, service_role;
 revoke all on function public.kelas_impor(text,text,jsonb,boolean) from public, anon;
 grant execute on function public.kelas_impor(text,text,jsonb,boolean) to authenticated, service_role;
 revoke all on function public.kelas_ke_cpl(text,text) from public, anon;
@@ -11939,20 +19612,60 @@ revoke all on function public.kelas_simpan(jsonb) from public, anon;
 grant execute on function public.kelas_simpan(jsonb) to authenticated, service_role;
 revoke all on function public.kepala_lab_dari(bigint) from public, anon;
 grant execute on function public.kepala_lab_dari(bigint) to authenticated, service_role;
-revoke all on function public.kirim_masukan_mahasiswa(text,text,text,text,text) from public;
-grant execute on function public.kirim_masukan_mahasiswa(text,text,text,text,text) to anon, authenticated, service_role;
+revoke all on function public.kirim_masukan_mahasiswa(text,text,text,text,text,text) from public;
+grant execute on function public.kirim_masukan_mahasiswa(text,text,text,text,text,text) to anon, authenticated, service_role;
+revoke all on function public.km_tandai_sipil() from public, anon, authenticated;
+grant execute on function public.km_tandai_sipil() to service_role;
+revoke all on function public.kohort_dari_data(integer) from public, anon;
+grant execute on function public.kohort_dari_data(integer) to authenticated, service_role;
 revoke all on function public.koordinator_aktif(text) from public, anon;
 grant execute on function public.koordinator_aktif(text) to authenticated, service_role;
+revoke all on function public.koordinator_mk_saya(text,text) from public, anon;
+grant execute on function public.koordinator_mk_saya(text,text) to authenticated, service_role;
+revoke all on function public.kp_acuan_semester(jsonb) from public, anon;
+grant execute on function public.kp_acuan_semester(jsonb) to authenticated, service_role;
+revoke all on function public.kp_atur_bimbingan_minimal(integer) from public, anon;
+grant execute on function public.kp_atur_bimbingan_minimal(integer) to authenticated, service_role;
 revoke all on function public.kp_atur_kuota(integer,uuid,integer) from public, anon;
 grant execute on function public.kp_atur_kuota(integer,uuid,integer) to authenticated, service_role;
+revoke all on function public.kp_atur_semester_sks(bigint,text,text,text) from public, anon;
+grant execute on function public.kp_atur_semester_sks(bigint,text,text,text) to authenticated, service_role;
 revoke all on function public.kp_bakukan_instansi(bigint,text,boolean) from public, anon;
 grant execute on function public.kp_bakukan_instansi(bigint,text,boolean) to authenticated, service_role;
 revoke all on function public.kp_beban(integer) from public, anon;
 grant execute on function public.kp_beban(integer) to authenticated, service_role;
+revoke all on function public.kp_bimbingan_boleh(bigint) from public, anon;
+grant execute on function public.kp_bimbingan_boleh(bigint) to authenticated, service_role;
+revoke all on function public.kp_bimbingan_konfirmasi(bigint[],boolean,text) from public, anon;
+grant execute on function public.kp_bimbingan_konfirmasi(bigint[],boolean,text) to authenticated, service_role;
+revoke all on function public.kp_bimbingan_menunggu() from public, anon;
+grant execute on function public.kp_bimbingan_menunggu() to authenticated, service_role;
+revoke all on function public.kp_dispensasi_putuskan(bigint,boolean,text) from public, anon;
+grant execute on function public.kp_dispensasi_putuskan(bigint,boolean,text) to authenticated, service_role;
+revoke all on function public.kp_dispensasi_tembusan() from public, anon;
+grant execute on function public.kp_dispensasi_tembusan() to authenticated, service_role;
+revoke all on function public.kp_final_putuskan(bigint,boolean,text) from public, anon;
+grant execute on function public.kp_final_putuskan(bigint,boolean,text) to authenticated, service_role;
+revoke all on function public.kp_geser_libur(date) from public, anon;
+grant execute on function public.kp_geser_libur(date) to authenticated, service_role;
+revoke all on function public.kp_nilai_akhir(bigint) from public, anon;
+grant execute on function public.kp_nilai_akhir(bigint) to authenticated, service_role;
 revoke all on function public.kp_pelaksanaan_mitra() from public, anon;
 grant execute on function public.kp_pelaksanaan_mitra() to authenticated, service_role;
+revoke all on function public.kp_periksa_bimbingan() from public, anon, authenticated;
+grant execute on function public.kp_periksa_bimbingan() to service_role;
+revoke all on function public.kp_periksa_seminar() from public, anon, authenticated;
+grant execute on function public.kp_periksa_seminar() to service_role;
 revoke all on function public.kp_rekap_baris() from public, anon;
 grant execute on function public.kp_rekap_baris() to authenticated, service_role;
+revoke all on function public.kp_seminar_cari(bigint) from public, anon, authenticated;
+grant execute on function public.kp_seminar_cari(bigint) to service_role;
+revoke all on function public.kp_seminar_hasil(bigint,text,jsonb,jsonb) from public, anon;
+grant execute on function public.kp_seminar_hasil(bigint,text,jsonb,jsonb) to authenticated, service_role;
+revoke all on function public.kp_seminar_jadwal(bigint,date,time without time zone,time without time zone,text,text) from public, anon;
+grant execute on function public.kp_seminar_jadwal(bigint,date,time without time zone,time without time zone,text,text) to authenticated, service_role;
+revoke all on function public.kp_syarat_bimbingan_hitung(bigint) from public, anon, authenticated;
+grant execute on function public.kp_syarat_bimbingan_hitung(bigint) to service_role;
 revoke all on function public.kp_tanggal_acuan(public.pengajuan_mahasiswa) from public, anon;
 grant execute on function public.kp_tanggal_acuan(public.pengajuan_mahasiswa) to authenticated, service_role;
 revoke all on function public.kp_tetapkan_pembimbing(bigint,uuid) from public, anon;
@@ -11963,10 +19676,58 @@ revoke all on function public.kp_tolak_rekap() from public, anon;
 grant execute on function public.kp_tolak_rekap() to authenticated, service_role;
 revoke all on function public.kunjungan_publik_rekap(integer) from public;
 grant execute on function public.kunjungan_publik_rekap(integer) to anon, authenticated, service_role;
+revoke all on function public.lab_alat_pinjam_publik() from public;
+grant execute on function public.lab_alat_pinjam_publik() to anon, authenticated, service_role;
+revoke all on function public.lab_alat_terpakai(bigint,date,date,bigint) from public, anon;
+grant execute on function public.lab_alat_terpakai(bigint,date,date,bigint) to authenticated, service_role;
+revoke all on function public.lab_baca_pribadi(bigint) from public, anon;
+grant execute on function public.lab_baca_pribadi(bigint) to authenticated, service_role;
+revoke all on function public.lab_dari_alat(bigint) from public, anon;
+grant execute on function public.lab_dari_alat(bigint) to authenticated, service_role;
+revoke all on function public.lab_kelola(bigint) from public, anon;
+grant execute on function public.lab_kelola(bigint) to authenticated, service_role;
+revoke all on function public.lab_layanan_kelola(bigint) from public, anon;
+grant execute on function public.lab_layanan_kelola(bigint) to authenticated, service_role;
+revoke all on function public.lab_layanan_publik() from public;
+grant execute on function public.lab_layanan_publik() to anon, authenticated, service_role;
+revoke all on function public.lab_permintaan_antrean(text,integer) from public;
+grant execute on function public.lab_permintaan_antrean(text,integer) to anon, authenticated, service_role;
+revoke all on function public.lab_permintaan_tandai(text,bigint) from public;
+grant execute on function public.lab_permintaan_tandai(text,bigint) to anon, authenticated, service_role;
+revoke all on function public.lacak_lamaran(text) from public;
+grant execute on function public.lacak_lamaran(text) to anon, authenticated, service_role;
+revoke all on function public.lacak_masukan(text) from public;
+grant execute on function public.lacak_masukan(text) to anon, authenticated, service_role;
+revoke all on function public.lacak_permintaan_uji(text) from public;
+grant execute on function public.lacak_permintaan_uji(text) to anon, authenticated, service_role;
+revoke all on function public.lacak_pinjam(text) from public;
+grant execute on function public.lacak_pinjam(text) to anon, authenticated, service_role;
+revoke all on function public.lamar_asisten(bigint,text,text,text,numeric,text,text,text,text) from public;
+grant execute on function public.lamar_asisten(bigint,text,text,text,numeric,text,text,text,text) to anon, authenticated, service_role;
+revoke all on function public.laporan_bimbingan_semester(text,text) from public, anon;
+grant execute on function public.laporan_bimbingan_semester(text,text) to authenticated, service_role;
+revoke all on function public.laporan_sahkan(bigint) from public, anon;
+grant execute on function public.laporan_sahkan(bigint) to authenticated, service_role;
+revoke all on function public.laporan_simpan(text,text,jsonb) from public, anon;
+grant execute on function public.laporan_simpan(text,text,jsonb) to authenticated, service_role;
+revoke all on function public.laporan_verifikasi(uuid) from public;
+grant execute on function public.laporan_verifikasi(uuid) to anon, authenticated, service_role;
+revoke all on function public.layanan_akademik_jaga() from public, anon, authenticated;
+grant execute on function public.layanan_akademik_jaga() to service_role;
+revoke all on function public.layanan_akademik_stempel() from public, anon, authenticated;
+grant execute on function public.layanan_akademik_stempel() to service_role;
 revoke all on function public.lihat_semua_hibah() from public, anon;
 grant execute on function public.lihat_semua_hibah() to authenticated, service_role;
+revoke all on function public.lowongan_kelola() from public, anon;
+grant execute on function public.lowongan_kelola() to authenticated, service_role;
+revoke all on function public.lowongan_publik() from public;
+grant execute on function public.lowongan_publik() to anon, authenticated, service_role;
+revoke all on function public.mahasiswa_segarkan_karya() from public, anon, authenticated;
+grant execute on function public.mahasiswa_segarkan_karya() to service_role;
 revoke all on function public.masa_kuliah_tanggal(date,text,text) from public, anon;
 grant execute on function public.masa_kuliah_tanggal(date,text,text) to authenticated, service_role;
+revoke all on function public.masukan_kode() from public, anon, authenticated;
+grant execute on function public.masukan_kode() to service_role;
 revoke all on function public.masukkan_pustaka(text,text,integer,text,text,text) from public, anon;
 grant execute on function public.masukkan_pustaka(text,text,integer,text,text,text) to authenticated, service_role;
 revoke all on function public.me() from public, anon;
@@ -11975,10 +19736,18 @@ revoke all on function public.mengajar_kelas(text,text,text,text) from public, a
 grant execute on function public.mengajar_kelas(text,text,text,text) to authenticated, service_role;
 revoke all on function public.mengajar_mk(text,text) from public, anon;
 grant execute on function public.mengajar_mk(text,text) to authenticated, service_role;
+revoke all on function public.mhs_ajakan_antrean(text) from public;
+grant execute on function public.mhs_ajakan_antrean(text) to anon, authenticated, service_role;
+revoke all on function public.mhs_ajakan_catat(text,bigint,text,timestamp with time zone) from public;
+grant execute on function public.mhs_ajakan_catat(text,bigint,text,timestamp with time zone) to anon, authenticated, service_role;
 revoke all on function public.mhs_batal(text,text) from public;
 grant execute on function public.mhs_batal(text,text) to anon, authenticated, service_role;
 revoke all on function public.mhs_berkas(text,text,bigint,boolean) from public;
 grant execute on function public.mhs_berkas(text,text,bigint,boolean) to anon, authenticated, service_role;
+revoke all on function public.mhs_berkas_dihapus(text,bigint) from public;
+grant execute on function public.mhs_berkas_dihapus(text,bigint) to anon, authenticated, service_role;
+revoke all on function public.mhs_berkas_kedaluwarsa(text) from public;
+grant execute on function public.mhs_berkas_kedaluwarsa(text) to anon, authenticated, service_role;
 revoke all on function public.mhs_bimbingan(text) from public;
 grant execute on function public.mhs_bimbingan(text) to anon, authenticated, service_role;
 revoke all on function public.mhs_bimbingan_hapus(text,bigint) from public;
@@ -11991,14 +19760,26 @@ revoke all on function public.mhs_bimbingan_simpan(text,bigint,date,text,uuid,te
 grant execute on function public.mhs_bimbingan_simpan(text,bigint,date,text,uuid,text,text) to anon, authenticated, service_role;
 revoke all on function public.mhs_boleh(public.pengajuan_mahasiswa) from public, anon, authenticated;
 grant execute on function public.mhs_boleh(public.pengajuan_mahasiswa) to service_role;
+revoke all on function public.mhs_boleh_berkas(public.pengajuan_mahasiswa) from public, anon, authenticated;
+grant execute on function public.mhs_boleh_berkas(public.pengajuan_mahasiswa) to service_role;
 revoke all on function public.mhs_buat(text,text,text,text,text,uuid,jsonb) from public;
 grant execute on function public.mhs_buat(text,text,text,text,text,uuid,jsonb) to anon, authenticated, service_role;
+revoke all on function public.mhs_buat_217(text,text,text,text,text,uuid,jsonb) from public, anon, authenticated;
+grant execute on function public.mhs_buat_217(text,text,text,text,text,uuid,jsonb) to service_role;
+revoke all on function public.mhs_cabut_token_lain() from public, anon, authenticated;
+grant execute on function public.mhs_cabut_token_lain() to service_role;
 revoke all on function public.mhs_cari(text) from public, anon, authenticated;
 grant execute on function public.mhs_cari(text) to service_role;
 revoke all on function public.mhs_catat_berkas(text,text,text,text,text) from public;
 grant execute on function public.mhs_catat_berkas(text,text,text,text,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_catat_berkas_258(text,text,text,text,text) from public, anon, authenticated;
+grant execute on function public.mhs_catat_berkas_258(text,text,text,text,text) to service_role;
 revoke all on function public.mhs_cek(text,text) from public;
 grant execute on function public.mhs_cek(text,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_dibuka(text) from public;
+grant execute on function public.mhs_dibuka(text) to anon, authenticated, service_role;
+revoke all on function public.mhs_dosen_wali(text) from public, anon, authenticated;
+grant execute on function public.mhs_dosen_wali(text) to service_role;
 revoke all on function public.mhs_email_alt_jejak() from public, anon, authenticated;
 grant execute on function public.mhs_email_alt_jejak() to service_role;
 revoke all on function public.mhs_email_alt_konfirmasi(text,text) from public;
@@ -12009,38 +19790,104 @@ revoke all on function public.mhs_email_alt_rapikan() from public, anon, authent
 grant execute on function public.mhs_email_alt_rapikan() to service_role;
 revoke all on function public.mhs_email_alt_tujuan(text,text) from public;
 grant execute on function public.mhs_email_alt_tujuan(text,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_formulir_draf(text) from public;
+grant execute on function public.mhs_formulir_draf(text) to anon, authenticated, service_role;
 revoke all on function public.mhs_jendela_selesai(public.pengajuan_mahasiswa) from public, anon, authenticated;
 grant execute on function public.mhs_jendela_selesai(public.pengajuan_mahasiswa) to service_role;
 revoke all on function public.mhs_jenis_berkas_sah(public.pengajuan_mahasiswa,text) from public, anon, authenticated;
 grant execute on function public.mhs_jenis_berkas_sah(public.pengajuan_mahasiswa,text) to service_role;
 revoke all on function public.mhs_judul(text,jsonb) from public, anon, authenticated;
 grant execute on function public.mhs_judul(text,jsonb) to service_role;
+revoke all on function public.mhs_kabar_antrean(text,integer) from public;
+grant execute on function public.mhs_kabar_antrean(text,integer) to anon, authenticated, service_role;
+revoke all on function public.mhs_kabar_simpan(text,bigint,text,text,text,text) from public;
+grant execute on function public.mhs_kabar_simpan(text,bigint,text,text,text,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_kabar_tandai(text,bigint,boolean) from public;
+grant execute on function public.mhs_kabar_tandai(text,bigint,boolean) to anon, authenticated, service_role;
+revoke all on function public.mhs_kemajuan_ta(text) from public;
+grant execute on function public.mhs_kemajuan_ta(text) to anon, authenticated, service_role;
 revoke all on function public.mhs_kirim(text) from public;
 grant execute on function public.mhs_kirim(text) to anon, authenticated, service_role;
+revoke all on function public.mhs_kirim_218(text) from public, anon, authenticated;
+grant execute on function public.mhs_kirim_218(text) to service_role;
+revoke all on function public.mhs_kirim_231(text) from public, anon, authenticated;
+grant execute on function public.mhs_kirim_231(text) to service_role;
 revoke all on function public.mhs_kirim_selesai(text) from public;
 grant execute on function public.mhs_kirim_selesai(text) to anon, authenticated, service_role;
+revoke all on function public.mhs_kp_bimbingan(text) from public;
+grant execute on function public.mhs_kp_bimbingan(text) to anon, authenticated, service_role;
+revoke all on function public.mhs_kp_bimbingan_hapus(text,bigint) from public;
+grant execute on function public.mhs_kp_bimbingan_hapus(text,bigint) to anon, authenticated, service_role;
+revoke all on function public.mhs_kp_bimbingan_simpan(text,bigint,date,text,text,text) from public;
+grant execute on function public.mhs_kp_bimbingan_simpan(text,bigint,date,text,text,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_kp_cari(text) from public, anon, authenticated;
+grant execute on function public.mhs_kp_cari(text) to service_role;
+revoke all on function public.mhs_kp_dispensasi(text) from public;
+grant execute on function public.mhs_kp_dispensasi(text) to anon, authenticated, service_role;
+revoke all on function public.mhs_kp_dispensasi_ajukan(text,bigint,date,date,bigint[],jsonb) from public;
+grant execute on function public.mhs_kp_dispensasi_ajukan(text,bigint,date,date,bigint[],jsonb) to anon, authenticated, service_role;
+revoke all on function public.mhs_kp_dispensasi_batal(text,bigint) from public;
+grant execute on function public.mhs_kp_dispensasi_batal(text,bigint) to anon, authenticated, service_role;
+revoke all on function public.mhs_kp_dispensasi_cari(text) from public, anon, authenticated;
+grant execute on function public.mhs_kp_dispensasi_cari(text) to service_role;
+revoke all on function public.mhs_kp_final_kirim(text,text) from public;
+grant execute on function public.mhs_kp_final_kirim(text,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_kp_kelas(text,date) from public;
+grant execute on function public.mhs_kp_kelas(text,date) to anon, authenticated, service_role;
+revoke all on function public.mhs_kp_seminar(text) from public;
+grant execute on function public.mhs_kp_seminar(text) to anon, authenticated, service_role;
 revoke all on function public.mhs_kunci_sah(text) from public, anon, authenticated;
 grant execute on function public.mhs_kunci_sah(text) to service_role;
 revoke all on function public.mhs_kunci_tahap(public.pengajuan_mahasiswa) from public, anon, authenticated;
 grant execute on function public.mhs_kunci_tahap(public.pengajuan_mahasiswa) to service_role;
 revoke all on function public.mhs_lihat(text) from public;
 grant execute on function public.mhs_lihat(text) to anon, authenticated, service_role;
+revoke all on function public.mhs_lihat_249(text) from public, anon, authenticated;
+grant execute on function public.mhs_lihat_249(text) to service_role;
+revoke all on function public.mhs_nilai(text,integer,text) from public;
+grant execute on function public.mhs_nilai(text,integer,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_nilai_boleh(public.pengajuan_mahasiswa) from public, anon, authenticated;
+grant execute on function public.mhs_nilai_boleh(public.pengajuan_mahasiswa) to service_role;
+revoke all on function public.mhs_nilai_lihat(text) from public;
+grant execute on function public.mhs_nilai_lihat(text) to anon, authenticated, service_role;
+revoke all on function public.mhs_pembimbing_cek(text,uuid,jsonb,uuid,text) from public, anon, authenticated;
+grant execute on function public.mhs_pembimbing_cek(text,uuid,jsonb,uuid,text) to service_role;
 revoke all on function public.mhs_pemeriksa(text,bigint,integer,integer) from public;
 grant execute on function public.mhs_pemeriksa(text,bigint,integer,integer) to anon, authenticated, service_role;
+revoke all on function public.mhs_pemeriksa_144(text,bigint,integer,integer) from public, anon, authenticated;
+grant execute on function public.mhs_pemeriksa_144(text,bigint,integer,integer) to service_role;
+revoke all on function public.mhs_pemeriksa_253(text,bigint,integer,integer) from public, anon, authenticated;
+grant execute on function public.mhs_pemeriksa_253(text,bigint,integer,integer) to service_role;
 revoke all on function public.mhs_pemeriksa_antrean(text,integer,integer) from public;
 grant execute on function public.mhs_pemeriksa_antrean(text,integer,integer) to anon, authenticated, service_role;
 revoke all on function public.mhs_pemeriksa_tandai(text,bigint,text,integer) from public;
 grant execute on function public.mhs_pemeriksa_tandai(text,bigint,text,integer) to anon, authenticated, service_role;
+revoke all on function public.mhs_pengingat_antrean(text) from public;
+grant execute on function public.mhs_pengingat_antrean(text) to anon, authenticated, service_role;
+revoke all on function public.mhs_pengingat_catat(text,bigint,text,date) from public;
+grant execute on function public.mhs_pengingat_catat(text,bigint,text,date) to anon, authenticated, service_role;
 revoke all on function public.mhs_pratinjau_admin(bigint) from public, anon;
 grant execute on function public.mhs_pratinjau_admin(bigint) to authenticated, service_role;
-revoke all on function public.mhs_rapikan(text,jsonb) from public, anon, authenticated;
-grant execute on function public.mhs_rapikan(text,jsonb) to service_role;
+revoke all on function public.mhs_rapikan_219(text,jsonb) from public, anon, authenticated;
+grant execute on function public.mhs_rapikan_219(text,jsonb) to service_role;
+revoke all on function public.mhs_rapikan_231(text,jsonb) from public, anon, authenticated;
+grant execute on function public.mhs_rapikan_231(text,jsonb) to service_role;
+revoke all on function public.mhs_rapikan_257(text,jsonb) from public, anon, authenticated;
+grant execute on function public.mhs_rapikan_257(text,jsonb) to service_role;
 revoke all on function public.mhs_rapikan_selesai(jsonb) from public, anon, authenticated;
 grant execute on function public.mhs_rapikan_selesai(jsonb) to service_role;
+revoke all on function public.mhs_ta_lanjut(text,text) from public;
+grant execute on function public.mhs_ta_lanjut(text,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_tanda_terima(text,text) from public;
+grant execute on function public.mhs_tanda_terima(text,text) to anon, authenticated, service_role;
 revoke all on function public.mhs_tautan_berkas(text,text,text,text) from public;
 grant execute on function public.mhs_tautan_berkas(text,text,text,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_tautan_berkas_258(text,text,text,text) from public, anon, authenticated;
+grant execute on function public.mhs_tautan_berkas_258(text,text,text,text) to service_role;
 revoke all on function public.mhs_tautan_id(text,bigint) from public;
 grant execute on function public.mhs_tautan_id(text,bigint) to anon, authenticated, service_role;
+revoke all on function public.mhs_tautan_lain(text,bigint) from public;
+grant execute on function public.mhs_tautan_lain(text,bigint) to anon, authenticated, service_role;
 revoke all on function public.mhs_tautan_ulang(text,text) from public;
 grant execute on function public.mhs_tautan_ulang(text,text) to anon, authenticated, service_role;
 revoke all on function public.mhs_terima_instansi(text,text) from public;
@@ -12055,10 +19902,20 @@ revoke all on function public.mhs_tolak_instansi(text,text) from public;
 grant execute on function public.mhs_tolak_instansi(text,text) to anon, authenticated, service_role;
 revoke all on function public.mhs_ubah(text,text,uuid,jsonb) from public;
 grant execute on function public.mhs_ubah(text,text,uuid,jsonb) to anon, authenticated, service_role;
+revoke all on function public.mhs_ubah_258(text,text,uuid,jsonb) from public, anon, authenticated;
+grant execute on function public.mhs_ubah_258(text,text,uuid,jsonb) to service_role;
 revoke all on function public.mhs_ubah_selesai(text,jsonb) from public;
 grant execute on function public.mhs_ubah_selesai(text,jsonb) to anon, authenticated, service_role;
 revoke all on function public.mhs_waktu_tahap(public.pengajuan_mahasiswa) from public, anon, authenticated;
 grant execute on function public.mhs_waktu_tahap(public.pengajuan_mahasiswa) to service_role;
+revoke all on function public.mhs_yud_form_simpan(text,jsonb,text) from public;
+grant execute on function public.mhs_yud_form_simpan(text,jsonb,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_yud_fpi(text,text) from public;
+grant execute on function public.mhs_yud_fpi(text,text) to anon, authenticated, service_role;
+revoke all on function public.mhs_yud_hapus_mk(text,jsonb) from public;
+grant execute on function public.mhs_yud_hapus_mk(text,jsonb) to anon, authenticated, service_role;
+revoke all on function public.mhs_yud_isian_awal(text) from public;
+grant execute on function public.mhs_yud_isian_awal(text) to anon, authenticated, service_role;
 revoke all on function public.mk_atur_pengampu(text,text,text[]) from public, anon;
 grant execute on function public.mk_atur_pengampu(text,text,text[]) to authenticated, service_role;
 revoke all on function public.mk_atur_tim(text,text,text,text[]) from public, anon;
@@ -12091,20 +19948,42 @@ revoke all on function public.pasang_jejak_target() from public, anon, authentic
 grant execute on function public.pasang_jejak_target() to service_role;
 revoke all on function public.pejabat_aktif(text) from public, anon;
 grant execute on function public.pejabat_aktif(text) to authenticated, service_role;
+revoke all on function public.pejabat_pada(text,date) from public, anon;
+grant execute on function public.pejabat_pada(text,date) to authenticated, service_role;
+revoke all on function public.pemakaian_dosen() from public, anon;
+grant execute on function public.pemakaian_dosen() to authenticated, service_role;
 revoke all on function public.pemakaian_rekap(integer) from public, anon;
 grant execute on function public.pemakaian_rekap(integer) to authenticated, service_role;
+revoke all on function public.pemangku_baca() from public, anon;
+grant execute on function public.pemangku_baca() to authenticated, service_role;
+revoke all on function public.pemangku_kelola() from public, anon;
+grant execute on function public.pemangku_kelola() to authenticated, service_role;
 revoke all on function public.pembimbing_pilihan() from public;
 grant execute on function public.pembimbing_pilihan() to anon, authenticated, service_role;
 revoke all on function public.pembimbing_pilihan_ta() from public;
 grant execute on function public.pembimbing_pilihan_ta() to anon, authenticated, service_role;
 revoke all on function public.pengajuan_batalkan(bigint,text) from public, anon;
 grant execute on function public.pengajuan_batalkan(bigint,text) to authenticated, service_role;
+revoke all on function public.pengajuan_bukan_sipil(text,text,jsonb) from public, anon, authenticated;
+grant execute on function public.pengajuan_bukan_sipil(text,text,jsonb) to service_role;
 revoke all on function public.pengajuan_catat_berkas(bigint,text,text,text) from public, anon;
 grant execute on function public.pengajuan_catat_berkas(bigint,text,text,text) to authenticated, service_role;
-revoke all on function public.pengajuan_jadwalkan(bigint,date,text,text,text,text[],text) from public, anon;
-grant execute on function public.pengajuan_jadwalkan(bigint,date,text,text,text,text[],text) to authenticated, service_role;
+revoke all on function public.pengajuan_jadwalkan(bigint,date,text,text,text) from public, anon;
+grant execute on function public.pengajuan_jadwalkan(bigint,date,text,text,text) to authenticated, service_role;
+revoke all on function public.pengajuan_lkps_hanya_sipil(bigint) from public, anon, authenticated;
+grant execute on function public.pengajuan_lkps_hanya_sipil(bigint) to service_role;
 revoke all on function public.pengajuan_putuskan(bigint,text,text) from public, anon;
 grant execute on function public.pengajuan_putuskan(bigint,text,text) to authenticated, service_role;
+revoke all on function public.pengajuan_putuskan_218(bigint,text,text) from public, anon, authenticated;
+grant execute on function public.pengajuan_putuskan_218(bigint,text,text) to service_role;
+revoke all on function public.pengajuan_putuskan_238(bigint,text,text) from public, anon, authenticated;
+grant execute on function public.pengajuan_putuskan_238(bigint,text,text) to service_role;
+revoke all on function public.pengajuan_putuskan_250(bigint,text,text) from public, anon, authenticated;
+grant execute on function public.pengajuan_putuskan_250(bigint,text,text) to service_role;
+revoke all on function public.pengajuan_sejak_pembimbing(bigint) from public, anon;
+grant execute on function public.pengajuan_sejak_pembimbing(bigint) to authenticated, service_role;
+revoke all on function public.pengajuan_tandai_sipil() from public, anon, authenticated;
+grant execute on function public.pengajuan_tandai_sipil() to service_role;
 revoke all on function public.pengampu_evaluasi(bigint) from public, anon;
 grant execute on function public.pengampu_evaluasi(bigint) to authenticated, service_role;
 revoke all on function public.pengampu_kelas_mk(text,text,text,text) from public, anon;
@@ -12115,6 +19994,8 @@ revoke all on function public.pengatur_kelas() from public, anon;
 grant execute on function public.pengatur_kelas() to authenticated, service_role;
 revoke all on function public.pengelola_insentif() from public, anon;
 grant execute on function public.pengelola_insentif() to authenticated, service_role;
+revoke all on function public.pengganti_pembimbing_boleh(text,timestamp with time zone) from public, anon;
+grant execute on function public.pengganti_pembimbing_boleh(text,timestamp with time zone) to authenticated, service_role;
 revoke all on function public.pengumuman_mahasiswa_aktif() from public;
 grant execute on function public.pengumuman_mahasiswa_aktif() to anon, authenticated, service_role;
 revoke all on function public.penulis_karya(uuid) from public, anon;
@@ -12123,6 +20004,20 @@ revoke all on function public.perbarui_tindak_lanjut(bigint,text,text) from publ
 grant execute on function public.perbarui_tindak_lanjut(bigint,text,text) to authenticated, service_role;
 revoke all on function public.periksa_keamanan() from public, anon, authenticated;
 grant execute on function public.periksa_keamanan() to service_role;
+revoke all on function public.perwalian_atur_minimal(integer) from public, anon;
+grant execute on function public.perwalian_atur_minimal(integer) to authenticated, service_role;
+revoke all on function public.perwalian_atur_wali(integer,text,text[],uuid) from public, anon;
+grant execute on function public.perwalian_atur_wali(integer,text,text[],uuid) to authenticated, service_role;
+revoke all on function public.perwalian_cari_dosen(text) from public, anon, authenticated;
+grant execute on function public.perwalian_cari_dosen(text) to service_role;
+revoke all on function public.perwalian_daftar(integer,text) from public, anon;
+grant execute on function public.perwalian_daftar(integer,text) to authenticated, service_role;
+revoke all on function public.perwalian_impor(integer,text,jsonb,boolean) from public, anon;
+grant execute on function public.perwalian_impor(integer,text,jsonb,boolean) to authenticated, service_role;
+revoke all on function public.perwalian_semester() from public, anon;
+grant execute on function public.perwalian_semester() to authenticated, service_role;
+revoke all on function public.perwalian_tugas() from public, anon;
+grant execute on function public.perwalian_tugas() to authenticated, service_role;
 revoke all on function public.portofolio_ringkas() from public, anon;
 grant execute on function public.portofolio_ringkas() to authenticated, service_role;
 revoke all on function public.portofolio_url(bigint) from public, anon;
@@ -12137,6 +20032,8 @@ revoke all on function public.rapat_baca(bigint) from public, anon;
 grant execute on function public.rapat_baca(bigint) to authenticated, service_role;
 revoke all on function public.rapat_buka_hadir(text) from public;
 grant execute on function public.rapat_buka_hadir(text) to anon, authenticated, service_role;
+revoke all on function public.rapat_draf_kosong(bigint) from public, anon, authenticated;
+grant execute on function public.rapat_draf_kosong(bigint) to service_role;
 revoke all on function public.rapat_editor(bigint) from public, anon;
 grant execute on function public.rapat_editor(bigint) to authenticated, service_role;
 revoke all on function public.rapat_hadir(text,uuid,text,text,uuid) from public;
@@ -12155,6 +20052,10 @@ revoke all on function public.rbk_prodi() from public, anon;
 grant execute on function public.rbk_prodi() to authenticated, service_role;
 revoke all on function public.rekap_evaluasi() from public, anon;
 grant execute on function public.rekap_evaluasi() to authenticated, service_role;
+revoke all on function public.rekap_masukan_publik() from public;
+grant execute on function public.rekap_masukan_publik() to anon, authenticated, service_role;
+revoke all on function public.rekap_nilai_layanan_publik() from public;
+grant execute on function public.rekap_nilai_layanan_publik() to anon, authenticated, service_role;
 revoke all on function public.rps_ajukan(text,text,text) from public, anon;
 grant execute on function public.rps_ajukan(text,text,text) to authenticated, service_role;
 revoke all on function public.rps_b_berubah() from public, anon, authenticated;
@@ -12183,6 +20084,8 @@ revoke all on function public.rps_review_tunjuk(text,text,uuid) from public, ano
 grant execute on function public.rps_review_tunjuk(text,text,uuid) to authenticated, service_role;
 revoke all on function public.rps_review_undangan(text,text,uuid) from public, anon;
 grant execute on function public.rps_review_undangan(text,text,uuid) to authenticated, service_role;
+revoke all on function public.rps_tanggal_acuan(text,text) from public, anon;
+grant execute on function public.rps_tanggal_acuan(text,text) to authenticated, service_role;
 revoke all on function public.rps_tetapkan(text,text) from public, anon;
 grant execute on function public.rps_tetapkan(text,text) to authenticated, service_role;
 revoke all on function public.rps_unggah_ttd(text,text,text,text) from public, anon;
@@ -12193,6 +20096,12 @@ revoke all on function public.satukan_berkas(text,text[]) from public, anon;
 grant execute on function public.satukan_berkas(text,text[]) to authenticated, service_role;
 revoke all on function public.saya_dtps() from public, anon;
 grant execute on function public.saya_dtps() to authenticated, service_role;
+revoke all on function public.saya_masuk() from public, anon;
+grant execute on function public.saya_masuk() to authenticated, service_role;
+revoke all on function public.sdm_kelola() from public, anon;
+grant execute on function public.sdm_kelola() to authenticated, service_role;
+revoke all on function public.sdm_tendik_daftar() from public, anon;
+grant execute on function public.sdm_tendik_daftar() to authenticated, service_role;
 revoke all on function public.sebutan_pada(uuid,text,timestamp with time zone) from public, anon;
 grant execute on function public.sebutan_pada(uuid,text,timestamp with time zone) to authenticated, service_role;
 revoke all on function public.semester_akhir(integer,text) from public;
@@ -12205,6 +20114,10 @@ revoke all on function public.setujui_ajuan_prestasi(bigint) from public, anon;
 grant execute on function public.setujui_ajuan_prestasi(bigint) to authenticated, service_role;
 revoke all on function public.setujui_ajuan_ubah(bigint) from public, anon;
 grant execute on function public.setujui_ajuan_ubah(bigint) to authenticated, service_role;
+revoke all on function public.sidik_catat(text,text,text) from public, anon;
+grant execute on function public.sidik_catat(text,text,text) to authenticated, service_role;
+revoke all on function public.sidik_cek(text,text) from public;
+grant execute on function public.sidik_cek(text,text) to anon, authenticated, service_role;
 revoke all on function public.silabus_ajukan(text,text,text) from public, anon;
 grant execute on function public.silabus_ajukan(text,text,text) to authenticated, service_role;
 revoke all on function public.silabus_impor(text,jsonb) from public, anon;
@@ -12219,8 +20132,34 @@ revoke all on function public.sistem_kesehatan_kunci(text) from public;
 grant execute on function public.sistem_kesehatan_kunci(text) to anon, authenticated, service_role;
 revoke all on function public.sistem_lapor(text,text,boolean,jsonb) from public;
 grant execute on function public.sistem_lapor(text,text,boolean,jsonb) to anon, authenticated, service_role;
+revoke all on function public.sistem_pemakaian() from public, anon;
+grant execute on function public.sistem_pemakaian() to authenticated, service_role;
 revoke all on function public.sistem_periksa() from public, anon, authenticated;
 grant execute on function public.sistem_periksa() to service_role;
+revoke all on function public.sistem_periksa_170() from public, anon, authenticated;
+grant execute on function public.sistem_periksa_170() to service_role;
+revoke all on function public.soal_ajukan(text,text,text,text,text) from public, anon;
+grant execute on function public.soal_ajukan(text,text,text,text,text) to authenticated, service_role;
+revoke all on function public.soal_putuskan(bigint,text,jsonb,text) from public, anon;
+grant execute on function public.soal_putuskan(bigint,text,jsonb,text) to authenticated, service_role;
+revoke all on function public.soal_validator(text,text) from public, anon;
+grant execute on function public.soal_validator(text,text) to authenticated, service_role;
+revoke all on function public.surat_ajukan(bigint,boolean) from public, anon;
+grant execute on function public.surat_ajukan(bigint,boolean) to authenticated, service_role;
+revoke all on function public.surat_baca_semua() from public, anon;
+grant execute on function public.surat_baca_semua() to authenticated, service_role;
+revoke all on function public.surat_batalkan(bigint,text) from public, anon;
+grant execute on function public.surat_batalkan(bigint,text) to authenticated, service_role;
+revoke all on function public.surat_boleh_tanda(text) from public, anon;
+grant execute on function public.surat_boleh_tanda(text) to authenticated, service_role;
+revoke all on function public.surat_catat(bigint,text,text) from public, anon, authenticated;
+grant execute on function public.surat_catat(bigint,text,text) to service_role;
+revoke all on function public.surat_kelola() from public, anon;
+grant execute on function public.surat_kelola() to authenticated, service_role;
+revoke all on function public.surat_putuskan(bigint,text,text) from public, anon;
+grant execute on function public.surat_putuskan(bigint,text,text) to authenticated, service_role;
+revoke all on function public.surat_verifikasi(uuid) from public;
+grant execute on function public.surat_verifikasi(uuid) to anon, authenticated, service_role;
 revoke all on function public.survei_buka(text) from public;
 grant execute on function public.survei_buka(text) to anon, authenticated, service_role;
 revoke all on function public.survei_kirim(text,uuid,jsonb,jsonb) from public;
@@ -12261,16 +20200,32 @@ revoke all on function public.ta_bimbingan_rekap() from public, anon;
 grant execute on function public.ta_bimbingan_rekap() to authenticated, service_role;
 revoke all on function public.ta_bimbingan_sah(text,timestamp with time zone) from public, anon;
 grant execute on function public.ta_bimbingan_sah(text,timestamp with time zone) to authenticated, service_role;
-revoke all on function public.ta_ganti_pembimbing(bigint,uuid,uuid,text,text) from public, anon;
-grant execute on function public.ta_ganti_pembimbing(bigint,uuid,uuid,text,text) to authenticated, service_role;
+revoke all on function public.ta_ganti_batal_ulang(bigint,text) from public, anon;
+grant execute on function public.ta_ganti_batal_ulang(bigint,text) to authenticated, service_role;
+revoke all on function public.ta_ganti_pembimbing(bigint,uuid,uuid,text,text,boolean) from public, anon;
+grant execute on function public.ta_ganti_pembimbing(bigint,uuid,uuid,text,text,boolean) to authenticated, service_role;
+revoke all on function public.ta_ganti_terakhir(text) from public, anon, authenticated;
+grant execute on function public.ta_ganti_terakhir(text) to service_role;
 revoke all on function public.ta_jaga_ba() from public, anon, authenticated;
 grant execute on function public.ta_jaga_ba() to service_role;
+revoke all on function public.ta_jaga_kemiripan() from public, anon, authenticated;
+grant execute on function public.ta_jaga_kemiripan() to service_role;
 revoke all on function public.ta_jaga_urutan() from public, anon, authenticated;
 grant execute on function public.ta_jaga_urutan() to service_role;
 revoke all on function public.ta_kecualikan_urutan(text,text,text) from public, anon;
 grant execute on function public.ta_kecualikan_urutan(text,text,text) to authenticated, service_role;
+revoke all on function public.ta_kemiripan_atur(numeric) from public, anon;
+grant execute on function public.ta_kemiripan_atur(numeric) to authenticated, service_role;
+revoke all on function public.ta_kemiripan_batas() from public;
+grant execute on function public.ta_kemiripan_batas() to anon, authenticated, service_role;
+revoke all on function public.ta_kemiripan_periksa(bigint,numeric) from public, anon;
+grant execute on function public.ta_kemiripan_periksa(bigint,numeric) to authenticated, service_role;
 revoke all on function public.ta_kk_cocok(text,text) from public, anon;
 grant execute on function public.ta_kk_cocok(text,text) to authenticated, service_role;
+revoke all on function public.ta_koordinasi_catat(bigint,integer) from public, anon;
+grant execute on function public.ta_koordinasi_catat(bigint,integer) to authenticated, service_role;
+revoke all on function public.ta_koordinasi_siapkan(bigint) from public, anon;
+grant execute on function public.ta_koordinasi_siapkan(bigint) to authenticated, service_role;
 revoke all on function public.ta_lampiran_dihapus(text,bigint) from public;
 grant execute on function public.ta_lampiran_dihapus(text,bigint) to anon, authenticated, service_role;
 revoke all on function public.ta_lampiran_kedaluwarsa(text) from public;
@@ -12279,6 +20234,10 @@ revoke all on function public.ta_lulus_pada(text) from public, anon;
 grant execute on function public.ta_lulus_pada(text) to authenticated, service_role;
 revoke all on function public.ta_lulus_ta(text) from public, anon;
 grant execute on function public.ta_lulus_ta(text) to authenticated, service_role;
+revoke all on function public.ta_metopen() from public, anon;
+grant execute on function public.ta_metopen() to authenticated, service_role;
+revoke all on function public.ta_mk_pilihan_galat(jsonb) from public, anon;
+grant execute on function public.ta_mk_pilihan_galat(jsonb) to authenticated, service_role;
 revoke all on function public.ta_nilai_hapus(bigint) from public, anon;
 grant execute on function public.ta_nilai_hapus(bigint) to authenticated, service_role;
 revoke all on function public.ta_nilai_hitung(bigint) from public, anon, authenticated;
@@ -12293,10 +20252,18 @@ revoke all on function public.ta_panel_saya(bigint) from public, anon;
 grant execute on function public.ta_panel_saya(bigint) to authenticated, service_role;
 revoke all on function public.ta_pembimbing_nim(text) from public, anon;
 grant execute on function public.ta_pembimbing_nim(text) to authenticated, service_role;
+revoke all on function public.ta_penguji_lengkap(public.pengajuan_mahasiswa) from public, anon, authenticated;
+grant execute on function public.ta_penguji_lengkap(public.pengajuan_mahasiswa) to service_role;
 revoke all on function public.ta_periksa_berkas() from public, anon, authenticated;
 grant execute on function public.ta_periksa_berkas() to service_role;
 revoke all on function public.ta_periksa_bimbingan() from public, anon, authenticated;
 grant execute on function public.ta_periksa_bimbingan() to service_role;
+revoke all on function public.ta_periksa_kemiripan() from public, anon, authenticated;
+grant execute on function public.ta_periksa_kemiripan() to service_role;
+revoke all on function public.ta_peringatan_atur(integer,integer) from public, anon;
+grant execute on function public.ta_peringatan_atur(integer,integer) to authenticated, service_role;
+revoke all on function public.ta_peringatan_dini() from public, anon;
+grant execute on function public.ta_peringatan_dini() to authenticated, service_role;
 revoke all on function public.ta_revisi_selesai(bigint,boolean) from public, anon;
 grant execute on function public.ta_revisi_selesai(bigint,boolean) to authenticated, service_role;
 revoke all on function public.ta_rubrik_bersih(jsonb,text) from public, anon, authenticated;
@@ -12311,8 +20278,44 @@ revoke all on function public.ta_syarat_bimbingan_hitung(text,text) from public,
 grant execute on function public.ta_syarat_bimbingan_hitung(text,text) to service_role;
 revoke all on function public.ta_syarat_urutan(text,text) from public, anon, authenticated;
 grant execute on function public.ta_syarat_urutan(text,text) to service_role;
-revoke all on function public.ta_tetapkan_pembimbing(bigint,uuid,uuid,text) from public, anon;
-grant execute on function public.ta_tetapkan_pembimbing(bigint,uuid,uuid,text) to authenticated, service_role;
+revoke all on function public.ta_tetapkan_pembimbing(bigint,uuid,uuid,text,boolean) from public, anon;
+grant execute on function public.ta_tetapkan_pembimbing(bigint,uuid,uuid,text,boolean) to authenticated, service_role;
+revoke all on function public.ta_tetapkan_penguji(bigint,text,text,text) from public, anon;
+grant execute on function public.ta_tetapkan_penguji(bigint,text,text,text) to authenticated, service_role;
+revoke all on function public.ta_tolak_nilai_riwayat() from public, anon, authenticated;
+grant execute on function public.ta_tolak_nilai_riwayat() to service_role;
+revoke all on function public.ta_ubah_ajukan(text,text,text,text,uuid,text,uuid) from public;
+grant execute on function public.ta_ubah_ajukan(text,text,text,text,uuid,text,uuid) to anon, authenticated, service_role;
+revoke all on function public.ta_ubah_batal(text,bigint) from public;
+grant execute on function public.ta_ubah_batal(text,bigint) to anon, authenticated, service_role;
+revoke all on function public.ta_ubah_cabut_qr(bigint,text) from public, anon, authenticated;
+grant execute on function public.ta_ubah_cabut_qr(bigint,text) to service_role;
+revoke all on function public.ta_ubah_daftar() from public, anon;
+grant execute on function public.ta_ubah_daftar() to authenticated, service_role;
+revoke all on function public.ta_ubah_isi(public.ta_ubah) from public, anon, authenticated;
+grant execute on function public.ta_ubah_isi(public.ta_ubah) to service_role;
+revoke all on function public.ta_ubah_judul_qr(public.ta_ubah) from public, anon, authenticated;
+grant execute on function public.ta_ubah_judul_qr(public.ta_ubah) to service_role;
+revoke all on function public.ta_ubah_label(text,smallint,text) from public, anon, authenticated;
+grant execute on function public.ta_ubah_label(text,smallint,text) to service_role;
+revoke all on function public.ta_ubah_mhs(text) from public;
+grant execute on function public.ta_ubah_mhs(text) to anon, authenticated, service_role;
+revoke all on function public.ta_ubah_nama(uuid) from public, anon, authenticated;
+grant execute on function public.ta_ubah_nama(uuid) to service_role;
+revoke all on function public.ta_ubah_pembimbing_luar(bigint,text,text,text) from public, anon;
+grant execute on function public.ta_ubah_pembimbing_luar(bigint,text,text,text) to authenticated, service_role;
+revoke all on function public.ta_ubah_penetapan(text) from public, anon, authenticated;
+grant execute on function public.ta_ubah_penetapan(text) to service_role;
+revoke all on function public.ta_ubah_putus(bigint,boolean,text,text) from public, anon;
+grant execute on function public.ta_ubah_putus(bigint,boolean,text,text) to authenticated, service_role;
+revoke all on function public.ta_ubah_sahkan(bigint,boolean,text) from public, anon;
+grant execute on function public.ta_ubah_sahkan(bigint,boolean,text) to authenticated, service_role;
+revoke all on function public.ta_ubah_tolak(public.ta_ubah,text,text) from public, anon, authenticated;
+grant execute on function public.ta_ubah_tolak(public.ta_ubah,text,text) to service_role;
+revoke all on function public.ta_ubah_tugas() from public, anon;
+grant execute on function public.ta_ubah_tugas() to authenticated, service_role;
+revoke all on function public.ta_verifikasi_mk_pilihan(bigint,boolean,text) from public, anon;
+grant execute on function public.ta_verifikasi_mk_pilihan(bigint,boolean,text) to authenticated, service_role;
 revoke all on function public.tanya_jawab_publik() from public;
 grant execute on function public.tanya_jawab_publik() to anon, authenticated, service_role;
 revoke all on function public.tim_hibah(uuid) from public, anon;
@@ -12327,12 +20330,114 @@ revoke all on function public.tinjauan_putuskan(bigint,text,text) from public, a
 grant execute on function public.tinjauan_putuskan(bigint,text,text) to authenticated, service_role;
 revoke all on function public.tinjauan_sasaran(text,text) from public, anon;
 grant execute on function public.tinjauan_sasaran(text,text) to authenticated, service_role;
+revoke all on function public.ttd_atur_simpan(integer) from public, anon;
+grant execute on function public.ttd_atur_simpan(integer) to authenticated, service_role;
+revoke all on function public.ttd_boleh_ajukan() from public, anon;
+grant execute on function public.ttd_boleh_ajukan() to authenticated, service_role;
+revoke all on function public.ttd_dokumen_ajukan(text,text,text,text) from public, anon;
+grant execute on function public.ttd_dokumen_ajukan(text,text,text,text) to authenticated, service_role;
+revoke all on function public.ttd_dokumen_batalkan(bigint) from public, anon;
+grant execute on function public.ttd_dokumen_batalkan(bigint) to authenticated, service_role;
+revoke all on function public.ttd_dokumen_dihapus(text,bigint) from public;
+grant execute on function public.ttd_dokumen_dihapus(text,bigint) to anon, authenticated, service_role;
+revoke all on function public.ttd_dokumen_diunduh(bigint) from public, anon;
+grant execute on function public.ttd_dokumen_diunduh(bigint) to authenticated, service_role;
+revoke all on function public.ttd_dokumen_hapus(bigint) from public, anon;
+grant execute on function public.ttd_dokumen_hapus(bigint) to authenticated, service_role;
+revoke all on function public.ttd_dokumen_kedaluwarsa(text) from public;
+grant execute on function public.ttd_dokumen_kedaluwarsa(text) to anon, authenticated, service_role;
+revoke all on function public.ttd_dokumen_kembalikan(bigint,text) from public, anon;
+grant execute on function public.ttd_dokumen_kembalikan(bigint,text) to authenticated, service_role;
+revoke all on function public.ttd_dokumen_kode(bigint) from public, anon;
+grant execute on function public.ttd_dokumen_kode(bigint) to authenticated, service_role;
+revoke all on function public.ttd_dokumen_mendesak(bigint) from public, anon;
+grant execute on function public.ttd_dokumen_mendesak(bigint) to authenticated, service_role;
+revoke all on function public.ttd_dokumen_tandai(bigint,text,integer,integer) from public, anon;
+grant execute on function public.ttd_dokumen_tandai(bigint,text,integer,integer) to authenticated, service_role;
+revoke all on function public.ttd_insentif(bigint) from public, anon;
+grant execute on function public.ttd_insentif(bigint) to authenticated, service_role;
+revoke all on function public.ttd_kabar_antrean(text,integer) from public;
+grant execute on function public.ttd_kabar_antrean(text,integer) to anon, authenticated, service_role;
+revoke all on function public.ttd_kabar_satu(text,bigint) from public;
+grant execute on function public.ttd_kabar_satu(text,bigint) to anon, authenticated, service_role;
+revoke all on function public.ttd_kabar_tandai(text,bigint,text) from public;
+grant execute on function public.ttd_kabar_tandai(text,bigint,text) to anon, authenticated, service_role;
+revoke all on function public.ttd_orang(uuid) from public, anon, authenticated;
+grant execute on function public.ttd_orang(uuid) to service_role;
+revoke all on function public.ttd_qr_cabut_insentif() from public, anon, authenticated;
+grant execute on function public.ttd_qr_cabut_insentif() to service_role;
+revoke all on function public.ttd_qr_cek(text) from public;
+grant execute on function public.ttd_qr_cek(text) to anon, authenticated, service_role;
+revoke all on function public.ttd_qr_insentif_buat(bigint,timestamp with time zone,text) from public, anon, authenticated;
+grant execute on function public.ttd_qr_insentif_buat(bigint,timestamp with time zone,text) to service_role;
+revoke all on function public.ttd_spesimen_catat(text,text) from public, anon;
+grant execute on function public.ttd_spesimen_catat(text,text) to authenticated, service_role;
 revoke all on function public.ubah_karya(uuid,jsonb) from public, anon;
 grant execute on function public.ubah_karya(uuid,jsonb) to authenticated, service_role;
+revoke all on function public.ujian_kelola() from public, anon;
+grant execute on function public.ujian_kelola() to authenticated, service_role;
 revoke all on function public.unsur_bukti() from public, anon;
 grant execute on function public.unsur_bukti() to authenticated, service_role;
+revoke all on function public.usul_lowongan(text,text,text,text,text,text,text,date,text,text,text,text) from public;
+grant execute on function public.usul_lowongan(text,text,text,text,text,text,text,date,text,text,text,text) to anon, authenticated, service_role;
+revoke all on function public.wali_nim(text) from public, anon;
+grant execute on function public.wali_nim(text) to authenticated, service_role;
+revoke all on function public.wali_riwayat_mahasiswa(text) from public, anon;
+grant execute on function public.wali_riwayat_mahasiswa(text) to authenticated, service_role;
+revoke all on function public.yud_cek_bukan_form(text,text) from public, anon, authenticated;
+grant execute on function public.yud_cek_bukan_form(text,text) to service_role;
+revoke all on function public.yud_form_boleh_simpan(public.pengajuan_mahasiswa,text) from public, anon, authenticated;
+grant execute on function public.yud_form_boleh_simpan(public.pengajuan_mahasiswa,text) to service_role;
+revoke all on function public.yud_fpi_boleh_baca(bigint) from public, anon;
+grant execute on function public.yud_fpi_boleh_baca(bigint) to authenticated, service_role;
+revoke all on function public.yud_nama_dosen(uuid) from public, anon, authenticated;
+grant execute on function public.yud_nama_dosen(uuid) to service_role;
+revoke all on function public.yud_penanda(uuid) from public, anon, authenticated;
+grant execute on function public.yud_penanda(uuid) to service_role;
+revoke all on function public.yud_peran_form(public.pengajuan_mahasiswa,text) from public, anon, authenticated;
+grant execute on function public.yud_peran_form(public.pengajuan_mahasiswa,text) to service_role;
+revoke all on function public.yud_ta_terakhir(text) from public, anon, authenticated;
+grant execute on function public.yud_ta_terakhir(text) to service_role;
 revoke all on function public.yudisium_berkas_daftar() from public;
 grant execute on function public.yudisium_berkas_daftar() to anon, authenticated, service_role;
+revoke all on function public.yudisium_cek_ganti(public.pengajuan_mahasiswa,text) from public, anon, authenticated;
+grant execute on function public.yudisium_cek_ganti(public.pengajuan_mahasiswa,text) to service_role;
+revoke all on function public.yudisium_form_catat(bigint,text,text,text) from public, anon;
+grant execute on function public.yudisium_form_catat(bigint,text,text,text) to authenticated, service_role;
+revoke all on function public.yudisium_form_menunggu() from public, anon;
+grant execute on function public.yudisium_form_menunggu() to authenticated, service_role;
+revoke all on function public.yudisium_form_setujui(bigint,text,boolean,text) from public, anon;
+grant execute on function public.yudisium_form_setujui(bigint,text,boolean,text) to authenticated, service_role;
+revoke all on function public.yudisium_form_siap(bigint,text) from public, anon;
+grant execute on function public.yudisium_form_siap(bigint,text) to authenticated, service_role;
+revoke all on function public.yudisium_form_verifikasi(text) from public;
+grant execute on function public.yudisium_form_verifikasi(text) to anon, authenticated, service_role;
+revoke all on function public.yudisium_foto_hardcopy(bigint,boolean) from public, anon;
+grant execute on function public.yudisium_foto_hardcopy(bigint,boolean) to authenticated, service_role;
+revoke all on function public.yudisium_kabar_antre(text) from public;
+grant execute on function public.yudisium_kabar_antre(text) to anon, authenticated, service_role;
+revoke all on function public.yudisium_kabar_terkirim(text,bigint) from public;
+grant execute on function public.yudisium_kabar_terkirim(text,bigint) to anon, authenticated, service_role;
+revoke all on function public.yudisium_lengkap(bigint) from public, anon, authenticated;
+grant execute on function public.yudisium_lengkap(bigint) to service_role;
+revoke all on function public.yudisium_periksa(bigint,boolean,text) from public, anon;
+grant execute on function public.yudisium_periksa(bigint,boolean,text) to authenticated, service_role;
+revoke all on function public.yudisium_periode_buka() from public;
+grant execute on function public.yudisium_periode_buka() to anon, authenticated, service_role;
+revoke all on function public.yudisium_pesan_tutup(public.pengajuan_mahasiswa) from public, anon, authenticated;
+grant execute on function public.yudisium_pesan_tutup(public.pengajuan_mahasiswa) to service_role;
+revoke all on function public.yudisium_pindah_periode(bigint,bigint) from public, anon;
+grant execute on function public.yudisium_pindah_periode(bigint,bigint) to authenticated, service_role;
+revoke all on function public.yudisium_salin_buang(bigint) from public, anon;
+grant execute on function public.yudisium_salin_buang(bigint) to authenticated, service_role;
+revoke all on function public.yudisium_salin_catat(bigint,bigint,text) from public, anon;
+grant execute on function public.yudisium_salin_catat(bigint,bigint,text) to authenticated, service_role;
+revoke all on function public.yudisium_salin_daftar(bigint) from public, anon;
+grant execute on function public.yudisium_salin_daftar(bigint) to authenticated, service_role;
+revoke all on function public.yudisium_sesudah_unggah(public.pengajuan_mahasiswa,text,bigint) from public, anon, authenticated;
+grant execute on function public.yudisium_sesudah_unggah(public.pengajuan_mahasiswa,text,bigint) to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.agenda_tugas to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.agenda_tugas to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.ajuan_bkd to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.ajuan_bkd to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.ajuan_bkd to service_role;
@@ -12348,8 +20453,13 @@ grant select, insert, update, delete, truncate, references, trigger on public.aj
 grant select, insert, update, delete, truncate, references, trigger on public.ami_temuan to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.ami_temuan to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.ami_temuan to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.asisten_lamaran to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.asisten_lamaran to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.asisten_rekrutmen to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.asisten_rekrutmen to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.berhalangan_konfirmasi to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.berhalangan_konfirmasi to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.berkas_buang_antre to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.butir_bukti to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.butir_bukti to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.butir_bukti to service_role;
@@ -12382,6 +20492,7 @@ grant select, insert, update, delete, truncate, references, trigger on public.ev
 grant select, insert, update, delete, truncate, references, trigger on public.evaluasi_tindak to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.evaluasi_tindak to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.evaluasi_tindak to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.galat_halaman to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.hari_libur to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.hari_libur to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.hibah_ajuan to anon;
@@ -12441,23 +20552,53 @@ grant select, insert, update, delete, truncate, references, trigger on public.ke
 grant select, insert, update, delete, truncate, references, trigger on public.kegiatan_dosen to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.kegiatan_dosen to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.kegiatan_dosen to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.kelas_batal to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.kelas_batal to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.kelas_dosen to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.kelas_dosen to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.kelas_kuliah to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.kelas_kuliah to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.kelas_pertemuan to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.kelas_pertemuan to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.koordinator to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.koordinator to service_role;
+grant select, references, trigger on public.kp_bimbingan to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.kp_bimbingan to service_role;
+grant select, references, trigger on public.kp_dispensasi to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.kp_dispensasi to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.kp_instansi_keputusan to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.kp_instansi_keputusan to service_role;
 grant select, truncate, references, trigger on public.kp_kuota to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.kp_kuota to service_role;
+grant select, references, trigger on public.kp_seminar to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.kp_seminar to service_role;
 grant select, truncate, references, trigger on public.kp_tolak_instansi to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.kp_tolak_instansi to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.kunjungan_publik to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_alat to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_alat to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_induksi_k3 to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_induksi_k3 to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_klien to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_klien to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_layanan to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_layanan to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_perawatan to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_perawatan to service_role;
+grant select, update, references, trigger on public.lab_permintaan to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_permintaan to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_pinjam to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_pinjam to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_sertifikat to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.lab_sertifikat to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.laboratorium to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.laboratorium to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.laboratorium to service_role;
+grant select, truncate, references, trigger on public.laporan_semester to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.laporan_semester to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.layanan_kunci to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.layanan_nilai to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.layanan_nilai to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.led_narasi to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.led_narasi to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.led_narasi to service_role;
@@ -12539,13 +20680,24 @@ grant select, insert, update, delete, truncate, references, trigger on public.lk
 grant select, insert, update, delete, truncate, references, trigger on public.lkps_vmts to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.lkps_vmts to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.lkps_vmts to service_role;
-grant select, insert, update, delete, truncate, references, trigger on public.masukan_mahasiswa to anon;
+grant select, insert, update, delete, truncate, references, trigger on public.lowongan to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.lowongan to service_role;
+grant select, references, trigger on public.mahasiswa to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.mahasiswa to service_role;
+grant select, references, trigger on public.mahasiswa_semester to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.mahasiswa_semester to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.masukan_mahasiswa to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.masukan_mahasiswa to service_role;
+grant select, references, trigger on public.mhs_ajakan_terkirim to anon;
+grant select, references, trigger on public.mhs_ajakan_terkirim to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.mhs_ajakan_terkirim to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.mhs_email_alt to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.mhs_email_alt to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.mhs_email_alt_riwayat to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.mhs_email_alt_riwayat to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.mhs_kabar_antre to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.mk_koordinator_semester to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.mk_koordinator_semester to service_role;
 grant select, truncate, references, trigger on public.mk_padanan_sah to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.mk_padanan_sah to service_role;
 grant select, truncate, references, trigger on public.mk_padanan_sah_log to authenticated;
@@ -12575,12 +20727,19 @@ grant select, insert, update, delete, truncate, references, trigger on public.mk
 grant select, insert, update, delete, truncate, references, trigger on public.mk_struktur_riwayat to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.mk_struktur_riwayat to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.pemakaian_halaman to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.pemakaian_harian to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.pemakaian_harian to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.pemangku to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.pemangku to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.pemangku_masukan to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.pemangku_masukan to service_role;
 grant select, truncate, references, trigger on public.pengajuan_berkas to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.pengajuan_berkas to service_role;
 grant select, truncate, references, trigger on public.pengajuan_mahasiswa to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.pengajuan_mahasiswa to service_role;
 grant select, truncate, references, trigger on public.pengajuan_riwayat to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.pengajuan_riwayat to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.pengajuan_token_lain to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.pengaturan to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.pengaturan to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.pengaturan to service_role;
@@ -12592,6 +20751,10 @@ grant select, insert, update, delete, truncate, references, trigger on public.pe
 grant select, insert, update, delete, truncate, references, trigger on public.pengumuman_mahasiswa to service_role;
 grant select, references, trigger on public.peringatan_keamanan to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.peringatan_keamanan to service_role;
+grant select, insert, delete, references, trigger on public.perwalian_catatan to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.perwalian_catatan to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.pintasan_saya to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.pintasan_saya to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.portofolio_berkas to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.portofolio_berkas to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.portofolio_berkas to service_role;
@@ -12645,6 +20808,12 @@ grant select, insert, update, delete, truncate, references, trigger on public.re
 grant select, insert, update, delete, truncate, references, trigger on public.ref_topik_keahlian to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.ref_topik_keahlian to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.ref_topik_keahlian to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.sdm_rencana to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.sdm_rencana to service_role;
+grant select on public.sidik_pdf to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.sidik_pdf to service_role;
+grant select, truncate, references, trigger on public.soal_validasi to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.soal_validasi to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.spmi_capaian to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.spmi_capaian to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.spmi_capaian to service_role;
@@ -12656,6 +20825,14 @@ grant select, insert, update, delete, truncate, references, trigger on public.sp
 grant select, insert, update, delete, truncate, references, trigger on public.spmi_standar_revisi to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.status_sistem to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.status_sistem to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.surat to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.surat to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.surat_jejak to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.surat_jejak to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.surat_jenis to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.surat_jenis to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.surat_nomor_urut to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.surat_nomor_urut to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.survei to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.survei to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.survei to service_role;
@@ -12676,10 +20853,15 @@ grant select, truncate, references, trigger on public.ta_kuota to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.ta_kuota to service_role;
 grant select, references, trigger on public.ta_nilai to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.ta_nilai to service_role;
+grant select, references, trigger on public.ta_pengingat_terkirim to anon;
+grant select, references, trigger on public.ta_pengingat_terkirim to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.ta_pengingat_terkirim to service_role;
 grant select, references, trigger on public.ta_rubrik to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.ta_rubrik to service_role;
 grant select, update, references, trigger on public.ta_syarat_bimbingan to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.ta_syarat_bimbingan to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.ta_ubah to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.ta_ubah_ttd to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.tanya_jawab to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.tanya_jawab to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.tanya_jawab to service_role;
@@ -12697,6 +20879,16 @@ grant select, insert, update, delete, truncate, references, trigger on public.te
 grant select, insert, update, delete, truncate, references, trigger on public.templat_email to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.testimoni to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.testimoni to service_role;
+grant select on public.ttd_dokumen to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.ttd_dokumen to service_role;
+grant select on public.ttd_qr to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.ttd_qr to service_role;
+grant select on public.ttd_spesimen to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.ttd_spesimen to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.ujian_jadwal to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.ujian_jadwal to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.ujian_pengawas to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.ujian_pengawas to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.v_mahasiswa_terlibat to anon;
 grant select, insert, update, delete, truncate, references, trigger on public.v_mahasiswa_terlibat to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.v_mahasiswa_terlibat to service_role;
@@ -12714,6 +20906,14 @@ grant select, insert, update, delete, truncate, references, trigger on public.v_
 grant select, insert, update, delete, truncate, references, trigger on public.v_rekap_skema to service_role;
 grant select, insert, update, delete, truncate, references, trigger on public.yudisium_berkas to authenticated;
 grant select, insert, update, delete, truncate, references, trigger on public.yudisium_berkas to service_role;
+grant select, insert, update, delete, truncate, references, trigger on public.yudisium_kabar to service_role;
+grant select, insert, update on public.yudisium_periode to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.yudisium_periode to service_role;
+grant select on public.yudisium_salinan to authenticated;
+grant select, insert, update, delete, truncate, references, trigger on public.yudisium_salinan to service_role;
+grant usage, select, update on sequence public.agenda_tugas_id_seq to anon;
+grant usage, select, update on sequence public.agenda_tugas_id_seq to authenticated;
+grant usage, select, update on sequence public.agenda_tugas_id_seq to service_role;
 grant usage, select, update on sequence public.ajuan_bkd_id_seq to anon;
 grant usage, select, update on sequence public.ajuan_bkd_id_seq to authenticated;
 grant usage, select, update on sequence public.ajuan_bkd_id_seq to service_role;
@@ -12729,6 +20929,15 @@ grant usage, select, update on sequence public.ajuan_ubah_id_seq to service_role
 grant usage, select, update on sequence public.ami_temuan_id_seq to anon;
 grant usage, select, update on sequence public.ami_temuan_id_seq to authenticated;
 grant usage, select, update on sequence public.ami_temuan_id_seq to service_role;
+grant usage, select, update on sequence public.asisten_lamaran_id_seq to anon;
+grant usage, select, update on sequence public.asisten_lamaran_id_seq to authenticated;
+grant usage, select, update on sequence public.asisten_lamaran_id_seq to service_role;
+grant usage, select, update on sequence public.asisten_rekrutmen_id_seq to anon;
+grant usage, select, update on sequence public.asisten_rekrutmen_id_seq to authenticated;
+grant usage, select, update on sequence public.asisten_rekrutmen_id_seq to service_role;
+grant usage, select, update on sequence public.berkas_buang_antre_id_seq to anon;
+grant usage, select, update on sequence public.berkas_buang_antre_id_seq to authenticated;
+grant usage, select, update on sequence public.berkas_buang_antre_id_seq to service_role;
 grant usage, select, update on sequence public.butir_bukti_id_seq to anon;
 grant usage, select, update on sequence public.butir_bukti_id_seq to authenticated;
 grant usage, select, update on sequence public.butir_bukti_id_seq to service_role;
@@ -12759,6 +20968,9 @@ grant usage, select, update on sequence public.evaluasi_mk_id_seq to service_rol
 grant usage, select, update on sequence public.evaluasi_tindak_id_seq to anon;
 grant usage, select, update on sequence public.evaluasi_tindak_id_seq to authenticated;
 grant usage, select, update on sequence public.evaluasi_tindak_id_seq to service_role;
+grant usage, select, update on sequence public.galat_halaman_id_seq to anon;
+grant usage, select, update on sequence public.galat_halaman_id_seq to authenticated;
+grant usage, select, update on sequence public.galat_halaman_id_seq to service_role;
 grant usage, select, update on sequence public.hibah_panggilan_id_seq to anon;
 grant usage, select, update on sequence public.hibah_panggilan_id_seq to authenticated;
 grant usage, select, update on sequence public.hibah_panggilan_id_seq to service_role;
@@ -12789,21 +21001,60 @@ grant usage, select, update on sequence public.karya_bukti_id_seq to service_rol
 grant usage, select, update on sequence public.kegiatan_id_seq to anon;
 grant usage, select, update on sequence public.kegiatan_id_seq to authenticated;
 grant usage, select, update on sequence public.kegiatan_id_seq to service_role;
+grant usage, select, update on sequence public.kelas_batal_id_seq to anon;
+grant usage, select, update on sequence public.kelas_batal_id_seq to authenticated;
+grant usage, select, update on sequence public.kelas_batal_id_seq to service_role;
 grant usage, select, update on sequence public.kelas_kuliah_id_seq to anon;
 grant usage, select, update on sequence public.kelas_kuliah_id_seq to authenticated;
 grant usage, select, update on sequence public.kelas_kuliah_id_seq to service_role;
+grant usage, select, update on sequence public.kelas_pertemuan_id_seq to anon;
+grant usage, select, update on sequence public.kelas_pertemuan_id_seq to authenticated;
+grant usage, select, update on sequence public.kelas_pertemuan_id_seq to service_role;
 grant usage, select, update on sequence public.koordinator_id_seq to anon;
 grant usage, select, update on sequence public.koordinator_id_seq to authenticated;
 grant usage, select, update on sequence public.koordinator_id_seq to service_role;
+grant usage, select, update on sequence public.kp_bimbingan_id_seq to anon;
+grant usage, select, update on sequence public.kp_bimbingan_id_seq to authenticated;
+grant usage, select, update on sequence public.kp_bimbingan_id_seq to service_role;
+grant usage, select, update on sequence public.kp_dispensasi_id_seq to anon;
+grant usage, select, update on sequence public.kp_dispensasi_id_seq to authenticated;
+grant usage, select, update on sequence public.kp_dispensasi_id_seq to service_role;
 grant usage, select, update on sequence public.kp_kuota_id_seq to anon;
 grant usage, select, update on sequence public.kp_kuota_id_seq to authenticated;
 grant usage, select, update on sequence public.kp_kuota_id_seq to service_role;
 grant usage, select, update on sequence public.kp_tolak_instansi_id_seq to anon;
 grant usage, select, update on sequence public.kp_tolak_instansi_id_seq to authenticated;
 grant usage, select, update on sequence public.kp_tolak_instansi_id_seq to service_role;
+grant usage, select, update on sequence public.lab_alat_id_seq to anon;
+grant usage, select, update on sequence public.lab_alat_id_seq to authenticated;
+grant usage, select, update on sequence public.lab_alat_id_seq to service_role;
+grant usage, select, update on sequence public.lab_induksi_k3_id_seq to anon;
+grant usage, select, update on sequence public.lab_induksi_k3_id_seq to authenticated;
+grant usage, select, update on sequence public.lab_induksi_k3_id_seq to service_role;
+grant usage, select, update on sequence public.lab_klien_id_seq to anon;
+grant usage, select, update on sequence public.lab_klien_id_seq to authenticated;
+grant usage, select, update on sequence public.lab_klien_id_seq to service_role;
+grant usage, select, update on sequence public.lab_layanan_id_seq to anon;
+grant usage, select, update on sequence public.lab_layanan_id_seq to authenticated;
+grant usage, select, update on sequence public.lab_layanan_id_seq to service_role;
+grant usage, select, update on sequence public.lab_perawatan_id_seq to anon;
+grant usage, select, update on sequence public.lab_perawatan_id_seq to authenticated;
+grant usage, select, update on sequence public.lab_perawatan_id_seq to service_role;
+grant usage, select, update on sequence public.lab_permintaan_id_seq to anon;
+grant usage, select, update on sequence public.lab_permintaan_id_seq to authenticated;
+grant usage, select, update on sequence public.lab_permintaan_id_seq to service_role;
+grant usage, select, update on sequence public.lab_pinjam_id_seq to anon;
+grant usage, select, update on sequence public.lab_pinjam_id_seq to authenticated;
+grant usage, select, update on sequence public.lab_pinjam_id_seq to service_role;
+grant usage, select, update on sequence public.lab_sertifikat_id_seq to anon;
+grant usage, select, update on sequence public.lab_sertifikat_id_seq to authenticated;
+grant usage, select, update on sequence public.lab_sertifikat_id_seq to service_role;
 grant usage, select, update on sequence public.laboratorium_id_seq to anon;
 grant usage, select, update on sequence public.laboratorium_id_seq to authenticated;
 grant usage, select, update on sequence public.laboratorium_id_seq to service_role;
+grant usage, select, update on sequence public.laporan_semester_id_seq to anon;
+grant usage, select, update on sequence public.laporan_semester_id_seq to authenticated;
+grant usage, select, update on sequence public.laporan_semester_id_seq to service_role;
 grant usage, select, update on sequence public.led_tim_id_seq to anon;
 grant usage, select, update on sequence public.led_tim_id_seq to authenticated;
 grant usage, select, update on sequence public.led_tim_id_seq to service_role;
@@ -12879,12 +21130,18 @@ grant usage, select, update on sequence public.lkps_tracer_lulusan_id_seq to ser
 grant usage, select, update on sequence public.lkps_vmts_id_seq to anon;
 grant usage, select, update on sequence public.lkps_vmts_id_seq to authenticated;
 grant usage, select, update on sequence public.lkps_vmts_id_seq to service_role;
+grant usage, select, update on sequence public.lowongan_id_seq to anon;
+grant usage, select, update on sequence public.lowongan_id_seq to authenticated;
+grant usage, select, update on sequence public.lowongan_id_seq to service_role;
 grant usage, select, update on sequence public.masukan_mahasiswa_id_seq to anon;
 grant usage, select, update on sequence public.masukan_mahasiswa_id_seq to authenticated;
 grant usage, select, update on sequence public.masukan_mahasiswa_id_seq to service_role;
 grant usage, select, update on sequence public.mhs_email_alt_riwayat_id_seq to anon;
 grant usage, select, update on sequence public.mhs_email_alt_riwayat_id_seq to authenticated;
 grant usage, select, update on sequence public.mhs_email_alt_riwayat_id_seq to service_role;
+grant usage, select, update on sequence public.mhs_kabar_antre_id_seq to anon;
+grant usage, select, update on sequence public.mhs_kabar_antre_id_seq to authenticated;
+grant usage, select, update on sequence public.mhs_kabar_antre_id_seq to service_role;
 grant usage, select, update on sequence public.mk_padanan_sah_log_id_seq to anon;
 grant usage, select, update on sequence public.mk_padanan_sah_log_id_seq to authenticated;
 grant usage, select, update on sequence public.mk_padanan_sah_log_id_seq to service_role;
@@ -12912,6 +21169,12 @@ grant usage, select, update on sequence public.mk_silabus_log_id_seq to service_
 grant usage, select, update on sequence public.mk_struktur_riwayat_id_seq to anon;
 grant usage, select, update on sequence public.mk_struktur_riwayat_id_seq to authenticated;
 grant usage, select, update on sequence public.mk_struktur_riwayat_id_seq to service_role;
+grant usage, select, update on sequence public.pemangku_id_seq to anon;
+grant usage, select, update on sequence public.pemangku_id_seq to authenticated;
+grant usage, select, update on sequence public.pemangku_id_seq to service_role;
+grant usage, select, update on sequence public.pemangku_masukan_id_seq to anon;
+grant usage, select, update on sequence public.pemangku_masukan_id_seq to authenticated;
+grant usage, select, update on sequence public.pemangku_masukan_id_seq to service_role;
 grant usage, select, update on sequence public.pengajuan_berkas_id_seq to anon;
 grant usage, select, update on sequence public.pengajuan_berkas_id_seq to authenticated;
 grant usage, select, update on sequence public.pengajuan_berkas_id_seq to service_role;
@@ -12930,6 +21193,9 @@ grant usage, select, update on sequence public.pengumuman_mahasiswa_id_seq to se
 grant usage, select, update on sequence public.peringatan_keamanan_id_seq to anon;
 grant usage, select, update on sequence public.peringatan_keamanan_id_seq to authenticated;
 grant usage, select, update on sequence public.peringatan_keamanan_id_seq to service_role;
+grant usage, select, update on sequence public.perwalian_catatan_id_seq to anon;
+grant usage, select, update on sequence public.perwalian_catatan_id_seq to authenticated;
+grant usage, select, update on sequence public.perwalian_catatan_id_seq to service_role;
 grant usage, select, update on sequence public.portofolio_berkas_id_seq to anon;
 grant usage, select, update on sequence public.portofolio_berkas_id_seq to authenticated;
 grant usage, select, update on sequence public.portofolio_berkas_id_seq to service_role;
@@ -12972,12 +21238,24 @@ grant usage, select, update on sequence public.ref_tema_peta_jalan_id_seq to ser
 grant usage, select, update on sequence public.ref_topik_keahlian_id_seq to anon;
 grant usage, select, update on sequence public.ref_topik_keahlian_id_seq to authenticated;
 grant usage, select, update on sequence public.ref_topik_keahlian_id_seq to service_role;
+grant usage, select, update on sequence public.sdm_rencana_id_seq to anon;
+grant usage, select, update on sequence public.sdm_rencana_id_seq to authenticated;
+grant usage, select, update on sequence public.sdm_rencana_id_seq to service_role;
+grant usage, select, update on sequence public.soal_validasi_id_seq to anon;
+grant usage, select, update on sequence public.soal_validasi_id_seq to authenticated;
+grant usage, select, update on sequence public.soal_validasi_id_seq to service_role;
 grant usage, select, update on sequence public.spmi_standar_id_seq to anon;
 grant usage, select, update on sequence public.spmi_standar_id_seq to authenticated;
 grant usage, select, update on sequence public.spmi_standar_id_seq to service_role;
 grant usage, select, update on sequence public.spmi_standar_revisi_id_seq to anon;
 grant usage, select, update on sequence public.spmi_standar_revisi_id_seq to authenticated;
 grant usage, select, update on sequence public.spmi_standar_revisi_id_seq to service_role;
+grant usage, select, update on sequence public.surat_id_seq to anon;
+grant usage, select, update on sequence public.surat_id_seq to authenticated;
+grant usage, select, update on sequence public.surat_id_seq to service_role;
+grant usage, select, update on sequence public.surat_jejak_id_seq to anon;
+grant usage, select, update on sequence public.surat_jejak_id_seq to authenticated;
+grant usage, select, update on sequence public.surat_jejak_id_seq to service_role;
 grant usage, select, update on sequence public.survei_id_seq to anon;
 grant usage, select, update on sequence public.survei_id_seq to authenticated;
 grant usage, select, update on sequence public.survei_id_seq to service_role;
@@ -12999,6 +21277,12 @@ grant usage, select, update on sequence public.ta_nilai_id_seq to service_role;
 grant usage, select, update on sequence public.ta_rubrik_id_seq to anon;
 grant usage, select, update on sequence public.ta_rubrik_id_seq to authenticated;
 grant usage, select, update on sequence public.ta_rubrik_id_seq to service_role;
+grant usage, select, update on sequence public.ta_ubah_id_seq to anon;
+grant usage, select, update on sequence public.ta_ubah_id_seq to authenticated;
+grant usage, select, update on sequence public.ta_ubah_id_seq to service_role;
+grant usage, select, update on sequence public.ta_ubah_ttd_id_seq to anon;
+grant usage, select, update on sequence public.ta_ubah_ttd_id_seq to authenticated;
+grant usage, select, update on sequence public.ta_ubah_ttd_id_seq to service_role;
 grant usage, select, update on sequence public.tanya_jawab_id_seq to anon;
 grant usage, select, update on sequence public.tanya_jawab_id_seq to authenticated;
 grant usage, select, update on sequence public.tanya_jawab_id_seq to service_role;
@@ -13008,6 +21292,39 @@ grant usage, select, update on sequence public.tautan_ami_id_seq to service_role
 grant usage, select, update on sequence public.testimoni_id_seq to anon;
 grant usage, select, update on sequence public.testimoni_id_seq to authenticated;
 grant usage, select, update on sequence public.testimoni_id_seq to service_role;
+grant usage, select, update on sequence public.ttd_dokumen_id_seq to anon;
+grant usage, select, update on sequence public.ttd_dokumen_id_seq to authenticated;
+grant usage, select, update on sequence public.ttd_dokumen_id_seq to service_role;
+grant usage, select, update on sequence public.ujian_jadwal_id_seq to anon;
+grant usage, select, update on sequence public.ujian_jadwal_id_seq to authenticated;
+grant usage, select, update on sequence public.ujian_jadwal_id_seq to service_role;
+grant usage, select, update on sequence public.yudisium_periode_id_seq to anon;
+grant usage, select, update on sequence public.yudisium_periode_id_seq to authenticated;
+grant usage, select, update on sequence public.yudisium_periode_id_seq to service_role;
+grant usage, select, update on sequence public.yudisium_salinan_id_seq to anon;
+grant usage, select, update on sequence public.yudisium_salinan_id_seq to authenticated;
+grant usage, select, update on sequence public.yudisium_salinan_id_seq to service_role;
+revoke delete on public.agenda_tugas from anon;
+revoke insert on public.agenda_tugas from anon;
+revoke references on public.agenda_tugas from anon;
+revoke select on public.agenda_tugas from anon;
+revoke trigger on public.agenda_tugas from anon;
+revoke truncate on public.agenda_tugas from anon;
+revoke update on public.agenda_tugas from anon;
+revoke delete on public.asisten_lamaran from anon;
+revoke insert on public.asisten_lamaran from anon;
+revoke references on public.asisten_lamaran from anon;
+revoke select on public.asisten_lamaran from anon;
+revoke trigger on public.asisten_lamaran from anon;
+revoke truncate on public.asisten_lamaran from anon;
+revoke update on public.asisten_lamaran from anon;
+revoke delete on public.asisten_rekrutmen from anon;
+revoke insert on public.asisten_rekrutmen from anon;
+revoke references on public.asisten_rekrutmen from anon;
+revoke select on public.asisten_rekrutmen from anon;
+revoke trigger on public.asisten_rekrutmen from anon;
+revoke truncate on public.asisten_rekrutmen from anon;
+revoke update on public.asisten_rekrutmen from anon;
 revoke delete on public.berhalangan_konfirmasi from anon;
 revoke insert on public.berhalangan_konfirmasi from anon;
 revoke references on public.berhalangan_konfirmasi from anon;
@@ -13015,6 +21332,20 @@ revoke select on public.berhalangan_konfirmasi from anon;
 revoke trigger on public.berhalangan_konfirmasi from anon;
 revoke truncate on public.berhalangan_konfirmasi from anon;
 revoke update on public.berhalangan_konfirmasi from anon;
+revoke delete on public.berkas_buang_antre from anon;
+revoke insert on public.berkas_buang_antre from anon;
+revoke references on public.berkas_buang_antre from anon;
+revoke select on public.berkas_buang_antre from anon;
+revoke trigger on public.berkas_buang_antre from anon;
+revoke truncate on public.berkas_buang_antre from anon;
+revoke update on public.berkas_buang_antre from anon;
+revoke delete on public.berkas_buang_antre from authenticated;
+revoke insert on public.berkas_buang_antre from authenticated;
+revoke references on public.berkas_buang_antre from authenticated;
+revoke select on public.berkas_buang_antre from authenticated;
+revoke trigger on public.berkas_buang_antre from authenticated;
+revoke truncate on public.berkas_buang_antre from authenticated;
+revoke update on public.berkas_buang_antre from authenticated;
 revoke delete on public.dosen_ampu_ts from anon;
 revoke insert on public.dosen_ampu_ts from anon;
 revoke references on public.dosen_ampu_ts from anon;
@@ -13043,6 +21374,20 @@ revoke select on public.dosen_berhalangan_tgl from anon;
 revoke trigger on public.dosen_berhalangan_tgl from anon;
 revoke truncate on public.dosen_berhalangan_tgl from anon;
 revoke update on public.dosen_berhalangan_tgl from anon;
+revoke delete on public.galat_halaman from anon;
+revoke insert on public.galat_halaman from anon;
+revoke references on public.galat_halaman from anon;
+revoke select on public.galat_halaman from anon;
+revoke trigger on public.galat_halaman from anon;
+revoke truncate on public.galat_halaman from anon;
+revoke update on public.galat_halaman from anon;
+revoke delete on public.galat_halaman from authenticated;
+revoke insert on public.galat_halaman from authenticated;
+revoke references on public.galat_halaman from authenticated;
+revoke select on public.galat_halaman from authenticated;
+revoke trigger on public.galat_halaman from authenticated;
+revoke truncate on public.galat_halaman from authenticated;
+revoke update on public.galat_halaman from authenticated;
 revoke delete on public.hari_libur from anon;
 revoke insert on public.hari_libur from anon;
 revoke references on public.hari_libur from anon;
@@ -13112,6 +21457,13 @@ revoke select on public.kalender_akademik from anon;
 revoke trigger on public.kalender_akademik from anon;
 revoke truncate on public.kalender_akademik from anon;
 revoke update on public.kalender_akademik from anon;
+revoke delete on public.kelas_batal from anon;
+revoke insert on public.kelas_batal from anon;
+revoke references on public.kelas_batal from anon;
+revoke select on public.kelas_batal from anon;
+revoke trigger on public.kelas_batal from anon;
+revoke truncate on public.kelas_batal from anon;
+revoke update on public.kelas_batal from anon;
 revoke delete on public.kelas_dosen from anon;
 revoke insert on public.kelas_dosen from anon;
 revoke references on public.kelas_dosen from anon;
@@ -13126,6 +21478,13 @@ revoke select on public.kelas_kuliah from anon;
 revoke trigger on public.kelas_kuliah from anon;
 revoke truncate on public.kelas_kuliah from anon;
 revoke update on public.kelas_kuliah from anon;
+revoke delete on public.kelas_pertemuan from anon;
+revoke insert on public.kelas_pertemuan from anon;
+revoke references on public.kelas_pertemuan from anon;
+revoke select on public.kelas_pertemuan from anon;
+revoke trigger on public.kelas_pertemuan from anon;
+revoke truncate on public.kelas_pertemuan from anon;
+revoke update on public.kelas_pertemuan from anon;
 revoke delete on public.koordinator from anon;
 revoke insert on public.koordinator from anon;
 revoke references on public.koordinator from anon;
@@ -13133,6 +21492,28 @@ revoke select on public.koordinator from anon;
 revoke trigger on public.koordinator from anon;
 revoke truncate on public.koordinator from anon;
 revoke update on public.koordinator from anon;
+revoke delete on public.kp_bimbingan from anon;
+revoke insert on public.kp_bimbingan from anon;
+revoke references on public.kp_bimbingan from anon;
+revoke select on public.kp_bimbingan from anon;
+revoke trigger on public.kp_bimbingan from anon;
+revoke truncate on public.kp_bimbingan from anon;
+revoke update on public.kp_bimbingan from anon;
+revoke delete on public.kp_bimbingan from authenticated;
+revoke insert on public.kp_bimbingan from authenticated;
+revoke truncate on public.kp_bimbingan from authenticated;
+revoke update on public.kp_bimbingan from authenticated;
+revoke delete on public.kp_dispensasi from anon;
+revoke insert on public.kp_dispensasi from anon;
+revoke references on public.kp_dispensasi from anon;
+revoke select on public.kp_dispensasi from anon;
+revoke trigger on public.kp_dispensasi from anon;
+revoke truncate on public.kp_dispensasi from anon;
+revoke update on public.kp_dispensasi from anon;
+revoke delete on public.kp_dispensasi from authenticated;
+revoke insert on public.kp_dispensasi from authenticated;
+revoke truncate on public.kp_dispensasi from authenticated;
+revoke update on public.kp_dispensasi from authenticated;
 revoke delete on public.kp_instansi_keputusan from anon;
 revoke insert on public.kp_instansi_keputusan from anon;
 revoke references on public.kp_instansi_keputusan from anon;
@@ -13150,6 +21531,17 @@ revoke update on public.kp_kuota from anon;
 revoke delete on public.kp_kuota from authenticated;
 revoke insert on public.kp_kuota from authenticated;
 revoke update on public.kp_kuota from authenticated;
+revoke delete on public.kp_seminar from anon;
+revoke insert on public.kp_seminar from anon;
+revoke references on public.kp_seminar from anon;
+revoke select on public.kp_seminar from anon;
+revoke trigger on public.kp_seminar from anon;
+revoke truncate on public.kp_seminar from anon;
+revoke update on public.kp_seminar from anon;
+revoke delete on public.kp_seminar from authenticated;
+revoke insert on public.kp_seminar from authenticated;
+revoke truncate on public.kp_seminar from authenticated;
+revoke update on public.kp_seminar from authenticated;
 revoke delete on public.kp_tolak_instansi from anon;
 revoke insert on public.kp_tolak_instansi from anon;
 revoke references on public.kp_tolak_instansi from anon;
@@ -13174,6 +21566,75 @@ revoke select on public.kunjungan_publik from authenticated;
 revoke trigger on public.kunjungan_publik from authenticated;
 revoke truncate on public.kunjungan_publik from authenticated;
 revoke update on public.kunjungan_publik from authenticated;
+revoke delete on public.lab_alat from anon;
+revoke insert on public.lab_alat from anon;
+revoke references on public.lab_alat from anon;
+revoke select on public.lab_alat from anon;
+revoke trigger on public.lab_alat from anon;
+revoke truncate on public.lab_alat from anon;
+revoke update on public.lab_alat from anon;
+revoke delete on public.lab_induksi_k3 from anon;
+revoke insert on public.lab_induksi_k3 from anon;
+revoke references on public.lab_induksi_k3 from anon;
+revoke select on public.lab_induksi_k3 from anon;
+revoke trigger on public.lab_induksi_k3 from anon;
+revoke truncate on public.lab_induksi_k3 from anon;
+revoke update on public.lab_induksi_k3 from anon;
+revoke delete on public.lab_klien from anon;
+revoke insert on public.lab_klien from anon;
+revoke references on public.lab_klien from anon;
+revoke select on public.lab_klien from anon;
+revoke trigger on public.lab_klien from anon;
+revoke truncate on public.lab_klien from anon;
+revoke update on public.lab_klien from anon;
+revoke delete on public.lab_layanan from anon;
+revoke insert on public.lab_layanan from anon;
+revoke references on public.lab_layanan from anon;
+revoke select on public.lab_layanan from anon;
+revoke trigger on public.lab_layanan from anon;
+revoke truncate on public.lab_layanan from anon;
+revoke update on public.lab_layanan from anon;
+revoke delete on public.lab_perawatan from anon;
+revoke insert on public.lab_perawatan from anon;
+revoke references on public.lab_perawatan from anon;
+revoke select on public.lab_perawatan from anon;
+revoke trigger on public.lab_perawatan from anon;
+revoke truncate on public.lab_perawatan from anon;
+revoke update on public.lab_perawatan from anon;
+revoke delete on public.lab_permintaan from anon;
+revoke insert on public.lab_permintaan from anon;
+revoke references on public.lab_permintaan from anon;
+revoke select on public.lab_permintaan from anon;
+revoke trigger on public.lab_permintaan from anon;
+revoke truncate on public.lab_permintaan from anon;
+revoke update on public.lab_permintaan from anon;
+revoke delete on public.lab_permintaan from authenticated;
+revoke insert on public.lab_permintaan from authenticated;
+revoke truncate on public.lab_permintaan from authenticated;
+revoke delete on public.lab_pinjam from anon;
+revoke insert on public.lab_pinjam from anon;
+revoke references on public.lab_pinjam from anon;
+revoke select on public.lab_pinjam from anon;
+revoke trigger on public.lab_pinjam from anon;
+revoke truncate on public.lab_pinjam from anon;
+revoke update on public.lab_pinjam from anon;
+revoke delete on public.lab_sertifikat from anon;
+revoke insert on public.lab_sertifikat from anon;
+revoke references on public.lab_sertifikat from anon;
+revoke select on public.lab_sertifikat from anon;
+revoke trigger on public.lab_sertifikat from anon;
+revoke truncate on public.lab_sertifikat from anon;
+revoke update on public.lab_sertifikat from anon;
+revoke delete on public.laporan_semester from anon;
+revoke insert on public.laporan_semester from anon;
+revoke references on public.laporan_semester from anon;
+revoke select on public.laporan_semester from anon;
+revoke trigger on public.laporan_semester from anon;
+revoke truncate on public.laporan_semester from anon;
+revoke update on public.laporan_semester from anon;
+revoke delete on public.laporan_semester from authenticated;
+revoke insert on public.laporan_semester from authenticated;
+revoke update on public.laporan_semester from authenticated;
 revoke delete on public.layanan_kunci from anon;
 revoke insert on public.layanan_kunci from anon;
 revoke references on public.layanan_kunci from anon;
@@ -13188,6 +21649,57 @@ revoke select on public.layanan_kunci from authenticated;
 revoke trigger on public.layanan_kunci from authenticated;
 revoke truncate on public.layanan_kunci from authenticated;
 revoke update on public.layanan_kunci from authenticated;
+revoke delete on public.layanan_nilai from anon;
+revoke insert on public.layanan_nilai from anon;
+revoke references on public.layanan_nilai from anon;
+revoke select on public.layanan_nilai from anon;
+revoke trigger on public.layanan_nilai from anon;
+revoke truncate on public.layanan_nilai from anon;
+revoke update on public.layanan_nilai from anon;
+revoke delete on public.lowongan from anon;
+revoke insert on public.lowongan from anon;
+revoke references on public.lowongan from anon;
+revoke select on public.lowongan from anon;
+revoke trigger on public.lowongan from anon;
+revoke truncate on public.lowongan from anon;
+revoke update on public.lowongan from anon;
+revoke delete on public.mahasiswa from anon;
+revoke insert on public.mahasiswa from anon;
+revoke references on public.mahasiswa from anon;
+revoke select on public.mahasiswa from anon;
+revoke trigger on public.mahasiswa from anon;
+revoke truncate on public.mahasiswa from anon;
+revoke update on public.mahasiswa from anon;
+revoke delete on public.mahasiswa from authenticated;
+revoke insert on public.mahasiswa from authenticated;
+revoke truncate on public.mahasiswa from authenticated;
+revoke update on public.mahasiswa from authenticated;
+revoke delete on public.mahasiswa_semester from anon;
+revoke insert on public.mahasiswa_semester from anon;
+revoke references on public.mahasiswa_semester from anon;
+revoke select on public.mahasiswa_semester from anon;
+revoke trigger on public.mahasiswa_semester from anon;
+revoke truncate on public.mahasiswa_semester from anon;
+revoke update on public.mahasiswa_semester from anon;
+revoke delete on public.mahasiswa_semester from authenticated;
+revoke insert on public.mahasiswa_semester from authenticated;
+revoke truncate on public.mahasiswa_semester from authenticated;
+revoke update on public.mahasiswa_semester from authenticated;
+revoke delete on public.masukan_mahasiswa from anon;
+revoke insert on public.masukan_mahasiswa from anon;
+revoke references on public.masukan_mahasiswa from anon;
+revoke select on public.masukan_mahasiswa from anon;
+revoke trigger on public.masukan_mahasiswa from anon;
+revoke truncate on public.masukan_mahasiswa from anon;
+revoke update on public.masukan_mahasiswa from anon;
+revoke delete on public.mhs_ajakan_terkirim from anon;
+revoke insert on public.mhs_ajakan_terkirim from anon;
+revoke truncate on public.mhs_ajakan_terkirim from anon;
+revoke update on public.mhs_ajakan_terkirim from anon;
+revoke delete on public.mhs_ajakan_terkirim from authenticated;
+revoke insert on public.mhs_ajakan_terkirim from authenticated;
+revoke truncate on public.mhs_ajakan_terkirim from authenticated;
+revoke update on public.mhs_ajakan_terkirim from authenticated;
 revoke delete on public.mhs_email_alt from anon;
 revoke insert on public.mhs_email_alt from anon;
 revoke references on public.mhs_email_alt from anon;
@@ -13202,6 +21714,27 @@ revoke select on public.mhs_email_alt_riwayat from anon;
 revoke trigger on public.mhs_email_alt_riwayat from anon;
 revoke truncate on public.mhs_email_alt_riwayat from anon;
 revoke update on public.mhs_email_alt_riwayat from anon;
+revoke delete on public.mhs_kabar_antre from anon;
+revoke insert on public.mhs_kabar_antre from anon;
+revoke references on public.mhs_kabar_antre from anon;
+revoke select on public.mhs_kabar_antre from anon;
+revoke trigger on public.mhs_kabar_antre from anon;
+revoke truncate on public.mhs_kabar_antre from anon;
+revoke update on public.mhs_kabar_antre from anon;
+revoke delete on public.mhs_kabar_antre from authenticated;
+revoke insert on public.mhs_kabar_antre from authenticated;
+revoke references on public.mhs_kabar_antre from authenticated;
+revoke select on public.mhs_kabar_antre from authenticated;
+revoke trigger on public.mhs_kabar_antre from authenticated;
+revoke truncate on public.mhs_kabar_antre from authenticated;
+revoke update on public.mhs_kabar_antre from authenticated;
+revoke delete on public.mk_koordinator_semester from anon;
+revoke insert on public.mk_koordinator_semester from anon;
+revoke references on public.mk_koordinator_semester from anon;
+revoke select on public.mk_koordinator_semester from anon;
+revoke trigger on public.mk_koordinator_semester from anon;
+revoke truncate on public.mk_koordinator_semester from anon;
+revoke update on public.mk_koordinator_semester from anon;
 revoke delete on public.mk_padanan_sah from anon;
 revoke insert on public.mk_padanan_sah from anon;
 revoke references on public.mk_padanan_sah from anon;
@@ -13318,6 +21851,27 @@ revoke select on public.pemakaian_halaman from authenticated;
 revoke trigger on public.pemakaian_halaman from authenticated;
 revoke truncate on public.pemakaian_halaman from authenticated;
 revoke update on public.pemakaian_halaman from authenticated;
+revoke delete on public.pemakaian_harian from anon;
+revoke insert on public.pemakaian_harian from anon;
+revoke references on public.pemakaian_harian from anon;
+revoke select on public.pemakaian_harian from anon;
+revoke trigger on public.pemakaian_harian from anon;
+revoke truncate on public.pemakaian_harian from anon;
+revoke update on public.pemakaian_harian from anon;
+revoke delete on public.pemangku from anon;
+revoke insert on public.pemangku from anon;
+revoke references on public.pemangku from anon;
+revoke select on public.pemangku from anon;
+revoke trigger on public.pemangku from anon;
+revoke truncate on public.pemangku from anon;
+revoke update on public.pemangku from anon;
+revoke delete on public.pemangku_masukan from anon;
+revoke insert on public.pemangku_masukan from anon;
+revoke references on public.pemangku_masukan from anon;
+revoke select on public.pemangku_masukan from anon;
+revoke trigger on public.pemangku_masukan from anon;
+revoke truncate on public.pemangku_masukan from anon;
+revoke update on public.pemangku_masukan from anon;
 revoke delete on public.pengajuan_berkas from anon;
 revoke insert on public.pengajuan_berkas from anon;
 revoke references on public.pengajuan_berkas from anon;
@@ -13348,6 +21902,20 @@ revoke update on public.pengajuan_riwayat from anon;
 revoke delete on public.pengajuan_riwayat from authenticated;
 revoke insert on public.pengajuan_riwayat from authenticated;
 revoke update on public.pengajuan_riwayat from authenticated;
+revoke delete on public.pengajuan_token_lain from anon;
+revoke insert on public.pengajuan_token_lain from anon;
+revoke references on public.pengajuan_token_lain from anon;
+revoke select on public.pengajuan_token_lain from anon;
+revoke trigger on public.pengajuan_token_lain from anon;
+revoke truncate on public.pengajuan_token_lain from anon;
+revoke update on public.pengajuan_token_lain from anon;
+revoke delete on public.pengajuan_token_lain from authenticated;
+revoke insert on public.pengajuan_token_lain from authenticated;
+revoke references on public.pengajuan_token_lain from authenticated;
+revoke select on public.pengajuan_token_lain from authenticated;
+revoke trigger on public.pengajuan_token_lain from authenticated;
+revoke truncate on public.pengajuan_token_lain from authenticated;
+revoke update on public.pengajuan_token_lain from authenticated;
 revoke delete on public.peringatan_keamanan from anon;
 revoke insert on public.peringatan_keamanan from anon;
 revoke references on public.peringatan_keamanan from anon;
@@ -13359,6 +21927,22 @@ revoke delete on public.peringatan_keamanan from authenticated;
 revoke insert on public.peringatan_keamanan from authenticated;
 revoke truncate on public.peringatan_keamanan from authenticated;
 revoke update on public.peringatan_keamanan from authenticated;
+revoke delete on public.perwalian_catatan from anon;
+revoke insert on public.perwalian_catatan from anon;
+revoke references on public.perwalian_catatan from anon;
+revoke select on public.perwalian_catatan from anon;
+revoke trigger on public.perwalian_catatan from anon;
+revoke truncate on public.perwalian_catatan from anon;
+revoke update on public.perwalian_catatan from anon;
+revoke truncate on public.perwalian_catatan from authenticated;
+revoke update on public.perwalian_catatan from authenticated;
+revoke delete on public.pintasan_saya from anon;
+revoke insert on public.pintasan_saya from anon;
+revoke references on public.pintasan_saya from anon;
+revoke select on public.pintasan_saya from anon;
+revoke trigger on public.pintasan_saya from anon;
+revoke truncate on public.pintasan_saya from anon;
+revoke update on public.pintasan_saya from anon;
 revoke select on public.rapat from anon;
 revoke select on public.rapat from authenticated;
 revoke delete on public.ref_cpl from anon;
@@ -13389,6 +21973,36 @@ revoke select on public.ref_mk_padanan from anon;
 revoke trigger on public.ref_mk_padanan from anon;
 revoke truncate on public.ref_mk_padanan from anon;
 revoke update on public.ref_mk_padanan from anon;
+revoke delete on public.sdm_rencana from anon;
+revoke insert on public.sdm_rencana from anon;
+revoke references on public.sdm_rencana from anon;
+revoke select on public.sdm_rencana from anon;
+revoke trigger on public.sdm_rencana from anon;
+revoke truncate on public.sdm_rencana from anon;
+revoke update on public.sdm_rencana from anon;
+revoke delete on public.sidik_pdf from anon;
+revoke insert on public.sidik_pdf from anon;
+revoke references on public.sidik_pdf from anon;
+revoke select on public.sidik_pdf from anon;
+revoke trigger on public.sidik_pdf from anon;
+revoke truncate on public.sidik_pdf from anon;
+revoke update on public.sidik_pdf from anon;
+revoke delete on public.sidik_pdf from authenticated;
+revoke insert on public.sidik_pdf from authenticated;
+revoke references on public.sidik_pdf from authenticated;
+revoke trigger on public.sidik_pdf from authenticated;
+revoke truncate on public.sidik_pdf from authenticated;
+revoke update on public.sidik_pdf from authenticated;
+revoke delete on public.soal_validasi from anon;
+revoke insert on public.soal_validasi from anon;
+revoke references on public.soal_validasi from anon;
+revoke select on public.soal_validasi from anon;
+revoke trigger on public.soal_validasi from anon;
+revoke truncate on public.soal_validasi from anon;
+revoke update on public.soal_validasi from anon;
+revoke delete on public.soal_validasi from authenticated;
+revoke insert on public.soal_validasi from authenticated;
+revoke update on public.soal_validasi from authenticated;
 revoke delete on public.status_sistem from anon;
 revoke insert on public.status_sistem from anon;
 revoke references on public.status_sistem from anon;
@@ -13396,6 +22010,34 @@ revoke select on public.status_sistem from anon;
 revoke trigger on public.status_sistem from anon;
 revoke truncate on public.status_sistem from anon;
 revoke update on public.status_sistem from anon;
+revoke delete on public.surat from anon;
+revoke insert on public.surat from anon;
+revoke references on public.surat from anon;
+revoke select on public.surat from anon;
+revoke trigger on public.surat from anon;
+revoke truncate on public.surat from anon;
+revoke update on public.surat from anon;
+revoke delete on public.surat_jejak from anon;
+revoke insert on public.surat_jejak from anon;
+revoke references on public.surat_jejak from anon;
+revoke select on public.surat_jejak from anon;
+revoke trigger on public.surat_jejak from anon;
+revoke truncate on public.surat_jejak from anon;
+revoke update on public.surat_jejak from anon;
+revoke delete on public.surat_jenis from anon;
+revoke insert on public.surat_jenis from anon;
+revoke references on public.surat_jenis from anon;
+revoke select on public.surat_jenis from anon;
+revoke trigger on public.surat_jenis from anon;
+revoke truncate on public.surat_jenis from anon;
+revoke update on public.surat_jenis from anon;
+revoke delete on public.surat_nomor_urut from anon;
+revoke insert on public.surat_nomor_urut from anon;
+revoke references on public.surat_nomor_urut from anon;
+revoke select on public.surat_nomor_urut from anon;
+revoke trigger on public.surat_nomor_urut from anon;
+revoke truncate on public.surat_nomor_urut from anon;
+revoke update on public.surat_nomor_urut from anon;
 revoke delete on public.ta_arsip from anon;
 revoke insert on public.ta_arsip from anon;
 revoke references on public.ta_arsip from anon;
@@ -13469,6 +22111,14 @@ revoke delete on public.ta_nilai from authenticated;
 revoke insert on public.ta_nilai from authenticated;
 revoke truncate on public.ta_nilai from authenticated;
 revoke update on public.ta_nilai from authenticated;
+revoke delete on public.ta_pengingat_terkirim from anon;
+revoke insert on public.ta_pengingat_terkirim from anon;
+revoke truncate on public.ta_pengingat_terkirim from anon;
+revoke update on public.ta_pengingat_terkirim from anon;
+revoke delete on public.ta_pengingat_terkirim from authenticated;
+revoke insert on public.ta_pengingat_terkirim from authenticated;
+revoke truncate on public.ta_pengingat_terkirim from authenticated;
+revoke update on public.ta_pengingat_terkirim from authenticated;
 revoke delete on public.ta_rubrik from anon;
 revoke insert on public.ta_rubrik from anon;
 revoke references on public.ta_rubrik from anon;
@@ -13490,6 +22140,34 @@ revoke update on public.ta_syarat_bimbingan from anon;
 revoke delete on public.ta_syarat_bimbingan from authenticated;
 revoke insert on public.ta_syarat_bimbingan from authenticated;
 revoke truncate on public.ta_syarat_bimbingan from authenticated;
+revoke delete on public.ta_ubah from anon;
+revoke insert on public.ta_ubah from anon;
+revoke references on public.ta_ubah from anon;
+revoke select on public.ta_ubah from anon;
+revoke trigger on public.ta_ubah from anon;
+revoke truncate on public.ta_ubah from anon;
+revoke update on public.ta_ubah from anon;
+revoke delete on public.ta_ubah from authenticated;
+revoke insert on public.ta_ubah from authenticated;
+revoke references on public.ta_ubah from authenticated;
+revoke select on public.ta_ubah from authenticated;
+revoke trigger on public.ta_ubah from authenticated;
+revoke truncate on public.ta_ubah from authenticated;
+revoke update on public.ta_ubah from authenticated;
+revoke delete on public.ta_ubah_ttd from anon;
+revoke insert on public.ta_ubah_ttd from anon;
+revoke references on public.ta_ubah_ttd from anon;
+revoke select on public.ta_ubah_ttd from anon;
+revoke trigger on public.ta_ubah_ttd from anon;
+revoke truncate on public.ta_ubah_ttd from anon;
+revoke update on public.ta_ubah_ttd from anon;
+revoke delete on public.ta_ubah_ttd from authenticated;
+revoke insert on public.ta_ubah_ttd from authenticated;
+revoke references on public.ta_ubah_ttd from authenticated;
+revoke select on public.ta_ubah_ttd from authenticated;
+revoke trigger on public.ta_ubah_ttd from authenticated;
+revoke truncate on public.ta_ubah_ttd from authenticated;
+revoke update on public.ta_ubah_ttd from authenticated;
 revoke delete on public.testimoni from anon;
 revoke insert on public.testimoni from anon;
 revoke references on public.testimoni from anon;
@@ -13497,6 +22175,59 @@ revoke select on public.testimoni from anon;
 revoke trigger on public.testimoni from anon;
 revoke truncate on public.testimoni from anon;
 revoke update on public.testimoni from anon;
+revoke delete on public.ttd_dokumen from anon;
+revoke insert on public.ttd_dokumen from anon;
+revoke references on public.ttd_dokumen from anon;
+revoke select on public.ttd_dokumen from anon;
+revoke trigger on public.ttd_dokumen from anon;
+revoke truncate on public.ttd_dokumen from anon;
+revoke update on public.ttd_dokumen from anon;
+revoke delete on public.ttd_dokumen from authenticated;
+revoke insert on public.ttd_dokumen from authenticated;
+revoke references on public.ttd_dokumen from authenticated;
+revoke trigger on public.ttd_dokumen from authenticated;
+revoke truncate on public.ttd_dokumen from authenticated;
+revoke update on public.ttd_dokumen from authenticated;
+revoke delete on public.ttd_qr from anon;
+revoke insert on public.ttd_qr from anon;
+revoke references on public.ttd_qr from anon;
+revoke select on public.ttd_qr from anon;
+revoke trigger on public.ttd_qr from anon;
+revoke truncate on public.ttd_qr from anon;
+revoke update on public.ttd_qr from anon;
+revoke delete on public.ttd_qr from authenticated;
+revoke insert on public.ttd_qr from authenticated;
+revoke references on public.ttd_qr from authenticated;
+revoke trigger on public.ttd_qr from authenticated;
+revoke truncate on public.ttd_qr from authenticated;
+revoke update on public.ttd_qr from authenticated;
+revoke delete on public.ttd_spesimen from anon;
+revoke insert on public.ttd_spesimen from anon;
+revoke references on public.ttd_spesimen from anon;
+revoke select on public.ttd_spesimen from anon;
+revoke trigger on public.ttd_spesimen from anon;
+revoke truncate on public.ttd_spesimen from anon;
+revoke update on public.ttd_spesimen from anon;
+revoke delete on public.ttd_spesimen from authenticated;
+revoke insert on public.ttd_spesimen from authenticated;
+revoke references on public.ttd_spesimen from authenticated;
+revoke trigger on public.ttd_spesimen from authenticated;
+revoke truncate on public.ttd_spesimen from authenticated;
+revoke update on public.ttd_spesimen from authenticated;
+revoke delete on public.ujian_jadwal from anon;
+revoke insert on public.ujian_jadwal from anon;
+revoke references on public.ujian_jadwal from anon;
+revoke select on public.ujian_jadwal from anon;
+revoke trigger on public.ujian_jadwal from anon;
+revoke truncate on public.ujian_jadwal from anon;
+revoke update on public.ujian_jadwal from anon;
+revoke delete on public.ujian_pengawas from anon;
+revoke insert on public.ujian_pengawas from anon;
+revoke references on public.ujian_pengawas from anon;
+revoke select on public.ujian_pengawas from anon;
+revoke trigger on public.ujian_pengawas from anon;
+revoke truncate on public.ujian_pengawas from anon;
+revoke update on public.ujian_pengawas from anon;
 revoke delete on public.yudisium_berkas from anon;
 revoke insert on public.yudisium_berkas from anon;
 revoke references on public.yudisium_berkas from anon;
@@ -13504,6 +22235,45 @@ revoke select on public.yudisium_berkas from anon;
 revoke trigger on public.yudisium_berkas from anon;
 revoke truncate on public.yudisium_berkas from anon;
 revoke update on public.yudisium_berkas from anon;
+revoke delete on public.yudisium_kabar from anon;
+revoke insert on public.yudisium_kabar from anon;
+revoke references on public.yudisium_kabar from anon;
+revoke select on public.yudisium_kabar from anon;
+revoke trigger on public.yudisium_kabar from anon;
+revoke truncate on public.yudisium_kabar from anon;
+revoke update on public.yudisium_kabar from anon;
+revoke delete on public.yudisium_kabar from authenticated;
+revoke insert on public.yudisium_kabar from authenticated;
+revoke references on public.yudisium_kabar from authenticated;
+revoke select on public.yudisium_kabar from authenticated;
+revoke trigger on public.yudisium_kabar from authenticated;
+revoke truncate on public.yudisium_kabar from authenticated;
+revoke update on public.yudisium_kabar from authenticated;
+revoke delete on public.yudisium_periode from anon;
+revoke insert on public.yudisium_periode from anon;
+revoke references on public.yudisium_periode from anon;
+revoke select on public.yudisium_periode from anon;
+revoke trigger on public.yudisium_periode from anon;
+revoke truncate on public.yudisium_periode from anon;
+revoke update on public.yudisium_periode from anon;
+revoke delete on public.yudisium_periode from authenticated;
+revoke references on public.yudisium_periode from authenticated;
+revoke trigger on public.yudisium_periode from authenticated;
+revoke truncate on public.yudisium_periode from authenticated;
+revoke delete on public.yudisium_salinan from anon;
+revoke insert on public.yudisium_salinan from anon;
+revoke references on public.yudisium_salinan from anon;
+revoke select on public.yudisium_salinan from anon;
+revoke trigger on public.yudisium_salinan from anon;
+revoke truncate on public.yudisium_salinan from anon;
+revoke update on public.yudisium_salinan from anon;
+revoke delete on public.yudisium_salinan from authenticated;
+revoke insert on public.yudisium_salinan from authenticated;
+revoke references on public.yudisium_salinan from authenticated;
+revoke trigger on public.yudisium_salinan from authenticated;
+revoke truncate on public.yudisium_salinan from authenticated;
+revoke update on public.yudisium_salinan from authenticated;
+grant update (tanggal, jenis, cara, topik, tindak_lanjut, diperbarui) on public.perwalian_catatan to authenticated;
 grant select (id, judul, jenis, tanggal, mulai, selesai, tempat, pimpinan, notulis, agenda, terbatas, status, dokumen_id, token_hadir, hadir_sampai, dibuat_oleh, oleh, dibuat, diperbarui) on public.rapat to authenticated;
 
 -- Penyimpanan berkas

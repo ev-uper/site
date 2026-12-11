@@ -2,21 +2,25 @@
 // peramban: jenis rapat dan unsur butir yang disarankan, tindak lanjut (Pengingat,
 // Monitoring), isi notulen Word, token daftar hadir. Dipakai rapat.html, hadir.html,
 // pengingat.html, monitoring.html.
-import { selisihHari, tglID } from './masa-berlaku.js?v=2026-11-25-65047c';
-import { para, run, judul, teks, tabel, buatDocx } from './docx-dasar.js?v=2026-11-25-65047c';
+import { selisihHari, tglID } from './masa-berlaku.js?v=427e7f42';
+import { para, run, judul, teks, tabel, buatDocx } from './docx-dasar.js?v=d9254d42';
 
 // Unsur butir yang meminta notulen/berita acara rapat (label dari unsur-butir.js UNSUR_BUTIR,
 // diperiksa 2026-11-12). Saran saja: admin memilih saat menautkan notulen sebagai bukti.
 export const JENIS_RAPAT = [
   { id: 'rapat_prodi', nama: 'Rapat prodi', saran: [] },
   { id: 'tinjau_vmts', nama: 'Tinjau ulang VMTS', saran: [[1, 4], [2, 1]] },
-  { id: 'kurikulum', nama: 'Lokakarya / FGD kurikulum', saran: [[13, 2]] },
+  // Evaluasi kurikulum (pemilik 2026-11-29, kesiapan LKPS): 12.2 pemangku internal menentukan syarat kurikulum; 12.3 pemangku
+  // eksternal hanya bila ada peserta luar prodi (tidak dicentang otomatis: peserta tanpa akun bisa mahasiswa). [butir, unsur, centang].
+  { id: 'kurikulum', nama: 'Lokakarya / FGD kurikulum', saran: [[12, 2], [12, 3, false], [13, 2]] },
   { id: 'tinjauan_cpl', nama: 'Tinjauan CPL', saran: [[13, 9], [14, 5], [14, 6], [14, 7]] },
   { id: 'tinjauan_rps', nama: 'Tinjauan RPS', saran: [[15, 5], [15, 6], [15, 7], [15, 8]] },
   { id: 'k3l', nama: 'Tinjauan K3L', saran: [[39, 4]] },
   { id: 'rtm', nama: 'Rapat Tinjauan Manajemen (RTM)', saran: [[53, 4]] },
   { id: 'kinerja', nama: 'Tinjauan hasil pengukuran kinerja', saran: [[56, 3]] },
   { id: 'kk', nama: 'Rapat kelompok keahlian', saran: [] },
+  // Forum pemangku/IAB (200, pemilik 2026-11-27): masukan dan tindak lanjutnya dicatat di forum-pemangku.html.
+  { id: 'pemangku', nama: 'Forum pemangku kepentingan (IAB)', saran: [[12, 3], [13, 2]] },
   { id: 'lainnya', nama: 'Lainnya', saran: [] },
 ];
 export const jenisRapat = id => JENIS_RAPAT.find(j => j.id === id) || JENIS_RAPAT[JENIS_RAPAT.length - 1];
@@ -78,7 +82,7 @@ export function ringkasTindak(tindak, kini = new Date()){
 
 /** Saran unsur untuk menautkan notulen sebagai bukti: [{butir, unsur, label}] dari UNSUR_BUTIR. */
 export function saranBukti(jenis, UNSUR_BUTIR){
-  return jenisRapat(jenis).saran.map(([b, u]) => ({ butir: b, unsur: u, label: UNSUR_BUTIR?.[String(b)]?.unsur?.[u] || '' }));
+  return jenisRapat(jenis).saran.map(([b, u, centang = true]) => ({ butir: b, unsur: u, centang, label: UNSUR_BUTIR?.[String(b)]?.unsur?.[u] || '' }));
 }
 
 /**

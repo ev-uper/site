@@ -37,3 +37,16 @@ test('version for a TS: newest year <= TS, else the newest', () => {
   assert.equal(versiUntukTS(DOK, 'tidak_ada', 2025), null);
   assert.equal(labelDokumen({ jenis: 'rps', tahun: 2025, judul: 'X', nomor: '12/2025' }), 'RPS mata kuliah — X, No. 12/2025 (2025)');
 });
+
+// Pemilik 2026-12-01: pilihan jenis dikelompokkan; opsi tambahan di awal kelompok SK.
+test('opsiJenis: dikelompokkan, SK untuk dosen di awal kelompok SK', async () => {
+  const { opsiJenis, kelompokJenis } = await import('../../site/pustaka-dokumen.js');
+  assert.equal(kelompokJenis('sk_kurikulum'), 'sk');
+  assert.equal(kelompokJenis('laporan_ami'), 'laporan');
+  assert.equal(kelompokJenis('pedoman_sdm'), 'kebijakan');
+  assert.equal(kelompokJenis('notulen'), 'lain');
+  const h = opsiJenis([], '', '<option value="__sk_dosen">SK untuk dosen</option>');
+  assert.ok(h.indexOf('<optgroup label="SK"><option value="__sk_dosen">') >= 0);
+  assert.ok(h.indexOf('label="SK"') < h.indexOf('label="Dokumen lain"'));
+  assert.ok(!h.includes('Jenis lain'));
+});

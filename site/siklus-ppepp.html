@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -53,6 +53,22 @@
   .st-tercapai{color:var(--hijau);font-weight:600} .st-belum{color:var(--merah);font-weight:600} .st-tidak_berlaku{color:var(--muted)}
   @media(max-width:700px){.wrap{padding-left:16px;padding-right:16px}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="capaian-iku.js?v=ecc1dad4">
+<link rel="modulepreload" href="standar-spmi.js?v=b6750859">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="iku-otomatis.js?v=8e668ac6">
+<link rel="modulepreload" href="tracer-skor.js?v=deb722cf">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -75,7 +91,8 @@
     tampil otomatis; tombol <b>Bahan RTM</b> merangkum semuanya untuk rapat tinjauan manajemen.</p>
 </details></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -93,13 +110,13 @@ addEventListener('error', function (e) {
 // Siklus PPEPP per butir standar SPMI (pemilik 2026-11-12; instal-lengkap.sql, standar-spmi.js).
 // Semua pengguna terdaftar membaca; admin mengisi capaian, status, bukti, analisis, dan rencana per TS.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { BUTIR_LAM_TEKNIK } from './bobot.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { BUTIR_LAM_TEKNIK } from './bobot.js?v=5a460c17';
 // Rujukan butir/tabel LAM Teknik di penjelasan hanya untuk instrumen itu (2026-11-25).
 if (!BUTIR_LAM_TEKNIK) { document.querySelectorAll('.hanya-lam').forEach(e => e.remove()); document.querySelectorAll('.bukan-lam').forEach(e => { e.hidden = false; }); }
-import { bolehMutu } from './koordinator.js?v=2026-11-25-65047c';
-import { denganOtomatis, muatTambahan, denganTambahan } from './capaian-iku.js?v=2026-11-25-65047c';
-import { siklusPPEPP, tsSiklus, tsDariTanggal, labelTS, TAHAP, STATUS_CAPAIAN } from './standar-spmi.js?v=2026-11-25-65047c';
+import { bolehMutu } from './koordinator.js?v=297d7de1';
+import { denganOtomatis, muatTambahan, denganTambahan } from './capaian-iku.js?v=ecc1dad4';
+import { siklusPPEPP, tsSiklus, tsDariTanggal, labelTS, TAHAP, STATUS_CAPAIAN } from './standar-spmi.js?v=b6750859';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -183,7 +200,7 @@ async function unduhRTM(){
     const baca = q => q.then(r => r.error ? [] : (r.data || []), () => []);
     // Survei kepuasan (54-patch): admin membaca semua survei dan jawabannya; pimpinan memakai rekap agregat survei publik.
     const muatSurvei = async () => {
-      const sk = await import('./survei-kepuasan.js?v=2026-11-25-65047c');
+      const sk = await import('./survei-kepuasan.js?v=15504a96');
       if (!ADMIN) { const r = await sb.rpc('survei_rekap'); return r.error ? null : (r.data || []); }
       const [sv, jw] = await Promise.all([sb.from('survei').select('id,judul,kelompok,tahun_ts,pertanyaan'),
         sb.from('survei_jawaban').select('survei_id,jawaban').limit(50000)]);
@@ -197,7 +214,7 @@ async function unduhRTM(){
       sb.rpc('rekap_evaluasi').then(r => r.error ? [] : (r.data || []), () => []),
       baca(sb.from('dosen').select('id,nama')),
       fetch('data.json', {cache: 'no-cache'}).then(r => r.json()).catch(() => ({})),
-      import('./bahan-rtm.js?v=2026-11-25-65047c'), muatSurvei().catch(() => null)]);
+      import('./bahan-rtm.js?v=37b7ced1'), muatSurvei().catch(() => null)]);
     const nama = new Map(ds.map(d => [d.id, d.nama]));
     const blob = await mod.buatBahanRTM({ ...X, ts: TS, prodi: ['Program Studi', dj.prodi, dj.institusi].filter(Boolean).join(' '),
       target: ADMIN ? X.target : null, tindakRapat: tr, tindakEval: te, rekapEval: rk, survei, namaDosen: id => nama.get(id) || '' });

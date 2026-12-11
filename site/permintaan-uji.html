@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Permintaan pengujian laboratorium — Program Studi</title>
+<meta name="description" content="Permintaan pengujian laboratorium untuk instansi, perusahaan, dan masyarakat: daftar layanan dan tarif, formulir permintaan daring, dan lacak tanggapan laboratorium.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px 90px}
+  a{color:var(--biru-2)}
+  .hero{position:relative;background:var(--biru);color:#fff;overflow:hidden;border-bottom:4px solid var(--merah)}
+  .hero-in{position:relative;max-width:960px;margin:0 auto;padding:30px 20px 26px}
+  h1{font-family:var(--serif);font-size:clamp(24px,4.2vw,34px);font-weight:600;letter-spacing:-.018em;margin:0;line-height:1.14;color:#fff}
+  .prodi{color:var(--biru-m4);font-size:14.5px;margin-top:7px}
+  h2{font-family:var(--serif);font-size:21px;font-weight:600;margin:30px 0 8px;color:var(--biru)}
+  h3{font-family:var(--serif);font-size:17px;font-weight:600;margin:0 0 4px;color:var(--biru)}
+  .ket{color:var(--muted);font-size:13px}
+  .kosong{color:var(--muted);font-size:13.5px;padding:16px 0}
+  .kartu{background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:14px 18px;margin:12px 0}
+  .alat{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0}
+  .form{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 14px;margin:8px 0}
+  .form label{display:flex;flex-direction:column;font-size:13px;color:var(--muted);gap:3px}
+  .form .lebar{grid-column:1/-1}
+  input, select, textarea{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+  textarea{width:100%}
+  .b{font:inherit;font-size:14px;padding:6px 14px;border:1px solid var(--biru);background:var(--biru);color:#fff;cursor:pointer;text-decoration:none}
+  .b.lain{background:var(--panel);color:var(--biru)}
+  .b:disabled{opacity:.6;cursor:default}
+  .pesan{font-size:13.5px;margin:6px 0} .pesan.galat{color:var(--merah)} .pesan.ok{color:var(--hijau)}
+  .jebakan{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+  .tarif{font-size:13.5px;color:var(--muted);margin:4px 0 0}
+  ol.alur{margin:6px 0;padding-left:20px} ol.alur li{margin:3px 0}
+  code{font-family:var(--mono);font-size:13px}
+</style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="kerangka.js?v=8a0108c5">
+<link rel="modulepreload" href="lab.js?v=5c609717">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="kunjungan-publik.js?v=40d00033">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<!-- /muat-awal -->
+</head>
+<body>
+<div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
+  <h1>Permintaan pengujian laboratorium</h1>
+  <div class="prodi" id="hProdi"></div>
+</div></div>
+<main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
+<script>
+// Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
+addEventListener('error', function (e) {
+  if (document.getElementById('galat-muat')) return;
+  var d = document.createElement('div');
+  d.id = 'galat-muat';
+  d.style.cssText = 'margin:16px;padding:12px 14px;border:1px solid var(--merah);' +
+    'background:var(--merah-m3);color:var(--ink);font:14px/1.5 system-ui,sans-serif';
+  d.textContent = 'Halaman gagal dimuat: ' + (e.message || 'galat skrip') +
+    '. Tekan Ctrl+Shift+R untuk memuat ulang tanpa cache; bila tetap muncul, kirim pesan ini ke admin.';
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
+<script type="module">
+// Permintaan pengujian dari publik (instal-lengkap.sql, pemilik 2026-12-02): lab_layanan_publik() (lab dan layanan yang
+// tampil), ajukan_permintaan_uji (kode lacak; email kabar ke kepala lab dikirim Apps Script pada jam kerja), lacak_permintaan_uji.
+// Tautan dari laboratorium.html: permintaan-uji.html?lab=<id>&layanan=<id> mengisi pilihan.
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
+import { pasangKerangka, isiKerangka } from './kerangka.js?v=8a0108c5';
+import { rupiah, periksaPermintaan, STATUS_PERMINTAAN } from './lab.js?v=5c609717';
+pasangKerangka({ aktif: 'profil' });
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sb = createClient(window.SB_URL, window.SB_KEY);
+function tulis(id, k, t){ const m = $(id); if (m) { m.className = 'pesan ' + k; m.textContent = t; } }
+const D = await fetch('data.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+isiKerangka(D);
+if (D.prodi) document.title = document.title.split(' — ')[0] + ' — ' + ['Program Studi ' + D.prodi, D.institusi].filter(Boolean).join(' ');
+$('hProdi').textContent = [D.prodi && 'Program Studi ' + D.prodi, D.institusi].filter(Boolean).join(' · ');
+const pesanGalat = e => String(e?.message || e || '') || 'Gagal mengirim.';
+const hariIni = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);   // WIB
+const tglWaktu = iso => (iso ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+
+const { data, error } = await sb.rpc('lab_layanan_publik');
+const L = error ? null : (data || []);
+const q = new URLSearchParams(location.search);
+
+$('isi').innerHTML = `
+  <p>Laboratorium program studi melayani pengujian untuk instansi, perusahaan, dan masyarakat. Isi formulir di bawah; permintaan
+    diteruskan ke kepala laboratorium, yang akan menghubungi Anda lewat email atau telepon untuk menyepakati contoh uji, jadwal,
+    dan biaya.</p>
+  <ol class="alur">
+    <li>Pilih laboratorium dan jenis uji, lalu jelaskan kebutuhan Anda.</li>
+    <li>Simpan <b>kode lacak</b> yang muncul setelah mengirim.</li>
+    <li>Kepala laboratorium menanggapi pada hari kerja; status permintaan dapat dilihat di bagian Lacak permintaan.</li>
+  </ol>
+  <p class="ket">Daftar layanan, metode, dan tarif setiap laboratorium: <a href="laboratorium.html">Laboratorium</a>.</p>
+  <h2 id="ajukan">Ajukan permintaan</h2>
+  <div id="wadahForm">${L === null ? '<p class="kosong">Formulir belum tersedia. Hubungi program studi lewat halaman Kontak.</p>'
+    : !L.length ? '<p class="kosong">Belum ada laboratorium yang membuka layanan pengujian. Hubungi program studi lewat halaman Kontak.</p>'
+    : `<div class="kartu" id="formMinta"><div class="form">
+      <label>Laboratorium <select id="pLab">${L.map(l => `<option value="${esc(l.id)}">${esc(l.nama)}</option>`).join('')}</select></label>
+      <label>Jenis uji <select id="pLayanan"></select></label>
+      <p class="tarif lebar" id="pTarif"></p>
+      <label>Nama lengkap <input type="text" id="pNama" maxlength="120" autocomplete="name"></label>
+      <label>Instansi / perusahaan (opsional) <input type="text" id="pInstansi" maxlength="200" autocomplete="organization"></label>
+      <label>Email <input type="email" id="pEmail" maxlength="200" autocomplete="email"></label>
+      <label>Telepon / WhatsApp (opsional) <input type="tel" id="pTelepon" maxlength="30" autocomplete="tel"></label>
+      <label>Jumlah contoh uji (opsional) <input type="number" id="pJumlah" min="1" max="100000"></label>
+      <label>Rencana tanggal (opsional) <input type="date" id="pTanggal" min="${hariIni}"></label>
+      <label class="lebar">Kebutuhan pengujian (jenis dan ukuran contoh, lokasi bila uji lapangan, standar yang diminta, keperluan)
+        <textarea id="pRincian" rows="4" maxlength="2000"></textarea></label>
+      <label class="jebakan" aria-hidden="true">Situs <input type="text" id="pSitus" tabindex="-1" autocomplete="off"></label></div>
+      <p class="ket">Data Anda hanya dibaca kepala laboratorium dan pengelola program studi untuk menanggapi permintaan ini.</p>
+      <div class="alat"><button type="button" class="b" id="bKirim">Kirim permintaan</button><span class="pesan" id="mKirim" role="status"></span></div></div>`}</div>
+  <h2 id="lacak">Lacak permintaan</h2>
+  <div class="kartu"><div class="alat"><input type="text" id="kKode" maxlength="12" placeholder="Kode lacak, mis. M7KQ2X9PRT">
+    <button type="button" class="b lain" id="bLacak">Lihat</button><span class="pesan" id="mLacak" role="status"></span></div></div>`;
+
+function isiLayanan(pilih){
+  const l = (L || []).find(x => String(x.id) === $('pLab').value);
+  $('pLayanan').innerHTML = (l?.layanan || []).map(s => `<option value="${esc(s.id)}">${esc(s.nama)}</option>`).join('')
+    + '<option value="">Pengujian lain (jelaskan di kebutuhan)</option>';
+  if (pilih != null && [...$('pLayanan').options].some(o => o.value === String(pilih))) $('pLayanan').value = String(pilih);
+  tarif();
+}
+function tarif(){
+  const l = (L || []).find(x => String(x.id) === $('pLab').value);
+  const s = (l?.layanan || []).find(x => String(x.id) === $('pLayanan').value);
+  $('pTarif').textContent = !s ? 'Biaya disepakati dengan laboratorium.'
+    : s.tarif != null ? `Tarif: ${rupiah(s.tarif)}${s.satuan ? ' ' + s.satuan : ''} (dapat berubah; dipastikan laboratorium).`
+    : 'Tarif: hubungi laboratorium.';
+}
+if (L?.length) {
+  if (q.get('lab') && L.some(x => String(x.id) === q.get('lab'))) $('pLab').value = q.get('lab');
+  isiLayanan(q.get('layanan'));
+  $('pLab').onchange = () => isiLayanan(null);
+  $('pLayanan').onchange = tarif;
+  $('bKirim').onclick = kirim;
+}
+
+async function kirim(){
+  const v = id => $(id).value.trim();
+  const isi = { lab: v('pLab'), nama: v('pNama'), email: v('pEmail'), telepon: v('pTelepon'), jumlah: v('pJumlah'),
+    rincian: v('pRincian'), tanggal: v('pTanggal') };
+  const g = periksaPermintaan(isi, hariIni);
+  if (g) return tulis('mKirim', 'galat', g);
+  $('bKirim').disabled = true;
+  const { data: kode, error: e } = await sb.rpc('ajukan_permintaan_uji', { p_lab: +isi.lab, p_layanan: v('pLayanan') ? +v('pLayanan') : null,
+    p_nama: isi.nama, p_instansi: v('pInstansi') || null, p_email: isi.email, p_telepon: isi.telepon || null,
+    p_jumlah: isi.jumlah ? +isi.jumlah : null, p_rincian: isi.rincian, p_tanggal: isi.tanggal || null, p_jebakan: v('pSitus') || null });
+  if (e) { $('bKirim').disabled = false; return tulis('mKirim', 'galat', pesanGalat(e)); }
+  $('wadahForm').innerHTML = `<div class="kartu"><h3>Permintaan terkirim</h3><p>Kode lacak Anda: <code style="font-size:18px">${esc(kode)}</code></p>
+    <p class="ket">Simpan kode ini (tangkapan layar). Kepala laboratorium akan menghubungi Anda lewat email atau telepon pada hari kerja;
+      statusnya dapat dilihat di bagian Lacak permintaan.</p></div>`;
+  $('kKode').value = kode;
+}
+$('bLacak').onclick = async () => {
+  const k = $('kKode').value.trim();
+  if (k.length < 6) return tulis('mLacak', 'galat', 'Tulis kode lacak.');
+  const { data: x, error: e } = await sb.rpc('lacak_permintaan_uji', { p_kode: k });
+  if (e) return tulis('mLacak', 'galat', pesanGalat(e));
+  if (!x) return tulis('mLacak', 'galat', 'Kode tidak ditemukan.');
+  tulis('mLacak', ['diproses', 'selesai'].includes(x.status) ? 'ok' : x.status === 'ditolak' ? 'galat' : '',
+    `${x.layanan} (${x.laboratorium}), diajukan ${tglWaktu(x.diajukan_pada)}: ${STATUS_PERMINTAAN[x.status] || x.status}`
+    + (x.catatan ? `. Catatan laboratorium: ${x.catatan}` : '') + (/[.!?]$/.test(String(x.catatan || '').trim()) ? '' : '.'));
+};
+</script>
+</body>
+</html>

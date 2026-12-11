@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
 <style>
   /* Ruang KP, publik tanpa masuk akun (pemilik 2026-11-18; patch 105). Warna dari tema.css. */
   *{box-sizing:border-box}
@@ -53,6 +53,12 @@
   .gulir{overflow-x:auto}
   footer{margin-top:32px;font-size:13px;color:var(--muted)} footer a{color:var(--muted)}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="kerangka.js?v=8a0108c5">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="kunjungan-publik.js?v=40d00033">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -138,7 +144,8 @@
 
   <footer><a href="privasi.html">Kebijakan privasi</a></footer>
 </main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -154,7 +161,7 @@ addEventListener('error', function (e) {
 </script>
 <script type="module">
 // Kepala dan kaki bersama situs umum (pemilik 2026-11-19, tahap 2).
-import { pasangKerangka } from './kerangka.js?v=2026-11-25-65047c';
+import { pasangKerangka } from './kerangka.js?v=8a0108c5';
 pasangKerangka({ aktif: 'mahasiswa', muat: true });
 // Ruang KP (pemilik 2026-11-18): info publik. Dokumen = dokumen untuk mahasiswa (Data prodi › Dokumen, centang Mahasiswa;
 // dokumen_mahasiswa(), patch 76) yang judulnya memuat KP, Kerja Praktik, atau Magang. Tempat KP = data.json tempat_kp.

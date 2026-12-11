@@ -65,11 +65,45 @@ test('162 Kalender saya: rapat yang mencentang saya, kegiatan untuk semua atau y
   assert.deepEqual(s.rapat.map(r => r.id), [2]);
   assert.deepEqual(s.kegiatan.map(k => k.id), [10, 11]);
   assert.equal(JENIS_KEGIATAN.mengawas, 'Mengawas ujian');
-  const b = acaraBerhalangan([{ id: 1, tanggal: '2026-12-03', slot_id: 4, alasan: 'Rapat fakultas' }],
-    [{ id: 2, mulai: '2026-12-10', selesai: '2026-12-12', hari: [1], alasan: 'Dinas luar' }]);
-  assert.deepEqual(b.map(x => [x.mulai, x.selesai || x.mulai, x.ket]),
-    [['2026-12-03', '2026-12-03', 'Rapat fakultas · sesi tertentu'], ['2026-12-10', '2026-12-12', 'Dinas luar · hari tertentu saja']]);
+  // 2026-12-02: blok dipecah per tanggal yang harinya cocok, berjam dari slot; slot bersambung digabung (pemilik: "tolong dirapikan").
+  const SLOT = [{ id: 3, urutan: 3, mulai: '09:00:00', selesai: '09:30:00' }, { id: 1, urutan: 1, mulai: '07:00:00', selesai: '07:30:00' },
+    { id: 2, urutan: 2, mulai: '07:30:00', selesai: '08:00:00' }, { id: 4, urutan: 4, mulai: '10:00:00', selesai: '10:30:00', aktif: false }];
+  assert.deepEqual(acaraBerhalangan([], [{ id: 2, mulai: '2026-12-10', selesai: '2026-12-12', hari: [1], alasan: 'Dinas luar' }], SLOT), []);
+  const b = acaraBerhalangan([{ id: 1, tanggal: '2026-12-03', slot_id: null, alasan: 'Rapat fakultas', jenis: 'institusi' }],
+    [{ id: 2, mulai: '2026-12-07', selesai: '2026-12-13', hari: [1, 3], slot_ids: [1, 2, 3], alasan: 'Mengajar S2', jenis: 'prodi_lain' }], SLOT);
+  assert.deepEqual(b.map(x => [x.mulai, x.jamMulai || '', x.jamSelesai || '', x.judul]), [
+    ['2026-12-03', '', '', 'Rapat fakultas'],
+    ['2026-12-07', '07:00', '08:00', 'Mengajar S2'], ['2026-12-07', '09:00', '09:30', 'Mengajar S2'],
+    ['2026-12-09', '07:00', '08:00', 'Mengajar S2'], ['2026-12-09', '09:00', '09:30', 'Mengajar S2']]);
+  assert.equal(b[0].ket, 'Tugas fakultas/universitas');
+  // Jeda istirahat <= 15 menit digabung (07:30-09:10 + 09:20-11:00 = 07:30-11:00); jeda lebih panjang tidak.
+  const S2 = [{ id: 1, urutan: 1, mulai: '07:30', selesai: '09:10' }, { id: 2, urutan: 2, mulai: '09:20', selesai: '11:00' },
+    { id: 3, urutan: 3, mulai: '13:00', selesai: '14:40' }];
+  assert.deepEqual(acaraBerhalangan([], [{ id: 5, mulai: '2026-12-02', selesai: '2026-12-02', slot_ids: [1, 2, 3] }], S2)
+    .map(x => `${x.jamMulai}-${x.jamSelesai}`), ['07:30-11:00', '13:00-14:40']);
+  assert.equal(new Set(b.map(x => x.uid)).size, b.length);
+  assert.deepEqual(acaraBerhalangan([{ id: 7, tanggal: '2026-12-03', slot_id: 4 }], [], SLOT), []);   // slot nonaktif
+  assert.equal(acaraBerhalangan([{ id: 8, tanggal: '2026-12-03', slot_id: null }], [], SLOT)[0].judul, 'Berhalangan');
   const acara = kumpulkanAcara({ kegiatan: [{ ...d.kegiatan[1], ditugaskan: ['Ani', 'Budi'] }], berhalangan: b }, DOSEN);
   assert.match(acara.find(a => a.sumber === 'kegiatan').ket, /Ditugaskan: Ani, Budi/);
-  assert.equal(acara.filter(a => a.sumber === 'berhalangan').length, 2);
+  assert.equal(acara.filter(a => a.sumber === 'berhalangan').length, 5);
+});
+
+test('Ujian saya (195): acara bertanggal dan berjam, tautan ke ujian.html, ikut .ics', () => {
+  const a = kumpulkanAcara({ ujian: [{ id: 5, tanggal: '2026-12-15', mulai: '08:00', selesai: '10:00', ruang: 'R 2.01',
+    judul: 'Mengawas UAS Statika (A)', ket: 'Anda pengawas' }] }, { id: 'd1', peran: 'dosen' });
+  assert.deepEqual(a.map(x => [x.uid, x.sumber, x.mulai, x.jamMulai, x.jamSelesai, x.tempat, x.href]),
+    [['ujian-5', 'ujian', '2026-12-15', '08:00', '10:00', 'R 2.01', 'ujian.html#saya']]);
+  assert.match(keIcs(a, { kini: new Date('2026-12-01T00:00:00Z') }), /SUMMARY:Mengawas UAS Statika \(A\)/);
+});
+
+test('252: rapat prodi dari kegiatan tampil sekali (sebagai kegiatan) dan menaut ke draf notulen', () => {
+  const d = { kegiatan: [{ id: 1, judul: 'Rapat Rutin Prodi', jenis: 'rapat_prodi', mulai: '2026-12-08', jam_mulai: '11:00:00', jam_selesai: '13:00:00', rapat_id: 50 },
+                         { id: 2, judul: 'Yudisium', jenis: 'yudisium', mulai: '2026-12-10' }],
+              rapat: [{ id: 50, judul: 'Rapat Rutin Prodi', tanggal: '2026-12-08', mulai: '11:00:00' },
+                      { id: 51, judul: 'Rapat kurikulum', tanggal: '2026-12-09' }] };
+  const xs = kumpulkanAcara(d, { peran: 'admin', email: 'a@b' });
+  assert.deepEqual(xs.map(x => x.uid).sort(), ['kegiatan-1', 'kegiatan-2', 'rapat-51']);
+  assert.equal(xs.find(x => x.uid === 'kegiatan-1').href, 'rapat.html?id=50');
+  assert.equal(xs.find(x => x.uid === 'kegiatan-2').href, '');
 });

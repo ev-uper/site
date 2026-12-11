@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Mahasiswa bimbingan saya — Ruang kerja</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+  .wrap{max-width:1120px;margin:0 auto;padding:18px 20px 80px}
+  .kosong, .ket{color:var(--muted)} .ket{font-size:13px}
+  h2{font-family:var(--serif);font-size:19px;font-weight:600;margin:24px 0 8px}
+  .ringkas{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 6px}
+  .ringkas div{background:var(--panel);border:1px solid var(--line);padding:8px 14px;min-width:150px}
+  .ringkas b{display:block;font-family:var(--mono);font-size:22px;font-weight:500}
+  .ringkas span{font-size:12.5px;color:var(--muted)}
+  .ringkas .perlu b{color:var(--merah)}
+  .saring{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:4px 0 10px;font-size:13.5px}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);font-size:14px}
+  th{text-align:left;font-size:12px;color:var(--muted);font-weight:500;border-bottom:1px solid var(--line);padding:7px 10px;background:var(--bg)}
+  td{border-bottom:1px solid var(--line-soft);padding:7px 10px;vertical-align:top}
+  td.n, th.n{text-align:right;font-family:var(--mono);white-space:nowrap}
+  tr.selesai td{color:var(--muted)}
+  .tag{display:inline-block;font-size:12px;padding:1px 8px;border:1px solid var(--line);background:var(--bg);white-space:nowrap}
+  .tag.perlu{border-color:var(--merah);color:var(--merah)}
+  .kecil{font-size:12.5px;color:var(--muted)}
+  @media(max-width:760px){.lebar-tabel{overflow-x:auto}}
+</style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="bimbingan-saya.js?v=1f6c938e">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
+</head>
+<body>
+<div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
+  <div class="hero-inst" data-identitas></div>
+  <h1>Mahasiswa bimbingan saya</h1>
+  <div class="sub" id="hSub">Memuat…</div>
+</div></div>
+<main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
+<script>
+// Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
+addEventListener('error', function (e) {
+  if (document.getElementById('galat-muat')) return;
+  var d = document.createElement('div');
+  d.id = 'galat-muat';
+  d.style.cssText = 'margin:16px;padding:12px 14px;border:1px solid var(--merah);' +
+    'background:var(--merah-m3);color:var(--ink);font:14px/1.5 system-ui,sans-serif';
+  d.textContent = 'Halaman gagal dimuat: ' + (e.message || 'galat skrip') +
+    '. Tekan Ctrl+Shift+R untuk memuat ulang tanpa cache; bila tetap muncul, kirim pesan ini ke admin.';
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
+<script type="module">
+// Mahasiswa bimbingan saya (pemilik 2026-11-30): TA (pembimbing 1 atau 2) dan KP yang dibimbing dosen yang masuk,
+// dari bimbingan_saya() (instal-lengkap.sql). Hanya membaca; tindakan tetap di Bimbingan TA dan Pengajuan mahasiswa.
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { NAMA_TAHAP_TA, selesaiTA, keadaanTA, keadaanKP, ringkasBimbingan } from './bimbingan-saya.js?v=1f6c938e';
+import { labelProgram } from './pengajuan-mhs.js?v=a1351d4d';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const sb = createClient(window.SB_URL, window.SB_KEY);
+const tgl = s => s ? new Date(String(s).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+let D = null, SEMUA = false;
+
+function gambar(){
+  const r = ringkasBimbingan(D);
+  const ta = D.ta.filter(x => SEMUA || !selesaiTA(x)), kp = D.kp.filter(x => SEMUA || !x.selesai);
+  $('isi').innerHTML = `
+    <p class="ket">Mahasiswa yang Anda bimbing: Tugas Akhir (sebagai pembimbing 1 atau 2) dan Kerja Praktik. Konfirmasi catatan bimbingan di
+      <a href="bimbingan-ta.html">Bimbingan TA</a>; periksa pengajuan dan laporan di <a href="pengajuan-mahasiswa.html">Pengajuan mahasiswa</a>.</p>
+    <div class="ringkas"><div><b>${r.ta}</b><span>mahasiswa TA aktif</span></div><div><b>${r.kp}</b><span>mahasiswa KP aktif</span></div>
+      <div class="${r.perlu ? 'perlu' : ''}"><b>${r.perlu}</b><span>perlu tindakan Anda</span></div></div>
+    ${r.taSelesai || r.kpSelesai ? `<div class="saring"><label><input type="checkbox" id="fSemua"${SEMUA ? ' checked' : ''}> Tampilkan yang sudah selesai
+      (${r.taSelesai} TA lulus sidang akhir, ${r.kpSelesai} KP selesai)</label></div>` : ''}
+    <h2 id="ta">Tugas Akhir</h2>
+    ${ta.length ? `<div class="lebar-tabel"><table><thead><tr><th>Mahasiswa</th><th>Judul</th><th>Tahap</th><th>Jadwal berikutnya</th><th class="n">Bimbingan</th></tr></thead><tbody>
+      ${ta.map(x => { const k = keadaanTA(x);
+        return `<tr${selesaiTA(x) ? ' class="selesai"' : ''}><td>${esc(x.nama)}<div class="kecil">${esc(x.nim)} · pembimbing ${esc(x.peran)}</div></td>
+          <td>${esc(x.judul || '—')}</td>
+          <td>${esc(k.lulus)}${k.jalan ? `<div class="kecil">${esc(k.jalan)}</div>` : ''}${k.perluSaya ? ' <a class="tag perlu" href="pengajuan-mahasiswa.html">perlu diperiksa</a>' : ''}</td>
+          <td>${x.jadwal ? `${esc(NAMA_TAHAP_TA[x.jadwal.tahap] || x.jadwal.tahap)}<div class="kecil">${esc(tgl(x.jadwal.tanggal))}${x.jadwal.jam ? ' · ' + esc(x.jadwal.jam) : ''}</div>` : '—'}</td>
+          <td class="n">${esc(x.sah)} terkonfirmasi${Number(x.menunggu) ? `<div><a class="tag perlu" href="bimbingan-ta.html#menunggu-konfirmasi">${esc(x.menunggu)} menunggu</a></div>` : ''}
+            ${x.terakhir ? `<div class="kecil">terakhir ${esc(tgl(x.terakhir))}</div>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`
+      : `<p class="kosong">${D.ta.length ? 'Semua mahasiswa TA bimbingan Anda sudah lulus sidang akhir.' : 'Belum ada mahasiswa TA bimbingan Anda di situs.'}</p>`}
+    <h2 id="kp">Kerja Praktik</h2>
+    ${kp.length ? `<div class="lebar-tabel"><table><thead><tr><th>Mahasiswa</th><th>Instansi</th><th>Keadaan</th><th>Waktu KP</th></tr></thead><tbody>
+      ${kp.map(x => { const k = keadaanKP(x);
+        return `<tr${x.selesai ? ' class="selesai"' : ''}><td>${esc(x.nama)}<div class="kecil">${esc(x.nim)}</div></td>
+          <td>${esc(x.instansi || '—')}<div class="kecil">${esc(labelProgram(x.program))}</div></td>
+          <td>${esc(k.teks)}${k.perluSaya ? ' <a class="tag perlu" href="pengajuan-mahasiswa.html">perlu diperiksa</a>' : ''}</td>
+          <td>${x.mulai ? esc(tgl(x.mulai)) : '—'}${x.selesai_tgl ? ' s.d. ' + esc(tgl(x.selesai_tgl)) : ''}</td></tr>`; }).join('')}</tbody></table></div>`
+      : `<p class="kosong">${D.kp.length ? 'Semua KP bimbingan Anda sudah selesai.' : 'Belum ada mahasiswa KP bimbingan Anda di situs.'}</p>`}`;
+  if ($('fSemua')) $('fSemua').onchange = e => { SEMUA = e.target.checked; gambar(); };
+}
+
+async function mulai(){
+  const saya = await gerbang(sb);
+  if (!saya) return;
+  $('hSub').textContent = `Masuk sebagai ${saya.nama}`;
+  const { data, error } = await sb.rpc('bimbingan_saya');
+  if (error) {
+    $('isi').innerHTML = `<p class="kosong">${/bimbingan_saya|schema cache|does not exist/i.test(error.message)
+      ? 'Belum tersedia: jalankan supabase/instal-lengkap.sql.' : 'Gagal memuat: ' + esc(error.message)}</p>`;
+    return;
+  }
+  D = { ta: data?.ta || [], kp: data?.kp || [] };
+  gambar();
+}
+mulai().catch(e => { $('isi').innerHTML = `<p class="kosong">Gagal memuat: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

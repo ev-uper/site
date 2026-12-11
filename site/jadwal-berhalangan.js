@@ -194,6 +194,26 @@ export function isiKalender({ tanggal = [], slot = [], rentang = [], tanggalan =
   return out;
 }
 
+/**
+ * Semua dosen dalam satu pekan bertanggal (pemilik 2026-12-02: "per pekannya bisa cek jadwal dosen berhalangan ... difilter
+ * berdasarkan dosen"). Untuk tiap dosen di `dosen` (id), isiKalender atas isiannya sendiri; satu entri per dosen per sel, sumber
+ * terkuat dulu (blok > tanggal > mingguan). Hasil Map 'tanggal|slot_id' -> [{ dosen_id, sumber, ket }] dalam urutan `dosen`.
+ */
+export function isiPekanSemua({ tanggal = [], slot = [], dosen = [], mingguan = [], tanggalan = [], rentang = [], semesterDari = null } = {}){
+  const URUT = { blok: 0, tanggal: 1, mingguan: 2 }, out = new Map();
+  const per = (xs, id) => xs.filter(r => r.dosen_id === id);
+  for (const id of dosen) {
+    const m = isiKalender({ tanggal, slot, rentang: per(rentang, id), tanggalan: per(tanggalan, id), mingguan: per(mingguan, id), semesterDari });
+    for (const [k, xs] of m) {
+      const ys = [...xs].sort((a, b) => URUT[a.sumber] - URUT[b.sumber]);
+      const ket = [...new Set(ys.map(y => `${namaJenis(y.jenis)}${y.judul ? ': ' + y.judul : ''}`))].join('; ');
+      if (!out.has(k)) out.set(k, []);
+      out.get(k).push({ dosen_id: id, sumber: ys[0].sumber, ket });
+    }
+  }
+  return out;
+}
+
 // ---------- Ekspor Excel berhalangan untuk pengatur jadwal (pemilik 2026-11-21, tahap 1 penyusunan jadwal) ----------
 export const EKSPOR_MAKS_HARI = 200;
 const jam5 = t => String(t || '').slice(0, 5);

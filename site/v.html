@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Verifikasi tanda tangan — Program Studi</title>
+<meta name="robots" content="noindex, follow">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<style>body{margin:0;padding:40px 20px;font-family:var(--sans);color:var(--ink);background:var(--bg)} a{color:var(--biru-2)}</style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="tanda-tangan.js?v=b17de87d">
+<!-- /muat-awal -->
+</head>
+<body>
+<!-- Alamat pendek dalam QR tanda tangan dan paraf (pemilik 2026-12-08: QR 15 mm, isi QR dipendekkan): v.html?k=<32 heksadesimal>
+     diteruskan ke verifikasi-ttd.html?k=<uuid>. -->
+<main id="isi"><p>Membuka halaman verifikasi…</p></main>
+<script>
+// Galat saat memuat skrip (mis. modul lama dari cache bercampur dengan
+// halaman baru) ditampilkan sebagai pesan, bukan halaman kosong.
+addEventListener('error', function (e) {
+  if (document.getElementById('galat-muat')) return;
+  var d = document.createElement('div');
+  d.id = 'galat-muat';
+  d.style.cssText = 'margin:16px;padding:12px 14px;border:1px solid var(--merah);' +
+    'background:var(--merah-m3);color:var(--ink);font:14px/1.5 system-ui,sans-serif';
+  d.textContent = 'Halaman gagal dimuat: ' + (e.message || 'galat skrip') +
+    '. Tekan Ctrl+Shift+R untuk memuat ulang tanpa cache; bila tetap muncul, kirim pesan ini ke admin.';
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
+<script type="module">
+import { kodeDariQr } from './tanda-tangan.js?v=b17de87d';
+const kode = kodeDariQr(new URLSearchParams(location.search).get('k'));
+if (kode) location.replace('verifikasi-ttd.html?k=' + kode);
+else document.getElementById('isi').innerHTML = '<h1>Kode tidak dikenali</h1><p>Pindai kode QR pada dokumen, atau buka '
+  + '<a href="verifikasi-ttd.html">halaman verifikasi tanda tangan</a>.</p>';
+</script>
+</body>
+</html>

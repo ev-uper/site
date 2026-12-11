@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
 <style>
   /* Layanan mahasiswa, publik (pemilik 2026-11-16; patch 76, 77, 78). Warna dari tema.css. */
   *{box-sizing:border-box}
@@ -76,6 +76,12 @@
   .pilih small{display:block;color:var(--muted);font-size:12.5px}
   .pilih label:has(input:checked) small{color:var(--biru-gelap)}   /* abu di --biru-m4 hanya 3,4:1 (audit 2026-11-22) */
   .fld{margin:10px 0}
+  .kode-lacak{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:#F6FAF4}
+  .kode-lacak b{font-family:var(--mono, monospace);font-size:18px;letter-spacing:.08em}
+  .kode-lacak .ket{display:block;margin-top:4px}
+  .form.lacak{display:flex;gap:8px;flex-wrap:wrap}.form.lacak input{flex:1 1 200px;font-family:var(--mono, monospace);text-transform:uppercase}
+  .lacak-hasil{margin-top:10px;padding:10px 14px;border-left:3px solid var(--biru);background:var(--line-soft, #f5f5f5)}
+  ul.tindakan{padding-left:18px}ul.tindakan li{margin:0 0 8px}
   .fld label{display:block;font-size:13.5px;font-weight:600;margin-bottom:4px}
   .fld label span{font-weight:400;color:var(--muted)}
   .fld input, .fld textarea{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
@@ -115,12 +121,28 @@
   @media (max-width:640px){ ol.kal li{grid-template-columns:1fr} }
   footer a{color:var(--muted)}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="kerangka.js?v=8a0108c5">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="pembimbing.js?v=b21b8053">
+<link rel="modulepreload" href="lacak.js?v=92975f1d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="kunjungan-publik.js?v=40d00033">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<link rel="modulepreload" href="karier.js?v=06b6183d">
+<link rel="modulepreload" href="lab.js?v=5c609717">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
   <h1>Layanan mahasiswa</h1><div class="prodi" id="hProdi">&nbsp;</div>
   <nav class="pintu" aria-label="Layanan utama">
-    <a class="utama" href="pengajuan.html">Ajukan<small>KP, seminar/sidang TA, lomba, luaran, kabar kegiatan, surat, yudisium</small></a>
+    <a class="utama" href="pengajuan.html">Ajukan<small>KP, seminar/sidang TA, lomba, luaran, kabar kegiatan, surat</small></a>
     <a href="pengajuan.html#tautan">Cek pengajuan saya<small>tautan hilang? kirim ulang ke email kampus</small></a>
     <a href="#jadwal-ta">Jadwal seminar/sidang<small>proposal, kemajuan, sidang akhir</small></a>
     <a href="#kirim">Tanya prodi<small>pertanyaan atau masukan</small></a>
@@ -128,11 +150,14 @@
   <nav class="pintu-lain" aria-label="Informasi lain">
     <a href="kerja-praktik.html">Kerja praktik dan magang</a>
     <a href="kerja-praktik.html#lapor-selesai">Lapor selesai KP</a>
+    <a href="yudisium-mahasiswa.html">Pendaftaran yudisium</a>
     <a href="#pembimbing">Calon pembimbing TA</a>
     <a href="#kalender" data-ada="kalender" hidden>Kalender akademik</a>
     <a href="#pengumuman" data-ada="pengumuman" hidden>Pengumuman</a>
     <a href="#berkas" data-ada="berkas" hidden>Pedoman dan berkas</a>
     <a href="#tanya-jawab" data-ada="faq" hidden>Tanya-jawab</a>
+    <a href="#kirim">Kirim pertanyaan, masukan, atau pengaduan</a>
+    <a href="#lacak">Lacak kiriman</a>
   </nav>
 </div></div>
 <main class="wrap">
@@ -171,7 +196,7 @@
   </section>
 
   <section id="kirim">
-    <h2 class="besar">Kirim pertanyaan atau masukan</h2>
+    <h2 class="besar">Kirim pertanyaan, masukan, atau pengaduan</h2>
     <p class="ket">Kiriman hanya dibaca pengelola program studi. Pertanyaan yang sering muncul dijawab di Tanya-jawab,
       tanpa nama penanya. Nama dan email boleh dikosongkan; isi email bila ingin dibalas.
       Jangan menulis NIM, nilai, atau data pribadi lain di isi. Lama simpan dan hak Anda:
@@ -180,7 +205,13 @@
       <div class="pilih" role="radiogroup" aria-label="Jenis kiriman">
         <label><input type="radio" name="jenis" value="tanya" checked><span>Pertanyaan<small>seputar operasional prodi: TA, KP, perwalian, jadwal…</small></span></label>
         <label><input type="radio" name="jenis" value="masukan"><span>Masukan<small>saran atau keluhan untuk perbaikan prodi</small></span></label>
+        <label><input type="radio" name="jenis" value="pengaduan"><span>Pengaduan<small>masalah serius (perilaku, perlakuan tidak adil, fasilitas berbahaya); hanya dibaca Kaprodi dan Gugus Kendali Mutu</small></span></label>
       </div>
+      <div class="fld" id="k_kat_f" hidden><label for="k_kat">Kategori</label>
+        <select id="k_kat"><option value="perkuliahan">Perkuliahan dan penilaian</option><option value="fasilitas">Fasilitas dan sarana</option>
+          <option value="layanan">Layanan administrasi</option><option value="perilaku">Perilaku atau etika</option><option value="lain" selected>Lainnya</option></select></div>
+      <p class="ket" id="k_adu_ket" hidden>Nama dan email boleh dikosongkan. Setelah terkirim Anda mendapat <b>kode lacak</b> untuk melihat
+        status dan tindak lanjutnya tanpa membuka identitas. Untuk kekerasan seksual, hubungi juga Satgas PPKS universitas.</p>
       <div class="fld"><label for="k_isi">Isi</label>
         <textarea id="k_isi" maxlength="3000" required></textarea><div class="hitung" id="k_hitung">0 / 3000</div></div>
       <div class="dua">
@@ -190,12 +221,29 @@
       <div class="jebakan" aria-hidden="true"><label for="k_situs">Situs web</label><input id="k_situs" type="text" tabindex="-1" autocomplete="off"></div>
       <button type="submit" class="kirim" id="k_kirim">Kirim</button> <span class="msg" id="k_msg" role="status"></span>
     </form>
+    <div class="kode-lacak" id="k_kode" hidden></div>
+  </section>
+
+  <section id="lacak">
+    <h2 class="besar">Lacak kiriman</h2>
+    <p class="ket">Tulis kode lacak yang Anda terima saat mengirim pertanyaan, masukan, atau pengaduan, melamar
+      <a href="asisten.html">asisten</a>, atau mengajukan <a href="pinjam-alat.html">peminjaman alat laboratorium</a>.</p>
+    <form class="form lacak" id="frmLacak" novalidate>
+      <input id="l_kode" maxlength="12" autocomplete="off" placeholder="mis. M7KQ2X9PRT" aria-label="Kode lacak">
+      <button type="submit" class="kirim">Lacak</button></form>
+    <div id="l_hasil" role="status"></div>
+  </section>
+
+  <section id="tindakan" hidden>
+    <h2 class="besar">Masukan Anda, tindakan kami</h2>
+    <div id="tindakan_isi"></div>
   </section>
 
   <footer>Pertanyaan tentang isi berkas: hubungi sekretariat program studi.
     · <a href="kurikulum.html">Kurikulum</a> · <a href="privasi.html">Kebijakan privasi</a></footer>
 </main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -211,7 +259,7 @@ addEventListener('error', function (e) {
 </script>
 <script type="module">
 // Kepala dan kaki bersama situs umum (pemilik 2026-11-19, tahap 2).
-import { pasangKerangka } from './kerangka.js?v=2026-11-25-65047c';
+import { pasangKerangka } from './kerangka.js?v=8a0108c5';
 pasangKerangka({ aktif: 'mahasiswa', muat: true });
 // Layanan mahasiswa, tanpa masuk akun (pemilik 2026-11-16). Alamat tetap layanan-mahasiswa.html supaya tautan lama tidak putus.
 //   Berkas: dipilih admin per dokumen pustaka (Data prodi > Dokumen, centang "Mahasiswa"); dokumen_mahasiswa() (76)
@@ -220,8 +268,9 @@ pasangKerangka({ aktif: 'mahasiswa', muat: true });
 //   Tanya-jawab: tanya_jawab_publik() (78), disusun admin di kelola-layanan-mahasiswa.html.
 //   Kiriman: kirim_masukan_mahasiswa() (78) ke kotak masuk tertutup; kolom k_situs adalah jebakan bot.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { infoJenis } from './rencana-bukti.js?v=2026-11-25-65047c';
-import { pasangPembimbing } from './pembimbing.js?v=2026-11-25-65047c';
+import { infoJenis } from './rencana-bukti.js?v=77125d79';
+import { pasangPembimbing } from './pembimbing.js?v=b21b8053';
+import { lacakSemua, htmlLacak } from './lacak.js?v=92975f1d';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -368,14 +417,66 @@ $('frm').addEventListener('submit', async e => {
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return tulis('buruk', 'Alamat email tidak sah (atau kosongkan).');
   const jenis = document.querySelector('input[name="jenis"]:checked').value;
   $('k_kirim').disabled = true; tulis('', 'Mengirim…');
-  const { error } = await sb.rpc('kirim_masukan_mahasiswa', { p_jenis: jenis, p_isi: isi,
-    p_nama: $('k_nama').value.trim() || null, p_email: email || null, p_jebakan: $('k_situs').value || null });
+  // 193: kategori untuk masukan/pengaduan; fungsi mengembalikan kode lacak (versi lama mengembalikan 'ok').
+  const { data: kode, error } = await sb.rpc('kirim_masukan_mahasiswa', { p_jenis: jenis, p_isi: isi,
+    p_nama: $('k_nama').value.trim() || null, p_email: email || null, p_jebakan: $('k_situs').value || null,
+    ...(jenis === 'tanya' ? {} : { p_kategori: $('k_kat').value }) });
   $('k_kirim').disabled = false;
   if (error) return tulis('buruk', 'Gagal mengirim: ' + error.message);
   $('k_isi').value = ''; $('k_hitung').textContent = '0 / 3000';
   tulis('ok', jenis === 'tanya'
     ? `Terima kasih, pertanyaan terkirim ke program studi.${email ? ' Balasan akan dikirim ke email Anda.' : ' Pertanyaan yang sering muncul dijawab di Tanya-jawab.'}`
+    : jenis === 'pengaduan' ? 'Terima kasih, pengaduan Anda terkirim dan hanya dibaca Kaprodi dan Gugus Kendali Mutu.'
     : 'Terima kasih, masukan Anda terkirim ke program studi.');
+  if (/^[A-Z0-9]{10}$/.test(kode || '')) {
+    $('k_kode').hidden = false;
+    $('k_kode').innerHTML = `Kode lacak Anda: <b>${esc(kode)}</b> <button type="button" class="b" id="k_salin">Salin</button>
+      <span class="ket">Simpan kode ini; status dan tindak lanjutnya bisa dilihat di <a href="#lacak">Lacak kiriman</a>.</span>`;
+    $('k_salin').onclick = () => navigator.clipboard?.writeText(kode).then(() => { $('k_salin').textContent = 'Tersalin'; }, () => {});
+  }
+});
+const tampilJenis = () => {
+  const j = document.querySelector('input[name="jenis"]:checked').value;
+  $('k_kat_f').hidden = j === 'tanya'; $('k_adu_ket').hidden = j !== 'pengaduan';
+};
+document.querySelectorAll('input[name="jenis"]').forEach(r => r.addEventListener('change', tampilJenis));
+
+// ---------------------------------------------------------------- lacak dan rekap tindakan (193)
+const LABEL_JENIS = { tanya: 'Pertanyaan', masukan: 'Masukan', pengaduan: 'Pengaduan' };
+const LABEL_KAT = { perkuliahan: 'perkuliahan dan penilaian', fasilitas: 'fasilitas dan sarana', layanan: 'layanan administrasi',
+  perilaku: 'perilaku atau etika', lain: 'lainnya' };
+const tglId = iso => iso ? new Date(String(iso).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
+$('frmLacak').addEventListener('submit', async e => {
+  e.preventDefault();
+  const kode = $('l_kode').value.trim().toUpperCase(), out = $('l_hasil');
+  if (!/^[A-Z0-9]{10}$/.test(kode)) { out.innerHTML = '<p class="msg buruk">Kode lacak terdiri atas 10 huruf/angka.</p>'; return; }
+  out.innerHTML = '<p class="ket">Mencari…</p>';
+  // Satu kotak untuk semua kode lacak (pemilik 2026-11-28): kiriman (193), lamaran asisten (202), peminjaman alat (204).
+  out.innerHTML = htmlLacak(await lacakSemua(sb, kode));
+});
+// Nilai kepuasan layanan (194): rerata per jenis 12 bulan, tanpa komentar; tanpa patch = tidak tampil.
+const NAMA_LAYANAN = { kp: 'Kerja praktik', lomba: 'Laporan lomba', surat: 'Surat', ta: 'Seminar/sidang TA', luaran: 'Publikasi/luaran',
+  yudisium: 'Yudisium', kabar: 'Kabar kegiatan' };
+sb.rpc('rekap_nilai_layanan_publik').then(({ data: r, error }) => {
+  if (error || !r || !r.n) return;
+  $('tindakan').hidden = false;
+  $('tindakan').insertAdjacentHTML('beforeend', `<h3>Kepuasan layanan</h3>
+    <p class="ket">Nilai 1–5 dari mahasiswa setelah pengajuannya selesai, sejak ${esc(tglId(r.dari))}: rata-rata
+      <b>${String(r.rerata).replace('.', ',')}</b> dari ${r.n} penilaian.</p>
+    <div class="tabel-gulir"><table><thead><tr><th>Layanan</th><th>Penilai</th><th>Rata-rata</th></tr></thead><tbody>${r.per_jenis.map(x =>
+      `<tr><td>${esc(NAMA_LAYANAN[x.jenis] || x.jenis)}</td><td>${x.n}</td><td>${String(x.rerata).replace('.', ',')}</td></tr>`).join('')}</tbody></table></div>`);
+});
+sb.rpc('rekap_masukan_publik').then(({ data: r, error }) => {
+  if (error || !r) return;   // tanpa patch 193 bagian ini tidak tampil
+  const nonTanya = (r.per_jenis || []).filter(x => x.jenis !== 'tanya');
+  if (!nonTanya.length && !(r.tindakan || []).length) return;
+  $('tindakan').hidden = false;
+  $('tindakan_isi').innerHTML = `<p class="ket">Masukan dan pengaduan sejak ${esc(tglId(r.dari))}, tanpa isi dan identitas pengirim.</p>
+    <div class="tabel-gulir"><table><thead><tr><th>Jenis</th><th>Masuk</th><th>Selesai</th><th>Diproses</th><th>Rerata hari sampai selesai</th></tr></thead>
+    <tbody>${nonTanya.map(x => `<tr><td>${esc(LABEL_JENIS[x.jenis])}</td><td>${x.masuk}</td><td>${x.selesai}</td><td>${x.proses}</td>
+      <td>${x.rerata_hari ?? '–'}</td></tr>`).join('')}</tbody></table></div>
+    ${(r.tindakan || []).length ? `<h3>Tindakan yang sudah dilakukan</h3><ul class="tindakan">${r.tindakan.map(t =>
+      `<li><span class="ket">${esc(tglId(t.tanggal))} · ${esc(LABEL_JENIS[t.jenis] || t.jenis)}${t.kategori ? `, ${esc(LABEL_KAT[t.kategori] || t.kategori)}` : ''}</span><br>${esc(t.tindak)}</li>`).join('')}</ul>` : ''}`;
 });
 </script>
 </body>

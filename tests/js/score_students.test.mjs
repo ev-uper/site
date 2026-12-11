@@ -82,6 +82,17 @@ test('butir 45: PTW = b/a on cohort row TS-3 (entry 2022)', () => {
   assert.equal(F.run('butir45', { D: kohort(20), TS }), 4);  // 50%
   assert.equal(F.run('butir45', { D: kohort(0), TS }), 0);
 });
+test('butir 45: TS belum berakhir -> keterangan + pembanding angkatan sebelumnya, skor tetap (pemilik 2026-11-26)', () => {
+  const D = { akreditasi: { kohort: [
+    { tahun_masuk: 2023, masuk: 56, lulus: 0, lulus_3_5_sd_4_5: 0, ms_tertimbang: 0 },
+    { tahun_masuk: 2022, masuk: 45, lulus: 19, lulus_3_5_sd_4_5: 19, ms_tertimbang: 4 },
+  ] } };
+  assert.equal(F.run('butir45', { D, TS: 2027, HARI: '2026-11-26' }), 0);
+  assert.match(F.KARTU, /belum berakhir/);
+  assert.match(F.KARTU, /angkatan 2022, baris TS-3 pada TS 2025\/2026: 19\/45 = 42[.,]22%/);
+  F.run('butir45', { D, TS: 2027, HARI: '2027-09-01' });          // TS sudah berakhir: tanpa keterangan
+  assert.doesNotMatch(F.KARTU, /belum berakhir/);
+});
 
 test('butir 45: falls back to TA on-time percentage', () => {
   const D = { akreditasi: { kohort: [], ta: [

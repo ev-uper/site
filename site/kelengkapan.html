@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -49,6 +49,49 @@
   .hanya-belum .item.selesai-baris{display:none}
   @media (max-width:640px){.item{grid-template-columns:82px 1fr}.angka{text-align:left}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="data-lkps.js?v=0dfc0ced">
+<link rel="modulepreload" href="led-narasi.js?v=8532eeb0">
+<link rel="modulepreload" href="tinjauan-rps.js?v=81036157">
+<link rel="modulepreload" href="kelengkapan.js?v=1ac1fb6b">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="capaian-iku.js?v=ecc1dad4">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="rps-integrasi.js?v=274ac3f9">
+<link rel="modulepreload" href="dosen-hitung.js?v=e9557bcc">
+<link rel="modulepreload" href="led-isi.js?v=4b25cf94">
+<link rel="modulepreload" href="butir-manual.js?v=9c507c4b">
+<link rel="modulepreload" href="butir-data.js?v=1200f2d8">
+<link rel="modulepreload" href="led-saran.js?v=eac1f8f6">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="dokumen-instrumen.js?v=b440b487">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="iku-otomatis.js?v=8e668ac6">
+<link rel="modulepreload" href="rps.js?v=02f2b859">
+<link rel="modulepreload" href="pustaka-dokumen.js?v=e123ad65">
+<link rel="modulepreload" href="profil-dosen.js?v=6f0ff5d0">
+<link rel="modulepreload" href="sitasi.js?v=71eefb0e">
+<link rel="modulepreload" href="led-modul.js?v=2c2dd604">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/butir-manual.js?v=445a619d">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/dokumen.js?v=29bfb75b">
+<link rel="modulepreload" href="tracer-skor.js?v=deb722cf">
+<link rel="modulepreload" href="tautan-privat.js?v=33709f7b">
+<link rel="modulepreload" href="sidik-berkas.js?v=d46cd1c6">
+<link rel="modulepreload" href="ujian.js?v=88f60e83">
+<link rel="modulepreload" href="sdm.js?v=f26b70d9">
+<link rel="modulepreload" href="lab.js?v=5c609717">
+<link rel="modulepreload" href="pemangku.js?v=5c2b222e">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -57,7 +100,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip (mis. modul lama dari cache bercampur dengan
 // halaman baru) ditampilkan sebagai pesan, bukan halaman kosong.
@@ -74,14 +118,14 @@ addEventListener('error', function (e) {
 </script>
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang, bolehBuka } from './menu.js?v=2026-11-25-65047c';
-import { ambilDaftarLKPS } from './data-lkps.js?v=2026-11-25-65047c';
-import { bagianNarasi, ambilNarasi, ambilPenugasan } from './led-narasi.js?v=2026-11-25-65047c';
-import { bacaTinjauan, unsurDariTinjauan } from './tinjauan-rps.js?v=2026-11-25-65047c';
-import { TAB_AKTIF, konteksNarasi, rekapKelengkapan, tugasPerPihak, namaButir } from './kelengkapan.js?v=2026-11-25-65047c';
-import { PIHAK } from './unsur-butir.js?v=2026-11-25-65047c';
-import { BUTIR_LAM_TEKNIK } from './bobot.js?v=2026-11-25-65047c';
-import { denganOtomatis, muatTambahan, denganTambahan } from './capaian-iku.js?v=2026-11-25-65047c';
+import { gerbang, bolehBuka } from './menu.js?v=58d7d84a';
+import { ambilDaftarLKPS } from './data-lkps.js?v=0dfc0ced';
+import { bagianNarasi, ambilNarasi, ambilPenugasan } from './led-narasi.js?v=8532eeb0';
+import { bacaTinjauan, unsurDariTinjauan } from './tinjauan-rps.js?v=81036157';
+import { TAB_AKTIF, konteksNarasi, rekapKelengkapan, tugasPerPihak, namaButir } from './kelengkapan.js?v=1ac1fb6b';
+import { PIHAK } from './unsur-butir.js?v=caeae63e';
+import { BUTIR_LAM_TEKNIK } from './bobot.js?v=5a460c17';
+import { denganOtomatis, muatTambahan, denganTambahan } from './capaian-iku.js?v=ecc1dad4';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -108,18 +152,22 @@ async function mulai(){
   if (!saya) return;
   $('hSub').textContent = `Masuk sebagai ${saya.nama} · dihitung saat halaman dibuka`;
   const baca = async t => (await sb.from(t).select('*')).data || [];
-  const [r, daftar, narasi, tugas, dosen, butirBukti, pengaturan, karyaBukti, karya, jumlah] = await Promise.all([
+  // Kecepatan (2026-12-03, tahap 2): tambahan IKU, rekap evaluasi, dan tinjauan RPS ikut kelompok ini (dulu tiga gelombang sesudahnya).
+  const [r, daftar, narasi, tugas, dosen, butirBukti, pengaturan, karyaBukti, karya, jumlah, tambahan, rekapEvaluasi, tinjau] = await Promise.all([
     fetch('data.json', {cache: 'no-cache'}), ambilDaftarLKPS(sb), ambilNarasi(sb), ambilPenugasan(sb), baca('dosen'), baca('butir_bukti'),
     baca('pengaturan'), baca('karya_bukti'), (async () => (await sb.from('karya').select('id,status,bukti_url').limit(5000)).data || [])(),
-    Promise.all(TAB_AKTIF.map(async ([, t]) => [t, await jumlahBaris(t)])).then(Object.fromEntries)]);
+    Promise.all(TAB_AKTIF.map(async ([, t]) => [t, await jumlahBaris(t)])).then(Object.fromEntries),
+    muatTambahan(sb),
+    // null = fungsi belum ada (patch 68 belum dijalankan): baris evaluasi tidak tampil.
+    sb.rpc('rekap_evaluasi').then(x => x.error ? null : (x.data || []), () => null),
+    bacaTinjauan(sb)]);
   const D = await r.json();
-  const DT = denganTambahan(D, await muatTambahan(sb));   // kurikulum + rekap EDOM (sumber otomatis)
+  const DT = denganTambahan(D, tambahan);   // kurikulum + rekap EDOM (sumber otomatis)
   const C = konteksNarasi(D, daftar);
   const hasil = rekapKelengkapan({ kelompok: bagianNarasi(C), narasi, tugas, tim: daftar.tim, dosen, jumlah,
     dokumen: daftar.dokumen, butirBukti, pengaturan, karya, karyaBukti, ts: C.ts,
     targetIKU: (daftar.target || []).map(x => denganOtomatis(x, DT)),
-    // null = fungsi belum ada (patch 68 belum dijalankan): baris evaluasi tidak tampil.
-    rekapEvaluasi: await sb.rpc('rekap_evaluasi').then(x => x.error ? null : (x.data || []), () => null) });
+    rekapEvaluasi });
   $('isi').innerHTML = `<div class="ringkas"><b>${hasil.selesai} dari ${hasil.total} selesai</b>
       <div class="bar"><i style="width:${hasil.selesai / hasil.total * 100}%"></i></div>
       <label><input type="checkbox" id="hanya"> Tampilkan yang belum selesai saja</label></div>
@@ -130,7 +178,7 @@ async function mulai(){
       ${g.butir.map(b => htmlItem(b, saya)).join('')}</section>`).join('')}</div>`;
   $('hanya').onchange = e => $('daftar').classList.toggle('hanya-belum', e.target.checked);
   // Tugas per pihak: unsur penilaian yang belum berbukti, per penanggung jawab.
-  const tugasPihak = tugasPerPihak(butirBukti, unsurDariTinjauan(await bacaTinjauan(sb)).unsur.map(n => `15|${n}`));
+  const tugasPihak = tugasPerPihak(butirBukti, unsurDariTinjauan(tinjau).unsur.map(n => `15|${n}`));
   let pihak = Object.keys(PIHAK).find(k => tugasPihak[k].length) || 'P';
   const gambarTugas = () => {
     const xs = tugasPihak[pihak];

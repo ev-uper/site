@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -49,6 +49,19 @@
   details.alat-admin summary{cursor:pointer;font-weight:600}
   @media(max-width:700px){.wrap{padding-left:16px;padding-right:16px}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="evaluasi-pembelajaran.js?v=31901a2f">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -57,7 +70,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -76,10 +90,11 @@ addEventListener('error', function (e) {
 // Admin: rekap EDOM dari kampus, ambang, semua baris. Pimpinan: semua (baca). Dosen: mata kuliahnya
 // sendiri (refleksi RPS dan metode, tindak lanjut). PJ: tindak lanjut yang ditugaskan. Semua: rekap prodi.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { bolehMutu } from './koordinator.js?v=2026-11-25-65047c';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { SEMESTER, AMBANG_BAWAAN, RPS, STATUS_TINDAK, angka, semesterKini, urutSemester, bacaTempelEDOM, cplPerMK, statusEvaluasi, rekapSemester }
-  from './evaluasi-pembelajaran.js?v=2026-11-25-65047c';
+import { bolehMutu } from './koordinator.js?v=297d7de1';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { SEMESTER, AMBANG_BAWAAN, RPS, STATUS_TINDAK, angka, semesterKini, urutSemester, bacaTempelEDOM, cplPerMK, statusEvaluasi, rekapSemester,
+  barisEvaluasiDariKelas }
+  from './evaluasi-pembelajaran.js?v=31901a2f';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -121,10 +136,11 @@ function htmlAdmin(){
   // Terbuka bila semester belum punya baris; setelah itu mengikuti klik admin (tetap terbuka saat halaman digambar ulang).
   const buka = ALAT_BUKA ?? !D.evaluasi.some(e => e.tahun_akademik === PILIH.ta && e.semester === PILIH.sm);
   return `<section class="kartu"><details class="alat-admin" id="alatAdmin"${buka ? ' open' : ''}>
-    <summary>Alat admin: siapkan baris, tempel rekap EDOM, ambang</summary>
-    <h3>1. Siapkan baris dari daftar kelas CPL</h3>
-    <p class="ket">Satu baris per mata kuliah dan dosen pengampu dari <b>Berkas nilai CPL › daftar kelas</b> ${esc(PILIH.ta)} ${esc(PILIH.sm)}, supaya dosen bisa
-      mengisi refleksi sebelum rekap EDOM datang. Baris yang sudah ada tidak berubah.</p>
+    <summary><h2 style="display:inline;font:inherit;color:inherit;margin:0">Alat admin: siapkan baris, tempel rekap EDOM, ambang</h2></summary>
+    <h3>1. Siapkan baris dari Penyusunan kelas</h3>
+    <p class="ket">Satu baris per mata kuliah dan dosen dari <b>Penyusunan kelas</b> ${esc(PILIH.ta)} ${esc(PILIH.sm)}: semua dosen kelas, termasuk anggota
+      team teaching dan dosen luar DTPS (DT/DTT), supaya dosen bisa mengisi refleksi sebelum rekap EDOM datang. Semester yang belum punya kelas di
+      Penyusunan kelas memakai <b>Berkas nilai CPL › daftar kelas</b> (dosen dikenali dari email). Baris yang sudah ada tidak berubah.</p>
     <p><button class="b" id="siapkan">Siapkan dari daftar kelas</button><span class="msg" id="mSiapkan"></span></p>
     <h3>2. Tempel rekap EDOM dari kampus</h3>
     <p class="ket">Salin tabel dari Excel lalu tempel di sini. Kolom: <b>kode MK</b>, <b>dosen</b> (email, NIDN, atau nama persis seperti di Kelola dosen),
@@ -133,7 +149,7 @@ function htmlAdmin(){
     <textarea id="tempel" rows="5" placeholder="SI2101&#9;ani@kampus.ac.id&#9;3,45&#9;40"></textarea>
     <p><button class="b" id="periksa">Periksa</button></p><div id="pratinjau"></div>
     <h3>3. Ambang perlu tindak lanjut</h3>
-    <p>EDOM di bawah <input type="number" id="ambang" min="0" max="4" step="0.05" value="${AMBANG}" style="width:80px">
+    <p>EDOM di bawah <input type="number" id="ambang" aria-label="Ambang EDOM" min="0" max="4" step="0.05" value="${AMBANG}" style="width:80px">
       <button class="b" id="simpanAmbang">Simpan ambang</button><span class="msg" id="mAmbang"></span></p>
     <p class="ket">Selain EDOM, baris juga ditandai bila ada CPL kelas yang belum tercapai (dari ringkasan CPL) atau dosen menilai pelaksanaan tidak sesuai RPS.</p>
   </details></section>`;
@@ -290,6 +306,23 @@ async function simpanTempel(){
 async function siapkanBaris(){
   ALAT_BUKA = true;
   tulis('mSiapkan', '', 'Membaca daftar kelas…');
+  const ada = new Set(D.evaluasi.filter(e => e.tahun_akademik === PILIH.ta && e.semester === PILIH.sm).map(e => `${String(e.kode_mk).toUpperCase()}|${e.dosen_id}`));
+  // Penyusunan kelas (136) lebih dulu: semua dosen kelas lewat dosen_id, termasuk dosen luar DTPS tanpa email (208).
+  const kk = await sb.from('kelas_kuliah').select('id,kurikulum,kode_mk,kelas').eq('tahun_akademik', PILIH.ta).eq('semester', PILIH.sm);
+  if (!kk.error && (kk.data || []).length) {
+    const [kd, mk] = await Promise.all([sb.from('kelas_dosen').select('kelas_id,dosen_id').in('kelas_id', kk.data.map(k => k.id)),
+      sb.from('ref_mata_kuliah').select('kurikulum,kode,nama')]);
+    const e = kd.error || mk.error;
+    if (e) return tulis('mSiapkan', 'buruk', 'Penyusunan kelas tidak terbaca: ' + e.message);
+    const r = barisEvaluasiDariKelas({ ta: PILIH.ta, sm: PILIH.sm, kelas: kk.data, kd: kd.data || [], mk: mk.data || [], ada });
+    const catatan = r.tanpaDosen.length ? `; ${r.tanpaDosen.length} kelas belum punya dosen di Penyusunan kelas (${r.tanpaDosen.join(', ')})` : '';
+    if (!r.baru.length) return tulis('mSiapkan', '', `Tidak ada baris baru dari ${r.kelas} kelas di Penyusunan kelas${catatan}.`);
+    const { error: e2 } = await sb.from('evaluasi_mk').insert(r.baru.map(x => ({ ...x, ...jejak() })));
+    if (e2) return tulis('mSiapkan', 'buruk', 'Gagal: ' + e2.message);
+    await muat();
+    return tulis('mSiapkan', 'ok', `${r.baru.length} baris disiapkan dari Penyusunan kelas${catatan}.`);
+  }
+  // Semester tanpa kelas di Penyusunan kelas: daftar kelas nilai CPL (dosen dikenali dari email), seperti sebelumnya.
   const { data, error } = await sb.from('cpl_kelas').select('kode_mk,nama_mk,dosen_email').eq('tahun_akademik', PILIH.ta).eq('semester', PILIH.sm);
   if (error) return tulis('mSiapkan', 'buruk', 'Daftar kelas tidak terbaca: ' + error.message);
   const per = new Map(), tak = new Set();
@@ -298,7 +331,6 @@ async function siapkanBaris(){
     if (!d) { tak.add(k.dosen_email); continue; }
     per.set(`${k.kode_mk}|${d.id}`, { tahun_akademik: PILIH.ta, semester: PILIH.sm, kode_mk: String(k.kode_mk).toUpperCase(), nama_mk: k.nama_mk || null, dosen_id: d.id, ...jejak() });
   }
-  const ada = new Set(D.evaluasi.filter(e => e.tahun_akademik === PILIH.ta && e.semester === PILIH.sm).map(e => `${e.kode_mk}|${e.dosen_id}`));
   const baru = [...per.values()].filter(r => !ada.has(`${r.kode_mk}|${r.dosen_id}`));
   if (!baru.length) return tulis('mSiapkan', '', `Tidak ada baris baru dari ${data?.length || 0} kelas${tak.size ? `; email tak dikenal: ${[...tak].join(', ')}` : ''}.`);
   const { error: e2 } = await sb.from('evaluasi_mk').insert(baru);

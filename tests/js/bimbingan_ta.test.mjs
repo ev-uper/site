@@ -48,3 +48,12 @@ test('Tugas saya: konfirmasi catatan bimbingan; tenggat 14 hari sejak catatan te
   assert.deepEqual(t.map(x => [x.judul, x.rinci, x.href, x.hari]), [
     ['Konfirmasi 3 catatan bimbingan TA', 'Ani (2), Budi (1)', 'bimbingan-ta.html#menunggu-konfirmasi', 4]]);
 });
+
+// 226 (pemilik 2026-11-30): teks syarat bimbingan KP.
+test('teksSyaratKP: minimal, dikecualikan, cukup', async () => {
+  const { teksSyaratKP } = await import('../../site/bimbingan-ta.js');
+  assert.equal(teksSyaratKP({ minimal: 0 }), 'Tanpa syarat jumlah bimbingan.');
+  assert.match(teksSyaratKP({ minimal: 4, diperiksa: false }), /tidak menjadi syarat/);
+  assert.match(teksSyaratKP({ minimal: 4, terhitung: 2, diperiksa: true, cukup: false }), /^2 dari minimal 4 bimbingan terkonfirmasi; syarat/);
+  assert.match(teksSyaratKP({ minimal: 4, terhitung: 4, diperiksa: true, cukup: true }), /\(cukup\)/);
+});

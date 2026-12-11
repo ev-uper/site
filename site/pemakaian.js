@@ -37,3 +37,24 @@ export function gabungPemakaian(modul = [], rekap = {}, publik = HALAMAN_PUBLIK)
   baris.forEach(b => { ringkas[b.status]++; });
   return { menu: baris, lain, ringkas };
 }
+
+// Keterlibatan dosen (236, pemilik 2026-12-01; butir 4 dan 56 LAM Teknik): satu baris per dosen aktif, dengan alasan perlu
+// perhatian. aktivitas = pemakaian_dosen(); dosen = [{id, nama}]; konfirmasi = Set dosen_id yang mengonfirmasi jadwal berhalangan
+// semester ini (null = tidak terbaca); wali = perwalian_daftar semester ini; menunggu = [{dosen_id, lewat}] pengajuan yang menunggu
+// dosen itu (lewat = melewati target hari kerja).
+export function keterlibatanDosen({ aktivitas = [], dosen = [], konfirmasi = null, wali = [], menunggu = [] } = {}){
+  const nama = new Map(dosen.map(d => [d.id, d.nama]));
+  return aktivitas.map(a => {
+    const w = wali.filter(r => r.wali_id === a.dosen_id), belumW = w.filter(r => r.pertemuan < r.minimal).length;
+    const m = menunggu.filter(x => x.dosen_id === a.dosen_id), lewat = m.filter(x => x.lewat).length;
+    const konf = konfirmasi ? konfirmasi.has(a.dosen_id) : null;
+    const perhatian = [];
+    if (!a.pernah_masuk) perhatian.push('belum pernah masuk');
+    else if (!a.hari_aktif_30) perhatian.push('tidak membuka ruang kerja 30 hari terakhir');
+    if (konf === false) perhatian.push('jadwal berhalangan belum dikonfirmasi');
+    if (belumW) perhatian.push(`perwalian: ${belumW} mahasiswa belum mencapai minimal pertemuan`);
+    if (lewat) perhatian.push(`${lewat} pengajuan menunggu melewati target`);
+    return { id: a.dosen_id, nama: nama.get(a.dosen_id) || '?', terakhir: a.terakhir || null, hari30: a.hari_aktif_30 || 0,
+      pernah: !!a.pernah_masuk, konfirmasi: konf, wali: w.length, waliBelum: belumW, menunggu: m.length, lewat, perhatian };
+  }).sort((x, y) => y.perhatian.length - x.perhatian.length || String(x.nama).localeCompare(String(y.nama), 'id'));
+}

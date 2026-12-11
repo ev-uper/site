@@ -5,7 +5,7 @@
 // disunting admin per survei; pengguna lulusan memakai 7 aspek resmi 6.g.2.
 // 2026-11-13 (pemilik): templat per kelompok menjawab butir LAM (bagian + butir per pertanyaan),
 // tracer memuat pertanyaan inti DIKTI, dan semua teks bisa dwibahasa (instal-lengkap.sql).
-import { ASPEK_KEPUASAN } from './butir-manual.js?v=2026-11-25-65047c';
+import { ASPEK_KEPUASAN } from './butir-manual.js?v=9c507c4b';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -75,6 +75,9 @@ export const BAGIAN = {
   instansi: ['Profil instansi', 'About your organisation'],
   kinerja_lulusan: ['Kinerja lulusan', 'Graduate performance'],
   kurikulum: ['Kurikulum dan kompetensi', 'Curriculum and competencies'],
+  // Penilaian CPL (pemilik 2026-11-27): dua langkah terpisah supaya pertanyaan "penting" dan "dikuasai" tidak tertukar.
+  cpl_penting: ['Kemampuan lulusan: tingkat kepentingan', 'Graduate outcomes: importance'],
+  cpl_kuasai: ['Kemampuan lulusan: tingkat penguasaan', 'Graduate outcomes: attainment'],
   masukan: ['Masukan', 'Feedback'],
 };
 export const labelBagian = (b, en = false) => BAGIAN[b] ? BAGIAN[b][en ? 1 : 0] : String(b || '').replace(/_/g, ' ');
@@ -336,6 +339,162 @@ const TEMPLAT = {
       { ...SARAN, butir: ['2', '48'] }])],
 };
 export const templatSurvei = k => (TEMPLAT[k] || []).map(q => JSON.parse(JSON.stringify(q)));
+/** Batas pertanyaan per survei (instal-lengkap.sql: 60 -> 100 untuk bagian CPL, pemilik 2026-11-27). */
+export const MAKS_PERTANYAAN = 100;
+
+// ---------------------------------------------------------------------------------------------
+// Penilaian CPL dan kebutuhan kompetensi (pemilik 2026-11-27: survei pemangku dipakai juga untuk pengembangan
+// kurikulum). Per CPL kurikulum aktif, skala 1-5 (pola f17 DIKTI): "penting" (dunia kerja/instansi) dan/atau
+// "dikuasai" (oleh responden/lulusan), tergantung kelompok. Jenis "pilihan" (opsi 1-5) sehingga tidak perlu jenis
+// baru di survei_kirim. Kunci tambahan: cpl (kode), cpl_sisi ('penting' | 'kuasai'). Butir 12-13 (masukan pemangku
+// untuk kurikulum); kesenjangan dihitung kesenjanganCPL().
+// ---------------------------------------------------------------------------------------------
+export const SISI_CPL = { mahasiswa: ['kuasai'], alumni: ['penting', 'kuasai'], pengguna: ['penting', 'kuasai'],
+  mitra: ['penting'], dosen: ['kuasai'] };
+const BATANG_CPL = {
+  penting: {
+    alumni: ['Dalam pekerjaan Anda saat ini, seberapa penting kemampuan berikut?', 'In your current job, how important is each outcome?'],
+    pengguna: ['Bagi instansi Anda, seberapa penting kemampuan berikut dimiliki lulusan prodi ini?',
+      'For your organisation, how important is each outcome for graduates of this study programme?'],
+    mitra: ['Bagi organisasi Anda, seberapa penting kemampuan berikut dimiliki lulusan prodi ini?',
+      'For your organisation, how important is each outcome for graduates of this study programme?'] },
+  kuasai: {
+    mahasiswa: ['Seberapa besar Anda telah menguasai kemampuan berikut?', 'How well have you attained each outcome?'],
+    alumni: ['Saat lulus, seberapa besar Anda menguasai kemampuan berikut?', 'At graduation, how well had you attained each outcome?'],
+    pengguna: ['Seberapa besar lulusan kami yang bekerja di instansi Anda menguasai kemampuan berikut?',
+      'How well do our graduates working in your organisation demonstrate each outcome?'],
+    dosen: ['Menurut Anda, seberapa besar mahasiswa tingkat akhir telah mencapai kemampuan berikut?',
+      'In your view, how well have final-year students attained each outcome?'] } };
+const UJUNG_CPL = { penting: [['Tidak penting', 'Sangat penting'], ['Not important', 'Very important']],
+  kuasai: [['Sangat rendah', 'Sangat tinggi'], ['Very low', 'Very high']] };
+const kodeIdCpl = k => String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+export const KEBUTUHAN_OPSI = ['BIM dan pemodelan digital', 'Analisis data dan pemrograman', 'Infrastruktur energi dan energi terbarukan',
+  'Keberlanjutan dan perubahan iklim', 'Manajemen proyek dan kontrak', 'K3 konstruksi', 'Sertifikasi profesi (SKK, insinyur)',
+  'Bahasa Inggris teknis', 'Kewirausahaan', 'Lainnya'];
+const KEBUTUHAN_OPSI_EN = ['BIM and digital modelling', 'Data analysis and programming', 'Energy infrastructure and renewables',
+  'Sustainability and climate change', 'Project and contract management', 'Construction safety (K3)', 'Professional certification',
+  'Technical English', 'Entrepreneurship', 'Other'];
+
+/** Pertanyaan CPL untuk satu kelompok. cpl: [{kode, rumusan, rumusan_en}] urut kurikulum. Kosong bila kelompok tanpa sisi. */
+export function pertanyaanCPL(cpl, kelompok){
+  const out = [];
+  for (const sisi of SISI_CPL[kelompok] || []) {
+    const [b, bEn] = BATANG_CPL[sisi][kelompok], [u, uEn] = UJUNG_CPL[sisi];
+    (cpl || []).forEach((c, i) => out.push({ id: `cpl_${kodeIdCpl(c.kode)}_${sisi === 'penting' ? 'p' : 'k'}`, aspek: `cpl_${sisi}`,
+      teks: `CPL-${c.kode}: ${String(c.rumusan || '').trim()}`, teks_en: `PLO ${c.kode}: ${String(c.rumusan_en || c.rumusan || '').trim()}`,
+      jenis: 'pilihan', opsi: LIMA, opsi_en: LIMA, ujung: u, ujung_en: uEn, cpl: String(c.kode), cpl_sisi: sisi,
+      bagian: `cpl_${sisi}`, butir: ['12', '13'],
+      ...(i ? {} : { ket: `${b} Skala 1 sampai 5.`, ket_en: `${bEn} Scale 1 to 5.` }) }));
+  }
+  if (['alumni', 'pengguna', 'mitra'].includes(kelompok)) {
+    out.push(C('kebutuhan', 'kurikulum', 'Kompetensi atau topik yang perlu diperkuat dalam kurikulum (boleh lebih dari satu)',
+      'Competencies or topics the curriculum should strengthen (select all that apply)', KEBUTUHAN_OPSI, KEBUTUHAN_OPSI_EN,
+      { bagian: 'kurikulum', butir: ['12', '13'] }));
+    out.push(T('kebutuhan_lain', 'kurikulum', 'Kompetensi atau topik lain yang dibutuhkan (boleh dikosongkan).',
+      'Other competencies or topics needed (optional).', { bagian: 'kurikulum', butir: ['12', '13'] }));
+  }
+  return out;
+}
+
+/** Kode CPL yang pertanyaannya belum punya rumusan Inggris (teks_en = teks Indonesia karena rumusan_en kosong; pemilik
+ *  2026-11-29: "PLO A: Mampu bertindak etis ..." di survei EN). Urut kemunculan, tanpa ganda. */
+export function cplTanpaEn(pertanyaan){
+  const isi = (t, awal) => String(t || '').replace(awal, '').trim();
+  return [...new Set((pertanyaan || []).filter(q => q.cpl && isi(q.teks_en, /^PLO [^:]*:\s*/) === isi(q.teks, /^CPL-[^:]*:\s*/))
+    .map(q => String(q.cpl)))];
+}
+
+/** Pasang/perbarui bagian CPL di daftar pertanyaan: pertanyaan CPL lama dan "kebutuhan" lama dibuang, yang baru
+ *  disisipkan sebelum bagian masukan (saran) atau di akhir. Pertanyaan lain tidak berubah. */
+export function pasangCPL(pertanyaan, cpl, kelompok){
+  const lain = (pertanyaan || []).filter(q => !q.cpl && !['kebutuhan', 'kebutuhan_lain'].includes(q.id));
+  const baru = pertanyaanCPL(cpl, kelompok);
+  const i = lain.findIndex(q => q.bagian === 'masukan');
+  return i < 0 ? [...lain, ...baru] : [...lain.slice(0, i), ...baru, ...lain.slice(i)];
+}
+
+// Survei kurikulum ringkas (pemilik 2026-11-27): bila CDC tidak bisa menitipkan pertanyaan prodi, prodi menjalankan
+// sendiri survei kurikulum untuk alumni dan pengguna lulusan, SETELAH periode tracer CDC (Juli–Agustus). Tidak mengulang
+// tracer (tanpa waktu tunggu, gaji, dsb.): hanya CPL (pasangCPL), kebutuhan kompetensi, relevansi kurikulum. Pengguna
+// menilai lulusan prodi di instansinya secara keseluruhan (satu isian per atasan/instansi).
+const BIDANG_KERJA = ['Konsultan perencana/pengawas', 'Kontraktor', 'Pemerintahan', 'BUMN/BUMD (termasuk energi)',
+  'Pendidikan atau riset', 'Lainnya'];
+const BIDANG_KERJA_EN = ['Design/supervision consultant', 'Contractor', 'Government', 'State-owned enterprise (incl. energy)',
+  'Education or research', 'Other'];
+const TEMPLAT_KURIKULUM = {
+  alumni: [
+    ...bag('profil', ['12', '13'], [
+      A('tahun_lulus', 'profil', 'Tahun lulus', 'Year of graduation', { min: 2015, max: 2100, wajib: true }),
+      P('status_kerja', 'profil', 'Kegiatan Anda saat ini', 'Your current activity',
+        ['Bekerja', 'Wirausaha', 'Studi lanjut', 'Belum bekerja'], ['Employed', 'Self-employed', 'Further study', 'Not yet employed']),
+      P('bidang_kerja', 'profil', 'Bidang pekerjaan Anda', 'Your field of work', BIDANG_KERJA, BIDANG_KERJA_EN,
+        sy('status_kerja', ['Bekerja', 'Wirausaha']))]),
+    ...bag('kurikulum', ['12', '13'], [
+      Q('relevansi', 'kurikulum', 'Relevansi kurikulum yang Anda pelajari dengan pekerjaan atau studi Anda saat ini',
+        'Relevance of the curriculum you studied to your current work or study'),
+      I('mk_manfaat', 'kurikulum', 'Mata kuliah yang paling bermanfaat bagi pekerjaan Anda (boleh dikosongkan)',
+        'Course most useful for your work (optional)'),
+      I('mk_kurang', 'kurikulum', 'Mata kuliah yang kurang relevan atau perlu diperbarui (boleh dikosongkan)',
+        'Course that is less relevant or should be updated (optional)')]),
+    { ...SARAN, butir: ['12', '13'] }],
+  pengguna: [
+    ...bag('instansi', ['12', '13'], [
+      I('nama_instansi', 'instansi', 'Nama institusi atau perusahaan Anda', 'Name of your organisation', { wajib: true }),
+      P('jenis_instansi', 'instansi', 'Jenis instansi Anda', 'Type of your organisation', JENIS_INSTANSI, JENIS_INSTANSI_EN),
+      A('jumlah_lulusan', 'instansi', 'Perkiraan jumlah lulusan prodi ini di instansi Anda',
+        'Approximate number of our graduates in your organisation', { min: 1, max: 1000 }),
+      I('jabatan', 'instansi', 'Jabatan Anda (boleh dikosongkan)', 'Your position (optional)')]),
+    ...bag('kurikulum', ['7', '13'], [
+      P('kp_magang', 'kurikulum', 'Apakah instansi Anda bersedia menerima mahasiswa kerja praktik/magang?',
+        'Would your organisation host our students for internships?', ['Ya', 'Mungkin', 'Tidak'], ['Yes', 'Maybe', 'No'], { wajib: false })]),
+    { ...SARAN, butir: ['12', '13'] }],
+};
+/** Kelompok yang punya templat survei kurikulum ringkas. */
+export const KELOMPOK_KURIKULUM = Object.keys(TEMPLAT_KURIKULUM);
+/** Templat survei kurikulum ringkas satu kelompok, lengkap dengan bagian CPL (cpl kurikulum terbaru). */
+export const templatKurikulum = (k, cpl) => TEMPLAT_KURIKULUM[k]
+  ? pasangCPL(TEMPLAT_KURIKULUM[k].map(q => JSON.parse(JSON.stringify(q))), cpl, k) : [];
+
+/** Rekap terbit (130) hanya menyimpan id/aspek/teks/jenis/opsi: kunci CPL dipulihkan dari aspek cpl_penting|cpl_kuasai
+ *  dan awalan teks "CPL-<kode>:" (pertanyaanCPL), supaya halaman publik dan laporan tahunan bisa menghitung kesenjangan. */
+export const lengkapiCPL = xs => (xs || []).map(q => {
+  if (q.cpl) return q;
+  const s = /^cpl_(penting|kuasai)$/.exec(q.aspek || ''), k = /^CPL-([^:]+):/.exec(q.teks || '');
+  return s && k ? { ...q, cpl: k[1], cpl_sisi: s[1] } : q;
+});
+
+/** Kesenjangan per CPL dari sebaran opsi {id: {'1': n, ...}} (ringkasLain atau survei_rekap):
+ *  [{kode, teks, penting, n_penting, kuasai, n_kuasai, selisih}] urut pertanyaan; selisih = penting - kuasai (null bila salah satu kosong). */
+export function kesenjanganCPL(pertanyaan, opsi = {}){
+  const per = new Map(), K = ['1', '2', '3', '4', '5'];
+  for (const q of pertanyaan || []) {
+    if (!q.cpl) continue;
+    const c = opsi[q.id] || {}, n = K.reduce((a, k) => a + (+c[k] || 0), 0);
+    const rerata = n ? Math.round(K.reduce((a, k) => a + +k * (+c[k] || 0), 0) / n * 100) / 100 : null;
+    const x = per.get(q.cpl) || { kode: q.cpl, teks: String(q.teks || '').replace(/^CPL-[^:]+:\s*/, ''), penting: null, n_penting: 0,
+      kuasai: null, n_kuasai: 0 };
+    if (q.cpl_sisi === 'penting') Object.assign(x, { penting: rerata, n_penting: n });
+    else Object.assign(x, { kuasai: rerata, n_kuasai: n });
+    per.set(q.cpl, x);
+  }
+  return [...per.values()].map(x => ({ ...x,
+    selisih: x.penting != null && x.kuasai != null ? Math.round((x.penting - x.kuasai) * 100) / 100 : null }));
+}
+
+const escK = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** Tabel kesenjangan CPL (admin dan publik): selisih >= 1 ditandai prioritas. '' bila survei tanpa pertanyaan CPL. */
+export function htmlKesenjangan(xs){
+  if (!xs.length) return '';
+  const f = v => v == null ? '—' : v.toFixed(2).replace('.', ',');
+  const ada = s => xs.some(x => x[s] != null), dua = ada('penting') && ada('kuasai');
+  return `<h3>Kemampuan lulusan (CPL): ${dua ? 'kepentingan dan penguasaan' : ada('penting') ? 'kepentingan' : 'penguasaan'}</h3>
+    <p class="ket">Rata-rata skala 1–5.${dua ? ' Selisih = penting − dikuasai; selisih ≥ 1,00 ditandai ▲ sebagai prioritas pengembangan kurikulum.' : ''}</p>
+    <div class="lebar-tabel"><table><thead><tr><th>CPL</th><th>Rumusan</th>${ada('penting') ? '<th class="n">Penting</th>' : ''}${
+      ada('kuasai') ? '<th class="n">Dikuasai</th>' : ''}${dua ? '<th class="n">Selisih</th>' : ''}</tr></thead>
+    <tbody>${xs.map(x => `<tr><td>${escK(x.kode)}</td><td>${escK(x.teks)}</td>${ada('penting') ? `<td class="n">${f(x.penting)}</td>` : ''}${
+      ada('kuasai') ? `<td class="n">${f(x.kuasai)}</td>` : ''}${dua
+        ? `<td class="n">${x.selisih != null && x.selisih >= 1 ? `<b>${f(x.selisih)}</b> ▲` : f(x.selisih)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+}
 /** Identitas bawaan per kelompok: tracer perlu bisa ditindaklanjuti, survei kepuasan anonim. */
 // Alumni wajib (nama + NIM, survei.html) agar tracer bisa dicocokkan dengan daftar lulusan (pemilik 2026-11-14).
 export const identitasBawaan = k => k === 'alumni' ? 'wajib' : 'tidak';
@@ -343,7 +502,7 @@ export const identitasBawaan = k => k === 'alumni' ? 'wajib' : 'tidak';
 /** '' bila daftar pertanyaan sah, selain itu pesan galat. */
 export function cekPertanyaan(xs){
   if (!Array.isArray(xs) || !xs.length) return 'Isi paling sedikit satu pertanyaan.';
-  if (xs.length > 60) return 'Paling banyak 60 pertanyaan.';
+  if (xs.length > MAKS_PERTANYAAN) return `Paling banyak ${MAKS_PERTANYAAN} pertanyaan.`;
   const ids = new Set();
   for (const [i, q] of xs.entries()) {
     if (!/^[a-z0-9_]{1,40}$/.test(q.id || '')) return `Pertanyaan ${i + 1}: kode hanya huruf kecil, angka, garis bawah.`;
@@ -621,3 +780,24 @@ export const CSS_SURVEI = `
   .sv-leg{display:inline-flex;gap:10px;margin-left:8px;flex-wrap:wrap}
   .sv-leg i{display:inline-block;width:10px;height:10px;margin-right:4px;vertical-align:middle;border-radius:2px}
   .gulir{overflow-x:auto}`;
+
+// Pesan undangan siap kirim saat admin menyalin tautan survei (kelola-survei.html, pemilik 2026-12-08):
+// wa = true memakai *tebal* WhatsApp untuk judul; email tanpa tanda bintang.
+const SAPAAN = { mahasiswa: ['Halo rekan-rekan mahasiswa,', 'Dear students,'], alumni: ['Halo rekan-rekan alumni,', 'Dear alumni,'] };
+const tglPanjangSurvei = (d, en) => {
+  const t = new Date(String(d || '').slice(0, 10) + 'T00:00:00');
+  return isNaN(t) ? '' : t.toLocaleDateString(en ? 'en-GB' : 'id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+};
+export function pesanUndanganSurvei(s, url, { en = false, wa = false, prodi = 'Program Studi' } = {}){
+  const judul = (en && s.judul_en) || s.judul, j = wa ? `*${judul}*` : judul, i = en ? 1 : 0;
+  const sapa = (SAPAAN[s.kelompok] || ['Yth. Bapak/Ibu,', 'Dear Sir/Madam,'])[i], tutup = tglPanjangSurvei(s.selesai, en);
+  const anonim = (s.identitas || identitasBawaan(s.kelompok)) === 'tidak';
+  const isi = en
+    ? [sapa, '', `We kindly ask for your help in completing the ${j} by ${prodi}.`
+        + (anonim ? ' Responses are anonymous.' : ''), '', url, '', ...(tutup ? [`The survey is open until ${tutup}.`, ''] : []),
+       'Your feedback helps us improve our programme. Thank you.', prodi]
+    : [sapa, '', `Mohon kesediaannya mengisi ${j} dari ${prodi}.` + (anonim ? ' Jawaban bersifat anonim.' : ''), '', url, '',
+       ...(tutup ? [`Survei dibuka sampai ${tutup}.`, ''] : []),
+       'Masukan Anda kami pakai untuk mengembangkan program studi. Terima kasih.', prodi];
+  return { subjek: en ? `Survey: ${judul}` : `Mohon mengisi ${judul}`, isi: isi.join('\n') };
+}

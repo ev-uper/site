@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Mulai di sini — Ruang kerja</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
+<style>
+  /* Mulai di sini (pemilik 2026-11-29, "1-4" nomor 4): langkah pertama per peran untuk dosen yang belum pernah masuk; terbuka tanpa
+     masuk akun supaya bisa ditautkan dari email pengingat dan layar masuk. Perbarui bila menu berubah. */
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+  .hero-in{max-width:960px}
+  .wrap{max-width:960px;margin:0 auto;padding:24px 20px 80px}
+  a{color:var(--biru-2)}
+  section{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--biru);border-radius:2px;padding:18px 24px 14px;margin-bottom:18px}
+  h2{font-family:var(--serif);font-size:20px;color:var(--biru);margin:0 0 8px}
+  p,li{max-width:76ch}
+  ol,ul{padding-left:22px}
+  li{margin:6px 0}
+  .cat{background:#FFF8E5;border:1px solid #E8D9A8;border-radius:3px;padding:8px 12px;font-size:14px;margin:10px 0}
+  .tombol{display:inline-block;font:inherit;font-weight:600;padding:8px 16px;background:var(--biru);color:#fff;text-decoration:none;border-radius:3px}
+  nav.peran{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 0}
+  nav.peran a{border:1px solid var(--line);padding:4px 10px;text-decoration:none;font-size:14px;background:var(--panel)}
+  @media(max-width:640px){.wrap{padding:18px 16px 60px}section{padding:16px 16px 12px}}
+</style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
+</head>
+<body>
+<div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
+  <div class="hero-inst" data-identitas></div>
+  <h1>Mulai di sini</h1>
+  <div class="sub">Langkah pertama di ruang kerja program studi, untuk dosen dan pengelola.</div>
+</div></div>
+
+<main class="wrap">
+  <section id="masuk">
+    <h2>1. Masuk ke ruang kerja</h2>
+    <p>Ruang kerja menyimpan data dosen, pengajaran, dan akreditasi program studi di satu tempat. Data yang Anda isi di sini dipakai untuk
+      LKPS, BKD, portofolio mata kuliah, dan situs program studi, sehingga tidak perlu diisi berulang.</p>
+    <ol>
+      <li>Buka <a href="ruang-kerja.html">Ruang kerja</a>.</li>
+      <li>Ketik <b>email kampus</b> Anda, lalu tekan <b>Kirim tautan masuk</b>. Tidak ada kata sandi.</li>
+      <li>Buka email dari situs ini dan klik tautannya <b>di peramban yang sama</b>. Bila tidak ada di kotak masuk, periksa folder spam.</li>
+      <li>Setelah masuk, sesi bertahan di peramban itu; lain kali cukup buka Ruang kerja.</li>
+    </ol>
+    <p class="cat">Email Anda belum terdaftar, atau ingin masuk dengan email lain (mis. email pribadi)? Hubungi admin prodi: admin dapat
+      menambahkan <b>email alternatif</b>.</p>
+    <p><a class="tombol" href="ruang-kerja.html">Buka Ruang kerja</a></p>
+  </section>
+
+  <section id="dosen">
+    <h2>2. Lima langkah pertama untuk semua dosen</h2>
+    <ol>
+      <li><b>Profil saya</b>: lengkapi SINTA, Scopus, ORCID, jabatan fungsional, pendidikan, dan foto. Perubahan disetujui admin, lalu
+        tampil di situs program studi.</li>
+      <li><b>Karya dosen</b>: buka <b>Impor publikasi</b> dan tempel DOI, atau unggah ekspor BibTeX dari Google Scholar. Situs mengisi
+        judul, jurnal, dan sitasi; Anda tinggal memeriksa dan mengajukan.</li>
+      <li><b>Jadwal berhalangan</b>: tandai jam yang tidak bisa Anda pakai (termasuk mengajar di luar prodi), supaya jadwal kuliah, sidang,
+        dan rapat tidak bentrok.</li>
+      <li><b>Mata kuliah saya</b>: lihat mata kuliah yang Anda koordinasikan atau ikut timnya, dan kelas Anda semester ini, beserta
+        langkah berikutnya untuk tiap mata kuliah.</li>
+      <li><b>Tugas saya</b> di halaman depan Ruang kerja: daftar hal yang menunggu Anda, yang lewat tenggat paling atas. Klik judulnya untuk
+        langsung ke halaman yang tepat; tugas hilang sendiri setelah dikerjakan.</li>
+    </ol>
+  </section>
+
+  <section id="peran">
+    <h2>3. Sesuai peran Anda</h2>
+    <nav class="peran" aria-label="Pilih peran">
+      <a href="#pengajar">Pengajar kelas</a><a href="#koordinator">Koordinator mata kuliah</a><a href="#kaprodi">Kaprodi dan admin</a><a href="#gkm">GKM</a>
+    </nav>
+
+    <h3 id="pengajar">Pengajar kelas (tiap semester)</h3>
+    <ul>
+      <li><b>Jurnal perkuliahan</b>: catat materi yang diajarkan tiap pertemuan; materi pekan RPS tampil sebagai isian awal. Kuliah yang
+        batal dicatat di <b>Pertemuan batal dan kuliah pengganti</b>. BAP Word tersusun otomatis.</li>
+      <li><b>Ujian dan validasi soal</b>: unggah soal di Portofolio dan ajukan validasi sebelum UTS/UAS.</li>
+      <li><b>Berkas nilai CPL</b>: unggah templat nilai tiap kelas setelah nilai akhir keluar.</li>
+      <li><b>Evaluasi pembelajaran</b>: isi refleksi kesesuaian RPS dan metode setelah semester berakhir.</li>
+    </ul>
+
+    <h3 id="koordinator">Koordinator mata kuliah</h3>
+    <ul>
+      <li><b>Silabus</b> lalu <b>CPMK dan penilaian</b>: CPMK, Sub-CPMK, butir asesmen, dan bobot.</li>
+      <li><b>RPS</b>: susun dan ajukan ke Kaprodi. Tombol <b>Prompt AI</b> dan templat Excel membantu mengisi; pemeriksaan otomatis
+        menunjukkan bagian yang kurang.</li>
+      <li><b>Portofolio mata kuliah</b>: materi, soal, kunci, rubrik, dan contoh jawaban per semester.</li>
+    </ul>
+
+    <h3 id="kaprodi">Kaprodi dan admin</h3>
+    <ul>
+      <li>Awal semester: <b>Koordinator dan tim MK</b>, <b>Penyusunan kelas</b>, <b>Jadwal kuliah</b>, lalu <b>Draf SK pengajaran</b>.</li>
+      <li>Selama semester: <b>Pantauan semester</b> (pilih <i>Perlu perhatian saja</i>) dan pengesahan RPS.</li>
+      <li>Akhir semester: <b>Unduh laporan akhir semester (Word)</b> di Pantauan semester.</li>
+    </ul>
+
+    <h3 id="gkm">Gugus kendali mutu (GKM)</h3>
+    <ul>
+      <li><b>Ujian dan validasi soal</b> untuk mata kuliah yang tidak Anda ampu, <b>Evaluasi pembelajaran</b> dan tindak lanjutnya, serta
+        <b>Pantauan semester</b>.</li>
+    </ul>
+  </section>
+
+  <section id="bantuan">
+    <h2>4. Bantuan</h2>
+    <ul>
+      <li><a href="panduan.html">Panduan pengguna</a> menjelaskan setiap halaman (perlu masuk), termasuk <a href="panduan.html#semester">alur
+        satu semester pengajaran</a>.</li>
+      <li>Ada yang tidak jelas atau tidak berjalan? Hubungi admin prodi; sebutkan halaman dan pesan yang tampil.</li>
+    </ul>
+  </section>
+</main>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
+<script>
+// Galat saat memuat skrip (mis. modul lama dari cache bercampur dengan
+// halaman baru) ditampilkan sebagai pesan, bukan halaman kosong.
+addEventListener('error', function (e) {
+  if (document.getElementById('galat-muat')) return;
+  var d = document.createElement('div');
+  d.id = 'galat-muat';
+  d.style.cssText = 'margin:16px;padding:12px 14px;border:1px solid var(--merah);' +
+    'background:var(--merah-m3);color:var(--ink);font:14px/1.5 system-ui,sans-serif';
+  d.textContent = 'Halaman gagal dimuat: ' + (e.message || 'galat skrip') +
+    '. Tekan Ctrl+Shift+R untuk memuat ulang tanpa cache; bila tetap muncul, kirim pesan ini ke admin.';
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
+<script type="module">
+// Hanya mengisi identitas prodi di kepala halaman (menu.js); halaman ini tidak memerlukan masuk.
+import './menu.js?v=58d7d84a';
+</script>
+</body>
+</html>

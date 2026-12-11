@@ -320,9 +320,52 @@ supabase:
     ta_nilai: id                  # patch 173: nilai tiap pembimbing/penguji per jadwal_ta; keputusan pemilik 2026-11-25
     ta_berkas: tahap,kode         # patch 174: berkas pendaftaran seminar/sidang TA per tahap (diubah koordinator TA); keputusan pemilik 2026-11-25
     ta_bimbingan: id              # patch 175: catatan bimbingan TA mahasiswa + konfirmasi pembimbing; keputusan pemilik 2026-11-25
+    kp_dispensasi: id              # patch 228: dispensasi KP (izin tidak hadir kuliah), disetujui Koordinator KP; pemilik 2026-12-01
+    kp_seminar: pengajuan_id   # patch 227: jadwal, berita acara, nilai 70/30, laporan final seminar KP; keputusan pemilik 2026-12-01
+    kp_bimbingan: id              # patch 226: catatan bimbingan KP mahasiswa + konfirmasi pembimbing; keputusan pemilik 2026-11-30
     ta_syarat_bimbingan: tahap    # patch 175: minimal bimbingan terkonfirmasi per tahap (diubah koordinator TA); keputusan pemilik 2026-11-25
     ta_arsip: nim                 # patch 178: tautan arsip TA (PDF di Drive prodi) per mahasiswa lulus; keputusan pemilik 2026-11-25
+    mahasiswa: nim                # patch 186: mahasiswa dari ekspor SIAKAD (nama, email, angkatan); keputusan pemilik 2026-11-26
+    mahasiswa_semester: nim,ts,semester  # patch 186: mahasiswa aktif per semester (SKS, IPK, dosen wali)
+    perwalian_catatan: id         # patch 186: pertemuan perwalian dicatat dosen wali (minimal 2 per semester)
+    agenda_tugas: id              # patch 191: agenda tugas berjadwal (survei, CDC, RTM), berulang otomatis
+    layanan_nilai: pengajuan_id   # patch 194: nilai kepuasan 1-5 + komentar per pengajuan mahasiswa selesai; keputusan pemilik 2026-11-27
+    ujian_jadwal: id              # patch 195: jadwal UTS/UAS per kelas (tanggal, jam, ruang); keputusan pemilik 2026-11-27
+    ujian_pengawas: ujian_id,dosen_id  # patch 195: pengawas per ujian
+    soal_validasi: id             # patch 195: validasi soal per MK x semester x asesmen (status, daftar periksa, riwayat)
+    sdm_rencana: id               # patch 198: rencana pengembangan dosen/tendik (target dan realisasi); keputusan pemilik 2026-11-27
+    lab_alat: id                  # patch 199: inventaris alat per laboratorium (kondisi, kalibrasi); keputusan pemilik 2026-11-27
+    lab_perawatan: id             # patch 199: riwayat perawatan/perbaikan/kalibrasi alat
+    lab_induksi_k3: id            # patch 199: sesi induksi K3 laboratorium (NIM peserta)
+    lab_pinjam: id                # patch 199: peminjaman alat laboratorium (nama/NIM peminjam)
+    lab_permintaan: id            # patch 244: permintaan pengujian dari publik (data pemohon, status); keputusan pemilik 2026-12-02
+    lab_layanan: id               # patch 243: layanan pengujian lab untuk pihak luar dan tarifnya (rupiah, boleh kosong); keputusan pemilik 2026-12-02
+    lab_klien: id                 # patch 267: pengalaman/klien lab (instansi, pekerjaan, tahun, izin tampil); keputusan pemilik 2026-12-04
+    lab_sertifikat: id            # patch 267: sertifikat/akreditasi lab (nomor, berlaku s.d., tautan bukti); keputusan pemilik 2026-12-04
+    pemangku: id                  # patch 200: anggota forum pemangku kepentingan (nama, organisasi, email); keputusan pemilik 2026-11-27
+    pemangku_masukan: id          # patch 200: masukan pemangku dan tindak lanjutnya
+    surat_jenis: kode             # patch 201: jenis surat/SK prodi dan pola nomornya (diatur admin); keputusan pemilik 2026-11-28
+    surat_nomor_urut: urutan,tahun   # patch 201: nomor urut terakhir per urutan per tahun
+    surat: id                     # patch 201: agenda surat dan SK prodi (isi, nomor, pengesahan elektronik, nama dosen disebut)
+    surat_jejak: id               # patch 201: riwayat ajukan/tarik/kembalikan/sahkan/batalkan
+    ttd_dokumen: id               # patch 254: dokumen PDF yang diajukan admin untuk ditandatangani Kaprodi (judul, status, tautan Drive); keputusan pemilik 2026-12-03
+    ttd_spesimen: dosen_id        # patch 254: tautan Drive spesimen tanda tangan/paraf per orang (gambarnya di Drive privat, bukan di cadangan)
+    sidik_pdf: sidik              # patch 273: sidik SHA-256 berkas PDF bertanda tangan QR (kode, versi, waktu) untuk pemeriksaan berkas di halaman verifikasi; keputusan pemilik 2026-12-08
+    ta_ubah: ta_ubah              # patch 276: formulir ganti pembimbing / ubah judul TA (mahasiswa, alasan, pembimbing lama/baru, judul, status); keputusan pemilik 2026-12-08
+    ta_ubah_ttd: ta_ubah_ttd      # patch 276: tanda tangan QR per penanda formulir TA (pembimbing lama/baru/pembimbing/koordinator, keputusan, kecil/besar, waktu); keputusan pemilik 2026-12-08
+    ttd_qr: kode                  # patch 272: tanda tangan QR (kode verifikasi, penanda tangan, peran, waktu, status dicabut) untuk insentif dan dokumen Kaprodi; keputusan pemilik 2026-12-08
+    lowongan: id                  # patch 202: lowongan kerja/magang (pengusul nama/email tidak publik); keputusan pemilik 2026-11-28
+    asisten_rekrutmen: id         # patch 202: rekrutmen asisten praktikum/MK per semester
+    asisten_lamaran: id           # patch 202: lamaran asisten (NIM, nama, email, IPK diakui, motivasi, status)
+    mk_koordinator_semester: kurikulum,kode_mk,tahun_akademik,semester   # patch 205: riwayat koordinator MK per semester; keputusan pemilik 2026-11-28
+    kelas_pertemuan: id           # patch 206: jurnal perkuliahan (materi yang diajarkan per pertemuan per kelas)
+    kelas_batal: id               # patch 213: pertemuan batal dan kuliah pengganti per kelas (pemilik 2026-11-29)
+    laporan_semester: id          # patch 214: laporan akhir semester yang disimpan/disahkan Kaprodi (pemilik 2026-11-29)
+    pemakaian_harian: tanggal     # patch 207: ukuran basis data dan Storage per hari (tren kapasitas); keputusan pemilik 2026-11-28
     yudisium_berkas: kode         # patch 122: daftar berkas yudisium (label, wajib, urutan; diubah admin); keputusan pemilik 2026-11-20
+    yudisium_periode: id          # patch 257: periode yudisium (nama, tanggal tutup, tautan folder Drive fakultas); keputusan pemilik 2026-12-03
+    yudisium_salinan: id          # patch 257: berkas yudisium yang sudah disalin ke folder fakultas (agar tidak disalin ulang)
+    # berkas_buang_antre dan yudisium_kabar (patch 257) sengaja TIDAK dicadangkan: antrean sementara (buang berkas lama, email ringkasan).
     peringatan_keamanan: id       # patch 126: antrean email peringatan tindakan sensitif ke admin; keputusan pemilik 2026-11-20
     status_sistem: kunci          # patch 125: kapan tiap pekerjaan otomatis terakhir berjalan (panel Kesehatan sistem); keputusan pemilik 2026-11-20
     mk_rps: kurikulum,kode_mk     # patch 111: RPS K26 per MK (bagian A, C, D, E; bagian B di mk_struktur); keputusan pemilik 2026-11-18
@@ -412,6 +455,31 @@ public_site:
   # alamat kanonik halaman dosen (halaman_publik.py). Ganti saat pindah ke subdomain kampus.
   # Nilai sah: URL https, atau null (sitemap tidak dibuat). Asal: situs prodi (2026-11-16).
   base_url: null
+  # Kode verifikasi Google Search Console untuk properti "Awalan URL" = base_url di atas: isi dengan nilai
+  # content="..." dari metode "Tag HTML" di Search Console; build menambahkan
+  # <meta name="google-site-verification"> ke beranda. Teks, atau null (tanpa verifikasi).
+  # Asal: pemilik 2026-11-26 (situs prodi mudah dicari di Google); kode dari Search Console 2026-11-27.
+  google_site_verification: null
+  # Singkatan institusi yang dipakai orang saat mencari (mis. "sipil uper"); ditulis berdampingan dengan nama panjang:
+  # "Universitas Pertamina (UPer)" di judul dan deskripsi beranda, label institusi beranda, dan kaki halaman publik.
+  # Teks maks. 20 huruf, atau null (nama panjang saja). Asal: pemilik 2026-11-30 (SEO: "upernya dijadikan universitas pertamina").
+  institution_short: null
+  # Nama lain prodi untuk mesin pencari: alternateName di data terstruktur (JSON-LD) beranda. Daftar teks, maks. 8 butir,
+  # masing-masing maks. 80 huruf; [] = tanpa nama lain. Asal: pemilik 2026-11-30 ("sipil uper", "teknik sipil uper").
+  search_names: []
+  # Foto latar hero beranda (di belakang judul, ditimpa lapisan biru) dan foto blok "Tentang program studi".
+  # Nilai sah: jalur foto di situs terbit, folder kabar/, prestasi/, laboratorium/, atau foto/ + nama berkas
+  # .jpg/.jpeg/.png/.webp (mis. "kabar/1K9pYxurmUwTH7ufTK3D0S5kTJlwGp5oa.jpg"; jalur foto kabar terlihat di
+  # data.json situs atau lewat klik kanan foto > salin alamat gambar), atau null.
+  # null: hero = foto sampul kabar kegiatan terbaru, Tentang = sampul kabar kedua; tanpa foto sama sekali, hero
+  # bergradasi biru dan Tentang menampilkan visi. Asal: pemilik 2026-12-04 (beranda gaya UGM, unsur UPer tetap).
+  hero_photo: null
+  about_photo: null
+  # Kunci IndexNow (Bing, Yandex, Seznam, Naver): build menulis berkas <kunci>.txt di situs, dan tools/indexnow.py
+  # memberi tahu halaman publik (sitemap.xml) yang isinya berubah sesudah situs terbit. Kunci ini PUBLIK menurut
+  # rancangan IndexNow, bukan rahasia. Teks 8-128 huruf a-z, A-Z, 0-9, atau tanda minus; null = tidak mengirim.
+  # Google tidak memakai IndexNow (Google membaca sitemap). Asal: pemilik 2026-11-30; kunci acak dibuat Claude 2026-11-30.
+  indexnow_key: null
   # Jumlah minimal alumni yang mengisi tracer study sebelum sebaran jawabannya (status, kesesuaian,
   # tingkat, jenis instansi, provinsi, kompetensi) tampil di alumni.html; di bawahnya hanya jumlah
   # pengisi. Satuan: orang. Nilai sah: bilangan bulat 1-100, atau null (sebaran tidak pernah
@@ -446,8 +514,128 @@ public_site:
   # name_en, scope_en (opsional, teks 1-120 / 1-200 huruf) = nama dan cakupan di english.html; terjemahan Claude
   # 2026-11-21 dari name dan scope.
   expertise_groups: []
+  # Susunan "Bidang yang kami tekuni" di beranda menurut visi-misi prodi (pemilik 2026-12-07: "pastikan bidang
+  # mendukung visi misi, susunannya lebih bagus"). Tiap tema: title = judul kelompok (teks 1-80 huruf),
+  # vision = unsur visi/misi yang didukung (teks 1-200 huruf, atau null), fields = daftar {code: kode bidang keahlian
+  # baku (ref_bidang_keahlian, A-Z/0-9 2-12, tiap kode sekali di semua tema), link: kaitan bidang dengan sektor
+  # energi (teks 1-160 huruf, atau null)}. Tema pertama tampil menonjol sebagai kekhasan. Bidang tema yang belum dipilih
+  # dosen tetap tampil, ditandai "Arah pengembangan"; bidang yang dipilih dosen tetapi tidak ada di tema tampil di
+  # "Bidang lain". null atau [] = kartu bidang biasa (urut jumlah dosen).
+  # Asal: visi dan misi PS dari Dokumen Kurikulum K26 §3.1.3 (lkps_vmts jenis ps); pengelompokan dan rumusan link
+  # usulan Claude 2026-12-07, perlu ditinjau pemilik.
+  field_themes:
+    - title: "Kekhasan: infrastruktur pendukung sektor energi"
+      vision: "Visi: infrastruktur berkelanjutan, khususnya pendukung sektor energi (Misi 1 dan 4)"
+      fields:
+        - {code: ENR, link: null}   # cakupannya sudah tentang energi
+        - {code: LNG, link: "Infrastruktur rendah karbon, energi terbarukan, dan adaptasi perubahan iklim"}
+    - title: "Rekayasa sipil inti"
+      vision: "Ilmu dan teknologi rekayasa sipil yang inovatif (Visi; Misi 1 dan 2)"
+      fields:
+        - {code: STR, link: "Struktur fasilitas energi: kilang, menara transmisi, bangunan lepas pantai"}
+        - {code: MAT, link: "Beton dan material tahan korosi untuk lingkungan industri energi"}
+        - {code: GEO, link: "Fondasi fasilitas energi dan kestabilan lereng jalur pipa"}
+        - {code: AIR, link: "Bendungan dan tenaga air (PLTA), air untuk industri energi"}
+        - {code: TRN, link: "Akses dan logistik kawasan industri energi"}
+        - {code: MRK, link: "Manajemen proyek infrastruktur energi, K3, dan risiko"}
+    - title: "Penguat lintas bidang"
+      vision: "Inovasi dan ketangguhan infrastruktur (Visi; Misi 2 dan 4)"
+      fields:
+        - {code: GMD, link: "Pemodelan numerik, data, dan pemantauan aset infrastruktur energi"}
+        - {code: BCN, link: "Ketangguhan aset energi terhadap banjir, gempa, dan longsor"}
+  # Benang energi (Peta Jalan Benang Energi 2026-2028, pemilik 2026-12-08 memilih kata kunci di config, bukan centang
+  # manual): judul karya terverifikasi (publikasi, penelitian, PkM, luaran) dan judul TA yang memuat salah satu frasa
+  # ini dihitung "bertema energi" per kelompok keahlian per TS di Dasbor (bagian Benang energi). Tiap butir: frasa 2-40
+  # huruf, dicocokkan utuh tanpa beda huruf besar/kecil dan tanda baca ("pipa gas" tidak cocok dengan "pipa"), tiap
+  # frasa sekali; maks. 150 butir. null atau [] = bagian Benang energi tidak tampil. Asal: usulan Claude 2026-12-08 dari
+  # topik baku ENR (instal-lengkap.sql) dan contoh judul di dokumen peta jalan. Sengaja tidak dimuat karena
+  # terlalu umum: "pipa", "korosi", "slag", "power", "bendungan", "electric" (dicoba 2026-12-08 pada data live: 4 judul
+  # piezoelektrik "Low Electric Field Polarization" ikut terhitung). "energy"/"energi" ikut mencocokkan judul seperti
+  # "energy dissipation": daftar judul yang cocok tampil di Dasbor untuk dicek.
+  energy_keywords:
+    - energi
+    - energy
+    - kilang
+    - refinery
+    - migas
+    - minyak dan gas
+    - oil and gas
+    - minyak bumi
+    - gas bumi
+    - lng
+    - lpg
+    - bbm
+    - bahan bakar
+    - spbu
+    - tangki timbun
+    - storage tank
+    - jalur pipa
+    - pipa gas
+    - pipa minyak
+    - pipeline
+    - lepas pantai
+    - offshore
+    - anjungan
+    - proteksi katodik
+    - pembangkit
+    - power plant
+    - pltu
+    - plta
+    - pltm
+    - pltmh
+    - plts
+    - pltb
+    - pltp
+    - panas bumi
+    - geothermal
+    - tenaga air
+    - hydropower
+    - tenaga surya
+    - surya
+    - solar
+    - fotovoltaik
+    - photovoltaic
+    - turbin angin
+    - wind turbine
+    - biogas
+    - biomassa
+    - biomass
+    - listrik
+    - electrification
+    - elektrifikasi
+    - kincir angin
+    - transmisi listrik
+    - menara transmisi
+    - transmission tower
+    - gardu
+    - spklu
+    - abu terbang
+    - fly ash
+    - abu dasar
+    - bottom ash
+    - batubara
+    - batu bara
+    - coal
+    - hidrogen
+    - hydrogen
+    - nuklir
+    - nuclear
+    - carbon capture
   # Laboratorium: daftar nama; teks maks. 120 huruf. Asal: halaman Fasilitas prodi.
   laboratories: []
+  # Alur layanan pengujian untuk pihak luar, tampil di laboratorium.html dan halaman tiap lab yang punya layanan
+  # pengujian. Tiap baris: title = judul langkah (teks 1-80 huruf), text = penjelasan (teks 1-300 huruf); 2-8 langkah,
+  # urut. null atau [] = bagian alur tidak tampil. Asal: pemilik 2026-12-04 memilih bagian "Alur layanan"; rumusan
+  # usulan Claude 2026-12-04, selaras dengan status permintaan di patch 244 (baru -> diproses -> selesai). Langkah
+  # "Tagihan dan pembayaran": pemilik 2026-12-05 memutuskan tagihan lewat keuangan universitas (bukan lab); kapan
+  # tagihan terbit (sebelum atau sesudah pengujian) dan cara bayarnya belum diputuskan, jadi tidak disebut.
+  lab_service_steps:
+    - {title: "Ajukan permintaan", text: "Isi formulir permintaan pengujian di halaman laboratorium: jenis uji, jumlah benda uji, dan rencana tanggal. Tidak perlu akun."}
+    - {title: "Konfirmasi", text: "Laboratorium menghubungi Anda lewat email atau telepon untuk memastikan tarif, jadwal, dan syarat benda uji."}
+    - {title: "Tagihan dan pembayaran", text: "Tagihan pengujian diterbitkan oleh bagian keuangan Universitas Pertamina, bukan oleh laboratorium. Pembayaran mengikuti petunjuk pada tagihan."}
+    - {title: "Benda uji", text: "Benda uji diantar ke laboratorium, atau pengambilan contoh di lapangan dijadwalkan bersama."}
+    - {title: "Pengujian", text: "Pengujian dikerjakan oleh laboran dan dosen sesuai metode atau standar yang tercantum di daftar layanan."}
+    - {title: "Laporan hasil uji", text: "Laporan hasil uji diserahkan kepada pemohon. Status permintaan dapat dilacak dengan kode lacak yang muncul setelah formulir dikirim."}
   # Kontak di kaki halaman dan halaman Kontak (kontak.html): alamat (teks), telepon (teks), email, jam layanan (teks),
   # masing-masing atau null. Halaman resmi prodi tidak memuat kontak khusus prodi; pemilik 2026-11-22 memilih memakai
   # KONTAK UNIVERSITAS dulu, dari kaki halaman universitaspertamina.ac.id/prodi/teknik-sipil (dibaca 2026-11-22):
@@ -543,7 +731,8 @@ site_check:
   pages:
     - {path: "index.html", title: "Beranda", note: "beranda program studi untuk umum", must_contain: ['Dosen']}
     - {path: "kinerja.html", title: "Kinerja", note: "rekap kinerja prodi untuk umum", must_contain: ['Dosen']}
-    - {path: "dosen.html", title: "Daftar dosen", note: "profil dan karya tiap dosen"}
+    # Profil dosen = halaman statis dosen/<slug>.html; dosen.html hanya pengalih (pemilik 2026-12-09).
+    - {path: "daftar.html?jenis=dosen", title: "Daftar dosen", note: "profil dan karya tiap dosen"}
     - {path: "mitra.html", title: "Mitra", note: "daftar mitra kerja sama"}
     - {path: "daftar.html", title: "Daftar karya", note: "publikasi, penelitian, PkM, dan luaran terverifikasi"}
     - {path: "ruang-kerja.html", title: "Ruang kerja", note: "halaman awal setelah masuk"}

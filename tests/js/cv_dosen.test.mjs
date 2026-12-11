@@ -59,6 +59,16 @@ test('document body: owner bold, DOI normalised, text escaped, sections present'
   assert.match(x, /2 publikasi \(1 terindeks Scopus\)/);
 });
 
+test('SK section (201, owner 2026-11-28): listed without file links, follows the work period', () => {
+  const sk = [{ tanggal: '2026-02-01', nomor: '001/SK/II/2026', jenis_nama: 'SK prodi', perihal: 'Pembimbing TA', arsip_url: 'https://drive.google.com/rahasia' },
+    { tanggal: '2019-03-01', nomor: '05/F/2019', jenis_nama: 'SK fakultas', perihal: 'Panitia lama' }];
+  const x = isiCV(P, D, { sk });
+  assert.ok(x.includes('Surat keputusan dan penugasan (2)') && x.includes('001/SK/II/2026') && x.includes('Pembimbing TA'));
+  assert.ok(!x.includes('drive.google.com'));
+  assert.ok(isiCV(P, D, { sk, dariTahun: 2022 }).includes('Surat keputusan dan penugasan (1)'));
+  assert.ok(!isiCV(P, D, {}).includes('Surat keputusan dan penugasan'));
+});
+
 test('empty profile still gives a sensible document; file name is safe', () => {
   const x = isiCV({ nama: 'Tanpa Karya' }, D, {});
   assert.match(x, /Belum diisi di profil/);
@@ -161,4 +171,35 @@ test('STRI tidak tercetak dua kali bila sudah dicatat sebagai sertifikat profesi
   assert.equal(hitung({ nama: 'Ani Contoh', stri: 'STRI-9', sertifikat: [{ jenis: 'profesi', bidang: 'STRI PII', nomor: '555' }] }), 0);
   // 'Industri' memuat huruf s-t-r-i tetapi bukan STRI.
   assert.equal(hitung({ nama: 'Ani Contoh', stri: 'STRI-9', sertifikat: [{ jenis: 'industri', bidang: 'K3 Industri', nomor: '77' }] }), 1);
+});
+
+test('urlDoi (pemeriksaan situs 2026-11-28): DOI di dalam alamat penerbit, alamat tanpa DOI apa adanya, sisanya kosong', () => {
+  assert.equal(urlDoi('https://doi.org/https://link.springer.com/chapter/10.1007/978-3-032-18451-1_26'), 'https://doi.org/10.1007/978-3-032-18451-1_26');
+  assert.equal(urlDoi('https://jurnal.contoh.ac.id/artikel/5'), 'https://jurnal.contoh.ac.id/artikel/5');
+  assert.equal(urlDoi('bukan doi'), '');
+  assert.equal(urlDoi(null), '');
+});
+
+// Pangkat/golongan (275) dan foto di CV (pemilik 2026-12-08).
+import { jabatanGolongan, jalurFotoCV, FOTO_CV } from '../../site/cv-dosen.js';
+import { PANGKAT_GOLONGAN, ISIAN_PROFIL } from '../../site/profil-dosen.js';
+
+test('jabatanGolongan: rank with grade, either alone', () => {
+  assert.equal(jabatanGolongan({ jabatan: 'lektor', pangkat_golongan: 'III/c' }), 'Lektor (III/c)');
+  assert.equal(jabatanGolongan({ jabatan: 'lektor' }), 'Lektor');
+  assert.equal(jabatanGolongan({ pangkat_golongan: 'III/d' }), '(III/d)');
+  assert.deepEqual(PANGKAT_GOLONGAN.map(x => x[0]).slice(1), ['III/a', 'III/b', 'III/c', 'III/d', 'IV/a', 'IV/b', 'IV/c', 'IV/d', 'IV/e']);
+  assert.ok(ISIAN_PROFIL.some(([k]) => k === 'pangkat_golongan'));
+});
+
+test('isiCV: grade in identity table and header; photo only when given', () => {
+  const P = { nama: 'Dr. A', jabatan: 'lektor', pangkat_golongan: 'III/c', foto_url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view' };
+  const D = { prodi: 'Teknik Contoh', institusi: 'Universitas Contoh', karya: [] };
+  const tanpa = isiCV(P, D), dengan = isiCV(P, D, { foto: { png: new Uint8Array([1]) } });
+  assert.match(tanpa, /Pangkat\/golongan/);
+  assert.match(tanpa, /Lektor \(III\/c\)/);
+  assert.doesNotMatch(tanpa, /w:drawing/);
+  assert.match(dengan, new RegExp(`r:embed="${FOTO_CV.rid}"`));
+  assert.equal(jalurFotoCV(P), 'foto-profil/1AbCdEfGhIjKlMnOpQrStUvWxYz012345.jpg');
+  assert.equal(jalurFotoCV({}), '');
 });

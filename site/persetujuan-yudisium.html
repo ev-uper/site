@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Persetujuan form yudisium — Ruang kerja</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+  .wrap{max-width:980px;margin:0 auto;padding:18px 20px 80px}
+  .kosong, .ket{color:var(--muted)}
+  .ket{font-size:13px}
+  .b{font:12.5px/1.4 var(--sans);padding:5px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;margin:0 4px 4px 0}
+  .b:hover{border-color:var(--biru);color:var(--biru)}
+  .b.utama{background:var(--biru);color:#fff;border-color:var(--biru)}
+  .b.tolak{border-color:var(--merah);color:var(--merah)}
+  .b:disabled{opacity:.55;cursor:default}
+  .form{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--biru);padding:12px 16px;margin:0 0 14px}
+  .form.pdf{border-left-color:var(--hijau)}
+  .form h2{font-size:16px;margin:0 0 2px}
+  .lencana{font-family:var(--mono);font-size:11px;letter-spacing:.05em;text-transform:uppercase;border:1px solid var(--line);padding:1px 6px;margin-left:6px}
+  table.mk{border-collapse:collapse;width:100%;font-size:13.5px;margin:8px 0}
+  table.mk th, table.mk td{border-bottom:1px solid var(--line-soft);padding:4px 6px;text-align:left;vertical-align:top}
+  table.mk th{color:var(--muted);font-weight:500;font-size:12.5px}
+  dl.isi{display:grid;grid-template-columns:150px 1fr;gap:3px 12px;font-size:14px;margin:8px 0}
+  dl.isi dt{color:var(--muted)} dl.isi dd{margin:0}
+  .aksi{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+  .aksi input{font:inherit;font-size:14px;padding:5px 7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);flex:1 1 260px}
+  .msg{font-size:13.5px} .msg.buruk{color:var(--merah)} .msg.ok{color:var(--hijau)}
+  @media(max-width:640px){dl.isi{grid-template-columns:1fr}}
+</style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<link rel="modulepreload" href="form-yudisium.js?v=7e82b731">
+<link rel="modulepreload" href="stempel-pdf.js?v=f9953f94">
+<link rel="modulepreload" href="sidik-pdf.js?v=18055785">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
+</head>
+<body>
+<div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
+  <div class="hero-inst" data-identitas></div>
+  <h1>Persetujuan form yudisium</h1>
+  <div class="sub" id="hSub">Memuat…</div>
+</div></div>
+<main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
+<script>
+// Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
+addEventListener('error', function (e) {
+  if (document.getElementById('galat-muat')) return;
+  var d = document.createElement('div');
+  d.id = 'galat-muat';
+  d.style.cssText = 'margin:16px;padding:12px 14px;border:1px solid var(--merah);' +
+    'background:var(--merah-m3);color:var(--ink);font:14px/1.5 system-ui,sans-serif';
+  d.textContent = 'Halaman gagal dimuat: ' + (e.message || 'galat skrip') +
+    '. Tekan Ctrl+Shift+R untuk memuat ulang tanpa cache; bila tetap muncul, kirim pesan ini ke admin.';
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
+<script type="module">
+// Persetujuan form yudisium ber-QR (instal-lengkap.sql, pemilik 2026-12-04: "2 QR saja").
+// Penghapusan MK: dosen wali lalu Kaprodi aktif. Draft publikasi: pembimbing I dan II (syarat: artikel sudah diunggah).
+// Sesudah persetujuan terakhir, PDF form dibuat di peramban (QR -> verifikasi-yudisium.html?k=<kode>) dan disimpan ke Drive
+// prodi lewat Apps Script yud_form_simpan; SQL (yudisium_form_siap) memeriksa haknya. Form selesai yang PDF-nya belum
+// tersimpan tampil lagi di sini (tombol Buat PDF) untuk penyetuju terakhir dan admin.
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { appsScript, bukaBerkas } from './pengajuan-mhs.js?v=a1351d4d';
+import { buatPdfForm, muatLogo, keB64Pdf } from './form-yudisium.js?v=7e82b731';
+import { matriksQR, gambarQR } from './stempel-pdf.js?v=f9953f94';
+import { catatSidik } from './sidik-pdf.js?v=18055785';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const sb = createClient(window.SB_URL, window.SB_KEY);
+const sesi = async () => (await sb.auth.getSession()).data.session?.access_token;
+const waktu = iso => (iso ? new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const tulis = (id, kls, t) => { const el = $(id); if (el) { el.className = 'msg ' + kls; el.textContent = t; } };
+const PERAN = { wali: 'dosen wali', kaprodi: 'Kaprodi', pb1: 'pembimbing I', pb2: 'pembimbing II' };
+const NAMA_FORM = { hapus_mk: 'Penghapusan mata kuliah', fpi: 'Pengumpulan draft publikasi' };
+const kunci = x => `${x.id}-${x.form}`;
+
+let SAYA = null, KOP = {}, ROWS = [];
+
+function htmlIsi(x){
+  const h = x.isi || {};
+  if (x.form === 'hapus_mk') {
+    return `<table class="mk"><thead><tr><th>Kode</th><th>Mata kuliah</th><th>Semester</th><th>SKS</th><th>Nilai</th></tr></thead><tbody>
+      ${(h.mk || []).map(m => `<tr><td>${esc(m.kode)}</td><td>${esc(m.nama)}</td><td>${esc(m.semester)}</td><td>${esc(m.sks)}</td><td>${esc(m.nilai)}</td></tr>`).join('')}
+      </tbody></table>
+      <dl class="isi">${h.alasan ? `<dt>Alasan</dt><dd>${esc(h.alasan)}</dd>` : ''}
+        ${h.sks_sebelum != null ? `<dt>SKS sebelum/sesudah</dt><dd>${esc(h.sks_sebelum)} → ${esc(h.sks_sesudah)}</dd>` : ''}
+        ${h.ipk_sebelum != null ? `<dt>IPK sebelum/sesudah</dt><dd>${esc(h.ipk_sebelum)} → ${esc(h.ipk_sesudah)}</dd>` : ''}
+        ${h.sah_wali ? `<dt>Dosen wali</dt><dd>✓ ${esc(h.sah_wali.nama)}, ${esc(waktu(h.sah_wali.waktu))}</dd>` : ''}</dl>`;
+  }
+  return `<dl class="isi"><dt>Judul TA</dt><dd>${esc(h.judul_ta || x.judul_ta || '')}</dd>
+      <dt>Judul publikasi</dt><dd>${esc(h.judul_publikasi || '')}</dd>
+      ${h.sah_pb1 ? `<dt>Pembimbing I</dt><dd>✓ ${esc(h.sah_pb1.nama)}, ${esc(waktu(h.sah_pb1.waktu))}</dd>` : ''}
+      ${h.sah_pb2 ? `<dt>Pembimbing II</dt><dd>✓ ${esc(h.sah_pb2.nama)}, ${esc(waktu(h.sah_pb2.waktu))}</dd>` : ''}</dl>
+    ${x.artikel ? `<button class="b" data-artikel="${x.artikel}">Buka draft artikel</button>`
+      : '<p class="msg buruk">Draft artikel belum ada atau ditolak admin; form ini belum bisa disetujui.</p>'}`;
+}
+
+function gambar(){
+  if (!ROWS.length) { $('isi').innerHTML = '<p class="kosong">Tidak ada form yudisium yang menunggu persetujuan Anda.</p>'; return; }
+  $('isi').innerHTML = `<p class="ket">Menyetujui = tanda tangan elektronik ber-QR atas nama Anda (nama dan NIP dicetak di form). Bila ada yang
+      perlu diperbaiki, kembalikan dengan catatan; mahasiswa memperbaiki lalu mengajukan ulang.</p>`
+    + ROWS.map(x => {
+      const k = kunci(x), pdf = !x.peran && x.perlu_pdf;
+      return `<section class="form${pdf ? ' pdf' : ''}" data-k="${k}">
+        <h2>${esc(x.nama)} <span class="ket">${esc(x.nim)}</span><span class="lencana">${esc(NAMA_FORM[x.form])}</span></h2>
+        <div class="ket">${pdf ? 'Sudah disetujui lengkap; PDF form belum tersimpan.' : `Menunggu Anda sebagai ${esc(PERAN[x.peran])}`}
+          · diajukan ${esc(waktu(x.diajukan))}</div>
+        ${htmlIsi(x)}
+        <div class="aksi">${pdf ? `<button class="b utama" data-pdf="${k}">Buat PDF form</button>`
+          : `<button class="b utama" data-setuju="${k}" ${x.form === 'fpi' && !x.artikel ? 'disabled' : ''}>Setujui (QR)</button>
+             <input type="text" id="c${k}" maxlength="1000" placeholder="Catatan bila dikembalikan (paling sedikit 5 huruf)" aria-label="Catatan untuk mahasiswa">
+             <button class="b tolak" data-kembali="${k}">Kembalikan</button>`}
+          <span class="msg" id="m${k}" role="status"></span></div></section>`;
+    }).join('');
+}
+
+async function muat(){
+  const { data, error } = await sb.rpc('yudisium_form_menunggu');
+  if (error) throw error;
+  ROWS = Array.isArray(data) ? data : [];
+  gambar();
+}
+
+/** PDF form (QR menuju halaman verifikasi) disimpan ke Drive prodi; galat ditampilkan, form tetap tercatat disetujui. */
+async function simpanPdf(x){
+  const k = kunci(x);
+  if (!x.isi?.kode) throw new Error('Kode QR form belum ada; muat ulang halaman.');
+  tulis('m' + k, '', 'Membuat PDF form…');
+  const url = new URL('verifikasi-yudisium.html?k=' + encodeURIComponent(x.isi.kode), location.href).href;
+  const bytes = await buatPdfForm(x.form, { ...KOP, nama: x.nama, nim: x.nim, isi: x.isi, judul_ta: x.judul_ta, ttd_mhs: x.ttd_mhs,
+    qr: { url, matriks: matriksQR, gambar: gambarQR } });
+  await catatSidik(sb, 'yudisium', x.isi.kode, bytes);   // 273
+  const out = await appsScript({ kind: 'yud_form_simpan', token: await sesi(), id: x.id, form: x.form, data: keB64Pdf(bytes) });
+  return out;
+}
+
+async function setujui(k, setuju){
+  const x = ROWS.find(r => kunci(r) === k);
+  if (!x) return;
+  const catatan = setuju ? null : ($('c' + k)?.value || '').trim();
+  if (!setuju && catatan.length < 5) { tulis('m' + k, 'buruk', 'Tulis catatan untuk mahasiswa (paling sedikit 5 huruf).'); return; }
+  document.querySelectorAll(`[data-k="${k}"] button`).forEach(b => { b.disabled = true; });
+  try {
+    const { data: r, error } = await sb.rpc('yudisium_form_setujui', { p_id: x.id, p_form: x.form, p_setuju: setuju, p_catatan: catatan });
+    if (error) throw error;
+    if (!setuju) { await muat(); return; }
+    if (!r?.selesai) { await muat(); return; }
+    // Persetujuan terakhir: ambil isi terbaru (semua sah_* dan kode) lalu buat PDF.
+    await muat();
+    const baru = ROWS.find(y => kunci(y) === k);
+    if (baru) { await simpanPdf(baru); await muat(); }
+  } catch (e) {
+    await muat().catch(() => {});
+    tulis('m' + k, 'buruk', (e.message || String(e)) + (setuju ? ' Persetujuan Anda tetap tercatat bila sudah tersimpan; PDF bisa dibuat ulang di sini.' : ''));
+  }
+}
+
+async function pdfUlang(k){
+  const x = ROWS.find(r => kunci(r) === k);
+  if (!x) return;
+  const b = document.querySelector(`[data-pdf="${k}"]`); if (b) b.disabled = true;
+  try { await simpanPdf(x); await muat(); }
+  catch (e) { tulis('m' + k, 'buruk', e.message); if (b) b.disabled = false; }
+}
+
+$('isi').addEventListener('click', async ev => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.dataset.setuju) await setujui(b.dataset.setuju, true);
+  else if (b.dataset.kembali) await setujui(b.dataset.kembali, false);
+  else if (b.dataset.pdf) await pdfUlang(b.dataset.pdf);
+  else if (b.dataset.artikel) {
+    try { await bukaBerkas('mhs_buka_prodi:' + b.dataset.artikel, async () => appsScript({ kind: 'mhs_buka_prodi', token: await sesi(), berkas: +b.dataset.artikel })); }
+    catch (e) { tulis('m' + b.closest('[data-k]').dataset.k, 'buruk', e.message); }
+  }
+});
+
+async function mulai(){
+  SAYA = await gerbang(sb);
+  if (!SAYA) return;
+  $('hSub').textContent = `Masuk sebagai ${SAYA.nama}`;
+  const D = await fetch('data.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+  KOP = { prodi: D.prodi || '', institusi: D.institusi || '', logo: await muatLogo() };
+  await muat();
+}
+mulai().catch(e => { $('isi').innerHTML = `<p class="kosong">Gagal memuat: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

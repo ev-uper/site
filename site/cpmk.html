@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -83,6 +83,23 @@
   .pilih-dosen{columns:3 220px;font-size:13.5px} .pilih-dosen label{display:block}
   @media(max-width:700px){.wrap{padding-left:16px;padding-right:16px}.cpmk-kepala,.sub{grid-template-columns:1fr}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="mk-saya.js?v=25a45cd8">
+<link rel="modulepreload" href="evaluasi-pembelajaran.js?v=31901a2f">
+<link rel="modulepreload" href="templat-cpl.js?v=53574046">
+<link rel="modulepreload" href="cpmk.js?v=46c553e5">
+<link rel="modulepreload" href="rps.js?v=02f2b859">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -91,7 +108,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -111,17 +129,17 @@ addEventListener('error', function (e) {
 // mengisi CPMK, Sub-CPMK, butir asesmen, bobot, dan RPS. Templat nilai CPL per kelas diisi dari struktur ini
 // di peramban (templat-cpl.js + JSZip), jadi dosen tinggal mengisi NIM dan nilai.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { bolehMutu } from './koordinator.js?v=2026-11-25-65047c';
-import { bawaanHanyaSaya, ingatHanyaSaya, pesanKosongSaya } from './mk-saya.js?v=2026-11-25-65047c';
-import { semesterKini } from './evaluasi-pembelajaran.js?v=2026-11-25-65047c';
-import { periksaStruktur, isiTemplat, namaBerkasTemplat } from './templat-cpl.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { bolehMutu, punya } from './koordinator.js?v=297d7de1';
+import { bawaanHanyaSaya, ingatHanyaSaya, pesanKosongSaya } from './mk-saya.js?v=25a45cd8';
+import { semesterKini } from './evaluasi-pembelajaran.js?v=31901a2f';
+import { periksaStruktur, isiTemplat, namaBerkasTemplat } from './templat-cpl.js?v=53574046';
 import { cplMK, strukturKosong, tambahCpmk, hapusCpmk, tambahSub, hapusSub, tambahAsesmen, hapusAsesmen, gantiNamaAsesmen,
   aturBobot, jumlahBobot, dataTemplat, statusStruktur,
-  hitungAwal, hitungOtomatis, MODE_HITUNG, PRIORITAS, PEMBULATAN } from './cpmk.js?v=2026-11-25-65047c';
+  hitungAwal, hitungOtomatis, MODE_HITUNG, PRIORITAS, PEMBULATAN } from './cpmk.js?v=46c553e5';
 // RPS K26 (111): CPL per Sub-CPMK dan jenis asesmen (kolom Rencana Asesmen Sumatif) disimpan di struktur yang sama.
 import { JENIS_ASESMEN, jenisAsesmen, JENIS_MK, susunanMK, jenisMK, bagiParitas, saringMK, ringkasSemester, htmlRingkasSemester, htmlSaringan, ubahSaringan, KELOMPOK_ASESMEN, kelompokAsesmen, periksaKomposisi,
-  JENIS_KULIAH, jenisKuliah } from './rps.js?v=2026-11-25-65047c';
+  JENIS_KULIAH, jenisKuliah } from './rps.js?v=02f2b859';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -144,15 +162,15 @@ async function muat(){
     baca(sb.from('ref_cpl').select('kurikulum,kode,rumusan,indikator,urutan')),
     baca(sb.from('ref_mk_cpl').select('kurikulum,kode_mk,cpl,indikator')),
     baca(sb.from('mk_struktur').select('kurikulum,kode_mk,data,oleh,diperbarui')),
-    baca(sb.rpc('mk_boleh_saya')),
+    baca(sb.rpc('rps_boleh_saya')),   // 205: MK yang saya koordinasikan
     baca(sb.from('dosen').select('id,nama,nidn,peran,aktif').order('nama')),
     baca(sb.from('cpl_kelas').select('id,tahun_akademik,semester,kode_mk,nama_mk,kelas,dosen_email').order('tahun_akademik', { ascending: false })),
     baca(sb.from('mk_rps').select('kurikulum,kode_mk,status,revisi,identitas:data->identitas'))]);
   MK = mk; REF_CPL = cpl; PETA = peta; DOSEN = dosen.filter(d => d.aktif !== false && d.nidn && d.peran !== 'asesor'); KELAS = kelas;
   STR = new Map(str.map(s => [kunci(s.kurikulum, s.kode_mk), s]));
   RPS_ST = new Map(rpsSt.map(r => [kunci(r.kurikulum, r.kode_mk), r]));
-  // Admin/GKM selalu boleh (boleh_mk); dosen lain dari mk_boleh_saya().
-  BOLEH = new Set(KELOLA ? MK.map(m => kunci(m.kurikulum, m.kode)) : boleh.map(b => kunci(b.kurikulum, b.kode_mk)));
+  // 205 (pemilik 2026-11-28): CPMK bagian dari RPS, disusun koordinator MK; admin dan Kaprodi aktif juga boleh (boleh_susun_mk).
+  BOLEH = new Set(SAYA?.peran === 'admin' || punya(SAYA, 'kaprodi') ? MK.map(m => kunci(m.kurikulum, m.kode)) : boleh.map(b => kunci(b.kurikulum, b.kode_mk)));
   const kurs = [...new Set(MK.map(m => m.kurikulum))].sort();
   if (!KUR || !kurs.includes(KUR)) KUR = kurs[kurs.length - 1] || '';
   // Tautan dari Berkas nilai CPL: ?kode=SI101[&kelas=<id>] membuka MK itu (kurikulum terbaru yang memuatnya).

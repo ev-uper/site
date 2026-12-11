@@ -70,4 +70,14 @@ window.UPLOAD_EXT    = 'pdf,jpg,jpeg,png,docx,xlsx';
    Modul yang mati hilang dari menu, Monitoring, dan Panduan; datanya
    (bila ada) tidak dihapus dan tampil lagi bila modulnya dinyalakan.
    ===================================================================== */
-window.FITUR_MATI = ['rapat', 'hibah', 'kalender', 'pengingat', 'kepakaran', 'sdgs', 'kemahasiswaan', 'jadwal', 'kabar', 'profil_prodi', 'publik'];
+window.FITUR_MATI = ['rapat', 'hibah', 'kalender', 'pengingat', 'kepakaran', 'sdgs', 'kemahasiswaan', 'jadwal', 'kabar', 'profil_prodi', 'publik', 'operasional'];
+/* =====================================================================
+   Kode nama kelas (Penyusunan kelas, kelas.js usulNamaKelas)
+   -------------------------------------------------------------------
+   Nama kelas = <kode><semester MK><huruf bila lebih dari satu kelas>,
+   mis. CV1 (satu kelas), CV1A dan CV1B (dua kelas). Nilai sah: huruf/angka
+   pendek kode program studi; '' = nama lama A, B, C.
+   Asal: pemilik 2026-11-28 ("CV adalah kode sipil, 1 adalah semester, A dan B
+   jika lebih dari satu kelas; kalau cuma 1 kelas cukup CV1").
+   ===================================================================== */
+window.KODE_KELAS = 'CV';

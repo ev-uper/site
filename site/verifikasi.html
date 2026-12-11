@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
 <style>
   /* gaya dari karya.html, supaya panel karya, BKD, dan prestasi tampil sama */
   :root{--bg:#EEF0ED; --ink:#161E26; --muted:#616C76; --line:#D8DDD8; --line-soft:#E8EBE7; --accent:var(--biru); --accent-soft:var(--biru-m7); --pending:#8A5A00; --pending-soft:#FAF0DC; --reject:#8C2F2F; --reject-soft:#F7E7E7;}
@@ -153,7 +153,40 @@
   nav.tabs button .n.ada{background:var(--pending);color:#fff}
   .info-v{font-size:13.5px;color:var(--muted);margin:22px 0 0}
 </style>
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="verifikasi-karya.js?v=0be753dc">
+<link rel="modulepreload" href="verifikasi-profil.js?v=2e4f50e6">
+<link rel="modulepreload" href="bkd.js?v=aeac0cef">
+<link rel="modulepreload" href="prestasi.js?v=2f19ff29">
+<link rel="modulepreload" href="verifikasi-hitung.js?v=5b8daa1c">
+<link rel="modulepreload" href="karya-tampil.js?v=ddf78608">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="hapus-berkas.js?v=675a4c30">
+<link rel="modulepreload" href="manfaat-kerjasama.js?v=c35dc393">
+<link rel="modulepreload" href="form-karya.js?v=fc633e15">
+<link rel="modulepreload" href="profil-dosen.js?v=6f0ff5d0">
+<link rel="modulepreload" href="saran-bukti.js?v=a787b249">
+<link rel="modulepreload" href="tautan-butir.js?v=2d720051">
+<link rel="modulepreload" href="surat.js?v=93f3901e">
+<link rel="modulepreload" href="sidik-berkas.js?v=d46cd1c6">
+<link rel="modulepreload" href="tautan-privat.js?v=33709f7b">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="tautan-publikasi.js?v=f518b06a">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="docx-dasar.js?v=d9254d42">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<!-- /muat-awal -->
 </head>
 <body>
 
@@ -165,9 +198,10 @@
   </div>
 </div>
 
-<div class="wrap" id="app"></div>
+<main class="wrap" id="app"></main>
 
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip (mis. modul lama dari cache bercampur dengan
 // halaman baru) ditampilkan sebagai pesan, bukan halaman kosong.
@@ -191,14 +225,14 @@ addEventListener('error', function (e) {
    (verifikasi-hitung.js). RLS di Supabase tetap penjaga sebenarnya.
    ===================================================================== */
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { pasangMenu } from './menu.js?v=2026-11-25-65047c';
-import { dosenLogin } from './dosen-login.js?v=2026-11-25-65047c';
-import { pasangVerifikasiKarya } from './verifikasi-karya.js?v=2026-11-25-65047c';
-import { pasangVerifikasiProfil } from './verifikasi-profil.js?v=2026-11-25-65047c';
-import { pasangVerifikasiBkd } from './bkd.js?v=2026-11-25-65047c';
-import { pasangVerifikasiPrestasi } from './prestasi.js?v=2026-11-25-65047c';
-import { hitungVerifikasi, TAB_VERIFIKASI } from './verifikasi-hitung.js?v=2026-11-25-65047c';
-import { pasangHapusBuktiAdmin } from './karya-tampil.js?v=2026-11-25-65047c';
+import { pasangMenu } from './menu.js?v=58d7d84a';
+import { dosenLogin } from './dosen-login.js?v=bc5c6f3d';
+import { pasangVerifikasiKarya } from './verifikasi-karya.js?v=0be753dc';
+import { pasangVerifikasiProfil } from './verifikasi-profil.js?v=2e4f50e6';
+import { pasangVerifikasiBkd } from './bkd.js?v=aeac0cef';
+import { pasangVerifikasiPrestasi } from './prestasi.js?v=2f19ff29';
+import { hitungVerifikasi, TAB_VERIFIKASI } from './verifikasi-hitung.js?v=5b8daa1c';
+import { pasangHapusBuktiAdmin } from './karya-tampil.js?v=ddf78608';
 
 const app = document.getElementById('app');
 const $ = id => document.getElementById(id);
@@ -262,21 +296,23 @@ async function mulai(){
     return;
   }
   $('hSub').textContent = `Masuk sebagai ${saya.nama} (admin). Karya dosen, profil dosen, BKD, dan prestasi mahasiswa yang menunggu keputusan.`;
+  const nAwal = hitungVerifikasi(sb);   // kecepatan tahap 2 (2026-12-03): bersamaan dengan daftar dosen
   // Sama dengan daftar dosen di karya.html (nama pengaju, NIDN BKD, pembimbing prestasi).
   const { data: ds } = await sb.from('dosen').select('id,nama,nidn,dtps').eq('aktif', true)
     .or('dtps.eq.true,peran.in.(dosen,pimpinan)').order('nama');
   dosenList = ds || [];
   pasangHapusBuktiAdmin(sb, () => saya?.peran === 'admin');
-  await layarUtama();
+  await layarUtama(nAwal);
 }
 
-async function layarUtama(){
+let MEMUAT_TAB = false;   // isi tab yang sedang dimuat bukan keputusan: angka tidak dihitung ulang
+async function layarUtama(nAwal){
   app.innerHTML = `<p class="info-v">Angka pada tab = jumlah yang menunggu keputusan. Entri baru
     hanya dihitung di skor dan LKPS setelah diverifikasi di sini.</p>
     <nav class="tabs" role="tablist">${TAB_VERIFIKASI.map(t =>
       `<button role="tab" data-t="${t}" aria-selected="false">${TAB[t][0]}<span class="n" data-n="${t}">…</span></button>`).join('')}
     </nav><div id="isi"></div>`;
-  const n = await perbaruiAngka();
+  const n = await perbaruiAngka(nAwal);
   const awal = location.hash.slice(1);
   bukaTab(TAB[awal] ? awal : TAB_VERIFIKASI.find(t => n[t]) || 'karya');
   app.querySelectorAll('nav.tabs button').forEach(b => {
@@ -286,12 +322,12 @@ async function layarUtama(){
   addEventListener('hashchange', () => { const t = location.hash.slice(1); if (TAB[t]) bukaTab(t); });
   // Angka tab dihitung ulang setiap isi panel berubah (setelah Setujui/Tolak).
   let tunda = null;
-  new MutationObserver(() => { clearTimeout(tunda); tunda = setTimeout(perbaruiAngka, 600); })
+  new MutationObserver(() => { if (MEMUAT_TAB) return; clearTimeout(tunda); tunda = setTimeout(perbaruiAngka, 600); })
     .observe($('isi'), { childList: true, subtree: true });
 }
 
-async function perbaruiAngka(){
-  const n = await hitungVerifikasi(sb);
+async function perbaruiAngka(janji){
+  const n = await (janji || hitungVerifikasi(sb));
   TAB_VERIFIKASI.forEach(t => {
     const e = app.querySelector(`[data-n="${t}"]`);
     if (!e) return;
@@ -305,9 +341,10 @@ function bukaTab(t){
   app.querySelectorAll('nav.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === t)));
   const isi = $('isi');
   isi.innerHTML = '<p class="kosong">Memuat…</p>';
+  MEMUAT_TAB = true;
   Promise.resolve(TAB[t][1](isi)).catch(e => {
     isi.innerHTML = `<p class="kosong">Gagal memuat: ${esc(e.message || e)}</p>`;
-  });
+  }).finally(() => { setTimeout(() => { MEMUAT_TAB = false; }, 0); });
 }
 
 function layarMasuk(){

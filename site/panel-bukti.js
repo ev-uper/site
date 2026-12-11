@@ -27,11 +27,12 @@
      unggah = {url, ext[], maxMb, accept} dari config.js, atau null.
    ===================================================================== */
 
-import { JENIS_DOKUMEN, infoJenis, buktiButir } from './rencana-bukti.js?v=2026-11-25-65047c';
-import { tautanBerkas, temuanPakai } from './tautan-privat.js?v=2026-11-25-65047c';
-import { buangBerkas, PESAN_SAMPAH } from './hapus-berkas.js?v=2026-11-25-65047c';
-import { periksaBerkas, kolomSidik, teksTemuan } from './sidik-berkas.js?v=2026-11-25-65047c';
-import { UNSUR_BUTIR, pihakUnsur } from './unsur-butir.js?v=2026-11-25-65047c';
+import { JENIS_DOKUMEN, infoJenis, buktiButir } from './rencana-bukti.js?v=77125d79';
+import { tautanBerkas, temuanPakai } from './tautan-privat.js?v=33709f7b';
+import { buangBerkas, PESAN_SAMPAH } from './hapus-berkas.js?v=675a4c30';
+import { periksaBerkas, kolomSidik, teksTemuan } from './sidik-berkas.js?v=d46cd1c6';
+import { BUKTI_SISTEM, saranBelum, urlSaran, halamanSitus } from './bukti-sistem.js?v=ca89d82e';
+import { UNSUR_BUTIR, pihakUnsur } from './unsur-butir.js?v=caeae63e';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -97,14 +98,17 @@ export function htmlPanel(no, k){
     : `<span class="pb-ket">${(k.dokumen || []).length ? 'Semua dokumen pustaka sudah tertaut di butir ini.'
         : 'Pustaka dokumen masih kosong (unggah di halaman isi butir, bagian Dokumen).'}</span>`;
   const u = k.unggah;
+  // Halaman situs sendiri (saran Ruang kerja): bukan berkas Drive, jadi Lepas, bukan Hapus ke Sampah.
+  const situs = x => x.sumber === 'url' && halamanSitus(x.url, globalThis.location?.href || 'https://contoh.invalid/');
   return `<div class="pb" id="pb-${esc(no)}">
     <div class="pb-j">Kelola bukti butir ${esc(no)} (${xs.length})</div>
     ${htmlUnsurPanel(no, xs)}
+    ${htmlSaranSistem(no, xs)}
     ${xs.length ? `<ul class="pb-l">${xs.map(x => `<li>${x.unsur ? `<span class="pb-unsur">unsur ${esc(x.unsur)} · ${esc(pihakUnsur(no, x.unsur))}</span> ` : ''}${x.url
         ? `<a href="${esc(x.url)}" target="_blank" rel="noopener nofollow">${esc(x.label)}</a>`
         : `${esc(x.label)} <span class="pb-kos">· ${esc(x.ket)}</span>`}
-      <span class="pb-ket">${esc(x.ket)}</span>
-      ${x.sumber === 'url'
+      <span class="pb-ket">${esc(situs(x) ? 'halaman Ruang kerja' : x.ket)}</span>
+      ${x.sumber === 'url' && !situs(x)
         ? `<button type="button" class="kecil" data-pb="lepas" data-id="${esc(x.id)}" data-url="${esc(x.url)}">Hapus</button>`
         : `<button type="button" class="kecil" data-pb="lepas" data-id="${esc(x.id)}">Lepas</button>`}</li>`).join('')}</ul>`
       : '<p class="pb-ket">Belum ada bukti tertaut.</p>'}
@@ -117,6 +121,14 @@ export function htmlPanel(no, k){
       <button type="button" data-pb="manual" data-no="${esc(no)}">Tambah tautan</button></div>
     <div class="pb-m" id="pm-${esc(no)}"></div>
   </div>`;
+}
+
+// Saran bukti dari Ruang kerja (bukti-sistem.js, pemilik 2026-11-29): satu tombol per halaman yang belum tertaut pada unsurnya.
+function htmlSaranSistem(no, xs){
+  const ys = saranBelum(no, xs, globalThis.location?.href || 'https://contoh.invalid/');
+  return ys.length ? `<div class="pb-a pb-sistem"><span class="pb-ket">Dari Ruang kerja (data sudah ada di situs):</span>
+    ${ys.map(y => `<button type="button" class="kecil" data-pb="sistem" data-no="${esc(no)}" data-i="${y.i}"
+      title="Tautkan ${esc(y.url)} sebagai bukti unsur ${y.unsur}">Unsur ${y.unsur}: ${esc(y.judul)}</button>`).join('')}</div>` : '';
 }
 
 // Tabel unsur (✓/—, bukti yang dibutuhkan) dan pilihan unsur untuk bukti berikutnya.
@@ -147,8 +159,9 @@ export function pasangPanel(c){
   const selesai = async () => { await c.muatUlang(); c.segarkan(); };
   const simpan = async (no, baris) => {
     const { error } = await c.sb.from('butir_bukti').insert(
-      (Array.isArray(baris) ? baris : [baris]).map(b => ({ butir: +no, oleh: c.oleh(), ...b,
-        ...(unsurPilih(no) ? { unsur: unsurPilih(no) } : {}) })));
+      // Unsur dari tombol saran (b.unsur) didahulukan atas unsur yang sedang dipilih di menu.
+      (Array.isArray(baris) ? baris : [baris]).map(b => ({ butir: +no, oleh: c.oleh(),
+        ...(unsurPilih(no) ? { unsur: unsurPilih(no) } : {}), ...b })));
     if (error) {
       tulis(no, 'buruk', /duplicate|unique/i.test(error.message)
         ? 'Dokumen itu sudah tertaut di butir ini (untuk unsur yang sama).' : 'Gagal menyimpan: ' + error.message);
@@ -167,6 +180,12 @@ export function pasangPanel(c){
         return simpan(no, { judul: b.judul, url: b.url, ...kolomSidik(b.sha256) });
       }
       await simpan(no, v.startsWith('j:') ? { jenis_dokumen: v.slice(2) } : { dokumen_id: +v.slice(2) });
+    },
+    // Saran dari Ruang kerja (bukti-sistem.js): tautan halaman situs sebagai bukti unsurnya.
+    async sistem(no, b){
+      const x = BUKTI_SISTEM[+b.dataset.i];
+      if (!x) return;
+      await simpan(no, { judul: x.judul, url: urlSaran(x.href, location.href), unsur: x.unsur });
     },
     async manual(no){
       const judul = $('mj-' + no).value.trim(), url = $('mu-' + no).value.trim();

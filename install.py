@@ -54,7 +54,9 @@ PAKET = {
     "lengkap": [],
     # Khusus akreditasi (pemilik 2026-11-23): ruang kerja akreditasi + kurikulum/CPL/RPS, tanpa situs publik.
     "akreditasi": ["rapat", "hibah", "kalender", "pengingat", "kepakaran", "sdgs",
-                   "kemahasiswaan", "jadwal", "kabar", "profil_prodi", "publik"],
+                   "kemahasiswaan", "jadwal", "kabar", "profil_prodi", "publik",
+                   # operasional prodi sesudah 26 Nov (pemilik 2026-12-09: prodi lain hanya fitur akreditasi)
+                   "operasional"],
 }
 POLA_FITUR = r"window\.FITUR_MATI *= *\[[^\]]*\];"
 

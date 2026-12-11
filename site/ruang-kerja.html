@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
@@ -37,6 +37,7 @@
   .m a:hover{background:var(--line-soft)}
   .m a b{color:var(--biru-2)}
   .m a span{display:block;color:var(--muted);font-size:13px}
+  .m h3.m-sub{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:14px 0 2px}
   .info{background:#FFF8E5;border:1px solid #E8D9A8;border-radius:4px;padding:10px 14px;
         margin-bottom:18px;font-size:14px}
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:4px;
@@ -75,12 +76,151 @@
     padding:9px 12px;text-decoration:none;color:var(--biru-2);font-weight:600;font-size:14px}
   .p-isi a:hover{background:var(--line-soft)}
   .semua-h{margin:6px 0 10px}
+  /* Halaman depan tahap 1 (pemilik 2026-12-02): kepala ringkas setelah masuk, angka, dua kolom, pintasan berikon. */
+  body.masuk .hero-in{padding:14px 24px 16px}
+  body.masuk .hero .balik,body.masuk .logo-deret,body.masuk .eyebrow{display:none}
+  body.masuk .hero-baris{margin-top:0}
+  body.masuk h1{font-family:var(--sans);font-size:24px;font-weight:600;margin:0 0 2px}
+  .chip-peran{display:inline-block;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;border-radius:12px;
+    padding:0 10px;font-size:12px;margin:6px 6px 0 0}
+  .angka{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+  .angka button{font:inherit;text-align:left;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line);
+    border-radius:6px;padding:10px 14px;cursor:pointer;color:var(--ink)}
+  .angka button:hover{background:var(--line-soft)}
+  .angka button[aria-pressed=true]{outline:2px solid var(--biru);outline-offset:1px}
+  .angka b{display:block;font-size:26px;line-height:1.15;font-weight:600}
+  .angka span{font-size:12.5px;color:var(--muted)}
+  .angka .a-lewat{border-left-color:var(--merah)} .angka .a-lewat b{color:var(--merah)}
+  .angka .a-dekat{border-left-color:#8A5A00} .angka .a-dekat b{color:#8A5A00}
+  .angka .a-setuju{border-left-color:var(--biru)} .angka .a-setuju b{color:var(--biru-2)}
+  .dua{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:20px;align-items:start}
+  .dua .tugas{margin-bottom:0} .dua.satu{grid-template-columns:1fr}
+  .tugas h3.kel{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;margin:12px 0 2px}
+  .tugas h3.kel.lewat{color:var(--merah)} .tugas h3.kel.dekat{color:#8A5A00}
+  .tugas .saring-info{font-size:13px;color:var(--muted);margin:2px 0 6px}
+  .tugas .saring-info button{font:inherit;background:none;border:0;color:var(--biru-2);cursor:pointer;padding:0;text-decoration:underline}
+  aside.pintasan{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--biru);border-radius:4px;padding:14px 16px;margin-bottom:0}
+  aside.pintasan .p-isi{grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}
+  aside.pintasan .p-isi a{display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center;border-left-width:1px;
+    padding:10px 6px;font-size:12.5px;line-height:1.3;font-weight:600}
+  /* Ikon pintasan (pemilik 2026-12-07, "lebih bagus dan menarik"): ubin gaya ikon aplikasi, gradasi penuh warna per jenis
+     pekerjaan (--ik2 terang -> --ik gelap), ikon putih dua nada, bayangan senada; kartu terangkat saat disorot. */
+  aside.pintasan .p-isi a{border:1px solid var(--line);border-radius:10px;transition:border-color .15s,box-shadow .15s,transform .15s}
+  aside.pintasan .p-isi a:hover,aside.pintasan .p-isi a:focus-visible{border-color:var(--ik);box-shadow:0 6px 16px rgba(10,40,90,.12);transform:translateY(-2px)}
+  aside.pintasan .ik{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;color:#fff;
+    background:linear-gradient(140deg,var(--ik2) 0%,var(--ik) 100%);box-shadow:0 3px 8px color-mix(in srgb,var(--ik) 35%,transparent),inset 0 1px 0 rgba(255,255,255,.35);
+    transition:transform .15s,box-shadow .15s}
+  aside.pintasan .ik .ikon{width:24px;height:24px;stroke-width:1.9}
+  aside.pintasan .ik .ikon :is(rect,circle,ellipse){fill:#fff;fill-opacity:.22}
+  aside.pintasan .p-isi a:hover .ik,aside.pintasan .p-isi a:focus-visible .ik{transform:scale(1.07) rotate(-3deg);box-shadow:0 6px 14px color-mix(in srgb,var(--ik) 45%,transparent)}
+  aside.pintasan .w-layanan{--ik:#0B4EA2;--ik2:#3F84E0} aside.pintasan .w-mhs{--ik:#0B6B6B;--ik2:#178C85}
+  aside.pintasan .w-jadwal{--ik:#9A5B00;--ik2:#C0750A} aside.pintasan .w-dosen{--ik:#55339A;--ik2:#9474DC}
+  aside.pintasan .w-kurikulum{--ik:#1B6B35;--ik2:#2A8F4E} aside.pintasan .w-pantau{--ik:#A3263D;--ik2:#DA4F66}
+  details.semua{margin-top:24px}
+  .kanan{display:flex;flex-direction:column;gap:16px}
+  .lama-info{color:var(--muted);font-style:italic}
+  .p-kepala{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .b-atur{font:inherit;font-size:13px;background:none;border:1px solid var(--line);border-radius:4px;color:var(--biru-2);padding:2px 10px;cursor:pointer}
+  .b-atur:hover{background:var(--line-soft)}
+  ol.p-sunting{list-style:decimal;margin:0 0 8px;padding-left:22px}
+  ol.p-sunting li{display:flex;gap:4px;align-items:center;border-top:1px solid var(--line-soft);padding:4px 0;font-size:14px}
+  ol.p-sunting li span{flex:1}
+  ol.p-sunting button{font:inherit;width:28px;height:26px;background:var(--panel);border:1px solid var(--line);border-radius:3px;cursor:pointer;color:var(--ink)}
+  ol.p-sunting button:disabled{opacity:.35;cursor:default}
+  .p-tambah select{width:100%;font:inherit;padding:6px;border:1px solid var(--line);border-radius:3px;margin:4px 0}
+  .p-aksi .btn{margin-top:8px}
+  .kotak-kanan{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--biru);border-radius:4px;padding:14px 16px}
+  .kotak-kanan h2{font-family:var(--serif);font-size:19px;margin:0 0 6px;color:var(--biru)}
+  .pekan h3{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:10px 0 2px}
+  .pekan h3 .lb{color:#9E3A26;text-transform:none;letter-spacing:0;font-weight:500}
+  .pekan ul,.terakhir ul{list-style:none;margin:0;padding:0}
+  .pekan li{display:flex;gap:8px;align-items:baseline;padding:4px 0;border-top:1px solid var(--line-soft);font-size:13.5px}
+  .pekan li:first-child{border-top:0}
+  .pekan .jam{flex:none;width:86px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .pekan .titik{flex:none;width:8px;height:8px;border-radius:2px;margin-top:5px}
+  .pekan li a{color:var(--ink);text-decoration:none} .pekan li a:hover{text-decoration:underline}
+  .pekan li span.ket{display:block;color:var(--muted);font-size:12px}
+  .terakhir li a{display:block;padding:5px 0;border-top:1px solid var(--line-soft);color:var(--biru-2);text-decoration:none;font-size:14px}
+  .terakhir li:first-child a{border-top:0}
+  .kotak-kanan .lagi{font-size:13px;margin-top:6px}
+  details.semua>summary{cursor:pointer;font-family:var(--serif);font-size:19px;color:var(--biru);margin-bottom:10px}
+  details.semua>summary span{font-family:var(--sans);font-size:13px;color:var(--muted);font-weight:400}
+  @media(max-width:900px){.dua{grid-template-columns:1fr} .angka{grid-template-columns:1fr 1fr}}
   /* Ponsel (tahap 3): kepala ringkas; Beranda umum ada di menu. */
   @media(max-width:640px){.hero-in{padding-top:16px;padding-bottom:14px}.hero .balik,.logo-deret{display:none}
     .hero-baris{margin-top:0} h1{font-size:23px}}
   @media(max-width:640px){.hero-in,.wrap{padding-left:16px;padding-right:16px}
     .modul{grid-template-columns:1fr} .p-isi{grid-template-columns:1fr 1fr}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="mk-saya.js?v=25a45cd8">
+<link rel="modulepreload" href="verifikasi-hitung.js?v=5b8daa1c">
+<link rel="modulepreload" href="rps.js?v=02f2b859">
+<link rel="modulepreload" href="jurnal.js?v=9476b0ed">
+<link rel="modulepreload" href="tinjauan-rps.js?v=81036157">
+<link rel="modulepreload" href="pengingat-rps.js?v=a4496c0f">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="kalender-saya.js?v=7097df94">
+<link rel="modulepreload" href="kalender.js?v=5c98c61d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="tugas-saya.js?v=08d4ef9b">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="target-kinerja.js?v=debce4ca">
+<link rel="modulepreload" href="evaluasi-pembelajaran.js?v=31901a2f">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="surat.js?v=93f3901e">
+<link rel="modulepreload" href="docx-dasar.js?v=d9254d42">
+<link rel="modulepreload" href="rps-docx.js?v=f45fba62">
+<link rel="modulepreload" href="ujian.js?v=88f60e83">
+<link rel="modulepreload" href="jadwal-kuliah.js?v=720065d1">
+<link rel="modulepreload" href="hari-libur.js?v=8a476f40">
+<link rel="modulepreload" href="jadwal-berhalangan.js?v=a9670082">
+<link rel="modulepreload" href="pengingat-dosen.js?v=1ab8c2ca">
+<link rel="modulepreload" href="rapat.js?v=553c35ce">
+<link rel="modulepreload" href="hibah.js?v=dc98cec3">
+<link rel="modulepreload" href="temuan-ami.js?v=a55c9497">
+<link rel="modulepreload" href="insentif.js?v=4e777925">
+<link rel="modulepreload" href="tugas-mk.js?v=67c2df3d">
+<link rel="modulepreload" href="perwalian.js?v=a1576856">
+<link rel="modulepreload" href="seminar-kp.js?v=37a24128">
+<link rel="modulepreload" href="dispensasi-kp.js?v=cabb28be">
+<link rel="modulepreload" href="karier.js?v=06b6183d">
+<link rel="modulepreload" href="pemangku.js?v=5c2b222e">
+<link rel="modulepreload" href="lab.js?v=5c609717">
+<link rel="modulepreload" href="sdm.js?v=f26b70d9">
+<link rel="modulepreload" href="laporan-semester.js?v=130585ae">
+<link rel="modulepreload" href="pantauan-semester.js?v=3e2ee689">
+<link rel="modulepreload" href="survei-kepuasan.js?v=15504a96">
+<link rel="modulepreload" href="tanda-tangan.js?v=b17de87d">
+<link rel="modulepreload" href="ta-ubah.js?v=3c515acf">
+<link rel="modulepreload" href="profil-dosen.js?v=6f0ff5d0">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="masa-berlaku.js?v=427e7f42">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="tautan-publikasi.js?v=f518b06a">
+<link rel="modulepreload" href="insentif-formulir.js?v=0ae9ecd2">
+<link rel="modulepreload" href="templat-cpl.js?v=53574046">
+<link rel="modulepreload" href="cpmk.js?v=46c553e5">
+<link rel="modulepreload" href="portofolio.js?v=71007eb8">
+<link rel="modulepreload" href="koordinator-mk.js?v=b3060285">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<link rel="modulepreload" href="butir-manual.js?v=9c507c4b">
+<link rel="modulepreload" href="stempel-pdf.js?v=f9953f94">
+<link rel="modulepreload" href="form-yudisium.js?v=7e82b731">
+<link rel="modulepreload" href="pustaka-dokumen.js?v=e123ad65">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<link rel="modulepreload" href="dosen-hitung.js?v=e9557bcc">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/butir-manual.js?v=445a619d">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="tautan-privat.js?v=33709f7b">
+<link rel="modulepreload" href="sidik-berkas.js?v=d46cd1c6">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<!-- /muat-awal -->
 </head>
 <body>
 
@@ -100,7 +240,8 @@
 
 <main class="wrap" id="isi"><p class="hint">Memuat&hellip;</p></main>
 
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip (mis. modul lama dari cache) tampil sebagai pesan.
 addEventListener('error', function (e) {
@@ -116,17 +257,23 @@ addEventListener('error', function (e) {
 </script>
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { pengguna, pasangMenu, halamanBoleh, bolehBuka, identitas, pasangJudul, pintasanUntuk } from './menu.js?v=2026-11-25-65047c';
-import { kelasMengajarSaya } from './mk-saya.js?v=2026-11-25-65047c';
-import { hitungVerifikasi } from './verifikasi-hitung.js?v=2026-11-25-65047c';
-import { rubrikRps } from './rps.js?v=2026-11-25-65047c';
-import { bacaTinjauan } from './tinjauan-rps.js?v=2026-11-25-65047c';
-import { isoDari } from './pengingat-rps.js?v=2026-11-25-65047c';
-import { tugasSaya } from './tugas-saya.js?v=2026-11-25-65047c';
-import { fiturAktif, halamanAktif } from './fitur.js?v=2026-11-25-65047c';
+import { pengguna, pasangMenu, halamanBoleh, bolehBuka, identitas, pasangJudul, pintasanUntuk, denganSub, hanyaBaca, adminNonDosen } from './menu.js?v=58d7d84a';
+import { kelasMengajarSaya } from './mk-saya.js?v=25a45cd8';
+import { hitungVerifikasi } from './verifikasi-hitung.js?v=5b8daa1c';
+import { rubrikRps } from './rps.js?v=02f2b859';
+import { rencanaRps, rekapJurnal } from './jurnal.js?v=9476b0ed';
+import { bacaTinjauan } from './tinjauan-rps.js?v=81036157';
+import { isoDari } from './pengingat-rps.js?v=a4496c0f';
+import { sapaan, ringkasTugas, saringTugas, ikonHalaman, warnaHalaman, pekanIni, KUNCI_TERAKHIR, susunPintasanSaya, drafPintasan, geserPintasan, MAKS_PINTASAN, hariIniWib, bacaSimpanan, tulisSimpanan, rentangPekan } from './beranda-kerja.js?v=fde2e4e7';
+import { muatPekanSaya } from './kalender-saya.js?v=7097df94';
+import { JENIS_ACARA } from './kalender.js?v=5c98c61d';
+import { labelJabatan, labelAdmin } from './koordinator.js?v=297d7de1';
+import { tugasSaya } from './tugas-saya.js?v=08d4ef9b';
+import { fiturAktif, halamanAktif } from './fitur.js?v=bd768121';
 // Situs publik mati (templat akreditasi, pemilik 2026-11-23): tanpa tautan ke beranda umum.
 if (!halamanAktif('index.html')) document.querySelector('a.balik[href="index.html"]')?.remove();
-import { barisDosen } from './target-kinerja.js?v=2026-11-25-65047c';
+import { barisDosen } from './target-kinerja.js?v=debce4ca';
+import { semesterKini } from './evaluasi-pembelajaran.js?v=31901a2f';
 
 const sb = createClient(window.SB_URL, window.SB_KEY);
 const $ = id => document.getElementById(id);
@@ -136,12 +283,14 @@ const q = new URLSearchParams(location.search);
 // ?ke= : halaman yang diminta sebelum login (dari gerbang di menu.js).
 // ?tolak= : halaman yang tidak boleh dibuka peran ini.
 const KE = q.get('ke'), TOLAK = q.get('tolak');
-let siap = false;
+let siap = false, PRODI = '', TUGAS = [], SARING = null;
+// Pintasan (tahap 3): bawaan per peran, susunan saya (242), mode sunting.
+let SB_SAYA = null, PIN_BAWAAN = [], SEMUA_HAL = [], PIN_SAYA = null, SUNTING = false, DRAF = [], BOLEH_ATUR = false, NVERIF = 0, MODUL = [];
 
 // Merek institusi di kepala halaman, juga di layar masuk.
 identitas().then(({ prodi, institusi }) => {
   if (institusi) { $('hInst').textContent = institusi; $('hLogo').alt = institusi; }
-  if (prodi) $('hProdi').textContent = 'Program Studi ' + prodi;
+  if (prodi) { PRODI = 'Program Studi ' + prodi; if (!siap) $('hProdi').textContent = PRODI; else if ($('hProdiKecil')) $('hProdiKecil').textContent = PRODI; }
 });
 pasangJudul();
 
@@ -154,32 +303,66 @@ async function mulai(){
   // dipakai mengalihkan ke situs lain.
   if (KE && bolehBuka(u.saya, KE)) return location.replace(KE);
   await pasangMenu(sb);
-  $('hSub').textContent = `Masuk sebagai ${u.saya.nama} (${u.saya.peran}).`;
+  // Halaman depan tahap 1 (pemilik 2026-12-02): kepala ringkas berisi sapaan, tanggal, semester, dan peran.
+  document.body.classList.add('masuk');
+  const kini = new Date(), sem = semesterKini(kini);
+  $('hProdi').textContent = `${sapaan(kini)}, ${u.saya.nama_gelar || u.saya.nama}`;
+  // Admin dosen = Pengelola prodi, tidak disebut bila ia Kaprodi (pemilik 2026-12-03).
+  const peran = [u.saya.peran === 'admin' ? labelAdmin(u.saya)
+      : u.saya.peran === 'pimpinan' ? 'Pimpinan' : u.saya.peran === 'asesor' ? 'Asesor' : 'Dosen',
+    ...(u.saya.koordinator || []).map(labelJabatan)].filter(Boolean);
+  $('hSub').innerHTML = `<span id="hProdiKecil">${esc(PRODI || 'Ruang kerja')}</span> &middot; ${esc(kini.toLocaleDateString('id-ID',
+      { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))} &middot; ${esc(sem.sm)} ${esc(sem.ta)}
+    <div>${[...new Set(peran)].map(r => `<span class="chip-peran">${esc(r)}</span>`).join('')}</div>`;
   const tolak = TOLAK || (KE && bolehBuka(u.saya, KE) === false ? KE : '');
+  const pin = pintasanUntuk(u.saya), modul = halamanBoleh(u.saya), nHal = modul.reduce((a, m) => a + m.halaman.length, 0);
+  const asesor = u.saya.peran === 'asesor';
+  let bukaSemua = false; try { bukaSemua = localStorage.getItem('rk-semua') === '1'; } catch {}
   $('isi').innerHTML = (tolak ? `<div class="info">Halaman <code>${esc(tolak.split('?')[0])}</code>
       ${halamanAktif(tolak) ? `tidak tersedia untuk peran ${esc(u.saya.peran)}. Hubungi admin prodi bila perlu akses.`
         : 'termasuk modul yang tidak diaktifkan di situs ini.'}</div>` : '')
-    // Tahap 3 (pemilik 2026-11-20): Tugas saya, pintasan menurut peran/jabatan, lalu semua halaman.
-    + (pin => pin.length ? `<section class="pintasan" aria-labelledby="jPin"><h2 id="jPin">Pintasan untuk Anda</h2>
-        ${pin.map(g => `<div class="p-grup"><h3>${esc(g.label)}</h3><div class="p-isi">${g.halaman.map(h =>
-          `<a href="${esc(h.href)}" title="${esc(h.ket || '')}">${esc(h.judul)}</a>`).join('')}</div></div>`).join('')}</section>` : '')(pintasanUntuk(u.saya))
-    + `<h2 class="semua-h">Semua halaman</h2>`
-    + `<div class="modul">${halamanBoleh(u.saya).map(m => `<section class="m">
+    + (asesor ? '' : '<div class="angka" id="angka" aria-label="Ringkasan tugas"></div>')
+    + `<div class="dua${asesor ? ' satu' : ''}">${asesor ? '' : '<div id="tugas"><section class="tugas"><h2>Tugas saya</h2><p class="hint">Memuat&hellip;</p></section></div>'}`
+    + `<div class="kanan"><aside class="pintasan" id="pintasan" aria-labelledby="jPin"></aside>`
+    + (asesor ? '' : '<section class="kotak-kanan pekan" id="pekan" aria-labelledby="jPekan"><h2 id="jPekan">Pekan ini</h2><p class="hint">Memuat&hellip;</p></section>')
+    + htmlTerakhir(modul) + `</div></div>`
+    + `<details class="semua" id="semua"${bukaSemua ? ' open' : ''}><summary>Semua halaman <span>(${nHal} halaman; sama dengan menu di atas)</span></summary>`
+    + `<div class="modul">${modul.map(m => `<section class="m">
         <h2>${esc(m.judul)}</h2><p>${esc(m.ket)}</p>
-        ${m.halaman.map(h => `<a href="${esc(h.href)}"><b>${esc(h.judul)}</b>
-          <span>${esc(h.ket)}</span></a>`).join('')}</section>`).join('')}</div>`;
-  if (u.saya.peran !== 'asesor') {
-    ($('isi').querySelector('.pintasan') || $('isi').querySelector('.semua-h')).insertAdjacentHTML('beforebegin', '<div id="tugas"></div>');
-    muatTugas(u.saya).then(xs => { $('tugas').innerHTML = htmlTugas(xs); })
-      .catch(e => { $('tugas').innerHTML = `<p class="hint">Tugas saya gagal dimuat: ${esc(e.message || e)}</p>`; });
+        ${denganSub(m.halaman).map(([sub, h]) => (sub ? `<h3 class="m-sub">${esc(sub)}</h3>` : '') + `<a href="${esc(h.href)}"><b>${esc(h.judul)}</b>
+          <span>${esc(h.ket)}</span></a>`).join('')}</section>`).join('')}</div></details>`;
+  SB_SAYA = u.saya; PIN_BAWAAN = pin; MODUL = modul; SEMUA_HAL = modul.flatMap(m => m.halaman);
+  BOLEH_ATUR = !asesor && !hanyaBaca(u.saya);
+  gambarPintasan();
+  if (BOLEH_ATUR) sb.from('pintasan_saya').select('halaman').eq('dosen_id', u.saya.id).maybeSingle()
+    .then(r => { if (!r.error && r.data?.halaman?.length) { PIN_SAYA = r.data.halaman; if (!SUNTING) gambarPintasan(); } }, () => {});
+  $('semua').addEventListener('toggle', e => { try { localStorage.setItem('rk-semua', e.target.open ? '1' : '0'); } catch {} });
+  // Kecepatan (pemilik 2026-12-02: "waktu pembukaan halaman jangan terlalu lama"): simpanan terakhir di peramban ini tampil
+  // seketika (per akun, <= 12 jam, dihapus saat keluar), lalu diganti data terbaru. Tugas saya dimuat dulu, Pekan ini sesudahnya
+  // (hanya data pekan berjalan). Waktu muat dicatat di konsol: [ruang-kerja] tugas … ms · pekan … ms.
+  if (!asesor) {
+    const lama = bacaSimpanan(localStorage, u.saya.id);
+    if (lama) {
+      TUGAS = lama.tugas || []; gambarTugas(); tandaLama(lama.t);
+      if (lama.pekan) gambarPekan(lama.pekan);
+    }
+    const t0 = performance.now(), rp = rentangPekan(new Date());
+    const segar = { tugas: null, pekan: lama?.pekan || null };
+    muatTugas(u.saya).then(xs => { TUGAS = xs; segar.tugas = xs; gambarTugas(); tandaLama(null); }, e => {
+        if (!lama) { $('tugas').innerHTML = `<p class="hint">Tugas saya gagal dimuat: ${esc(e.message || e)}</p>`; $('angka').remove(); } })
+      .finally(() => {
+        const t1 = performance.now();
+        muatPekanSaya(sb, u.saya, rp).then(a => { segar.pekan = a; gambarPekan(a); },
+          e => { if (!lama?.pekan) $('pekan').innerHTML = `<h2>Pekan ini</h2><p class="hint">Gagal dimuat: ${esc(e.message || e)}</p>`; })
+          .finally(() => {
+            console.info(`[ruang-kerja] tugas ${Math.round(t1 - t0)} ms · pekan ${Math.round(performance.now() - t1)} ms`);
+            if (segar.tugas) tulisSimpanan(localStorage, u.saya.id, { tugas: segar.tugas, pekan: segar.pekan });
+          });
+      });
   }
   // Total yang menunggu verifikasi pada kartu Verifikasi (admin; pemilik 2026-11-08).
   // Juga pada petak pintasan (tahap 3): kartu = <b> di daftar modul, petak = tautannya sendiri.
-  const kartu = [...$('isi').querySelectorAll('.modul a[href="verifikasi.html"] b, .pintasan a[href="verifikasi.html"]')];
-  if (kartu.length) hitungVerifikasi(sb).then(n => {
-    if (n.total) kartu.forEach(k => k.insertAdjacentHTML('beforeend',
-      ` <span style="display:inline-block;background:#8A5A00;color:#fff;border-radius:9px;padding:0 7px;font-size:12px">${n.total} menunggu</span>`));
-  });
+  if (SEMUA_HAL.some(h => h.href === 'verifikasi.html')) hitungVerifikasi(sb).then(n => { NVERIF = n.total || 0; tandaiVerifikasi(); });
 }
 
 function layarMasuk(){
@@ -190,7 +373,8 @@ function layarMasuk(){
     Kami kirimkan tautan masuk — tidak ada kata sandi yang perlu diingat.</p>
     <label for="em">Alamat email</label>
     <input id="em" type="email" autocomplete="email" placeholder="nama@kampus.ac.id">
-    <button class="btn" id="kirim">Kirim tautan masuk</button><span class="msg" id="m"></span></div>`;
+    <button class="btn" id="kirim">Kirim tautan masuk</button><span class="msg" id="m"></span>
+    <p class="hint">Baru pertama kali? Baca <a href="mulai.html">Mulai di sini</a>: cara masuk dan lima langkah pertama.</p></div>`;
   const em = $('em'), m = $('m'), kirim = $('kirim');
   em.onkeydown = e => { if (e.key === 'Enter') kirim.click(); };
   kirim.onclick = async () => {
@@ -220,118 +404,432 @@ async function layarTidakTerdaftar(email){
 
 // "Tugas saya" (pemilik 2026-11-12; tugas-saya.js). Tabel yang belum ada (patch belum
 // dijalankan) dibaca sebagai kosong; RLS membatasi pada data milik sendiri.
-const LABEL_JENIS = { profil: 'Profil', karya: 'Karya', bkd: 'BKD', rapat: 'Rapat', hibah: 'Hibah', ami: 'AMI', cpl: 'CPL', target: 'Target', evaluasi: 'Evaluasi', cpmk: 'CPMK', portofolio: 'Portofolio', tinjauan: 'Tinjauan RPS', review: 'Review RPS', rps: 'RPS', insentif: 'Insentif' };
+const LABEL_JENIS = { profil: 'Profil', karya: 'Karya', bkd: 'BKD', rapat: 'Rapat', hibah: 'Hibah', ami: 'AMI', cpl: 'CPL', target: 'Target', evaluasi: 'Evaluasi', cpmk: 'CPMK', portofolio: 'Portofolio', tinjauan: 'Tinjauan RPS', review: 'Review RPS', rps: 'RPS', insentif: 'Insentif', perwalian: 'Perwalian', agenda: 'Agenda', survei: 'Survei', kotak: 'Kotak masuk', ujian: 'Ujian', sdm: 'Pengembangan', lab: 'Laboratorium', pemangku: 'Pemangku', surat: 'Surat', ttd: 'Tanda tangan', karier: 'Karier', dosen: 'Data dosen', jurnal: 'Jurnal', laporan: 'Laporan' };
 const MAKS_TAMPIL = 8;
 async function muatTugas(saya){
   const baca = q => q.then(r => r.error ? [] : (r.data || []), () => []);
   const em = saya.email || '';
-  const [karya, draf, bkd, tindak, hibah, temuan, kelasCpl] = await Promise.all([
-    baca(sb.from('karya').select('id,judul,status,bukti_url,catatan,dilaporkan_oleh,karya_penulis!inner(dosen_id)')
-      .eq('karya_penulis.dosen_id', saya.id).in('status', ['ditolak', 'terverifikasi']).limit(2000)),
-    // Draf hanya terbaca oleh pelapor/penulisnya (instal-lengkap.sql).
-    baca(sb.from('karya').select('id,judul,status,dilaporkan_oleh,karya_penulis(dosen_id)').eq('status', 'draf').limit(500)),
-    baca(sb.from('lkps_bkd').select('tahun_akademik,semester,verifikasi,catatan').eq('verifikasi', 'ditolak')),
-    !fiturAktif('rapat') ? [] : baca(sb.from('rapat_tindak').select('id,rapat_id,keputusan,tenggat,status,pj_dosen_id,rapat(judul,tanggal)')
-      .eq('pj_dosen_id', saya.id).in('status', ['terbuka', 'proses'])),
-    !fiturAktif('hibah') ? [] : baca(sb.from('hibah_ajuan').select('judul,status,tenggat_ajuan,tanggal_ajuan,tenggat_kemajuan,kemajuan_selesai,tenggat_akhir,akhir_selesai,hibah_tim!inner(dosen_id,peran)')
-      .eq('hibah_tim.dosen_id', saya.id).in('status', ['rencana', 'didanai'])),
-    em ? baca(sb.from('ami_temuan').select('kode,siklus,uraian,status,tenggat,pj_email').ilike('pj_email', em)) : [],
-    em ? baca(sb.from('cpl_kelas').select('id,tahun_akademik,semester,kode_mk,nama_mk,kelas').ilike('dosen_email', em)) : []]);
-  const ids = karya.filter(k => k.status === 'terverifikasi' && !k.bukti_url).map(k => k.id);
-  const [bukti, berkasCpl] = await Promise.all([
-    ids.length ? baca(sb.from('karya_bukti').select('karya_id').in('karya_id', ids.slice(0, 300))) : [],
-    kelasCpl.length ? baca(sb.from('cpl_berkas').select('kelas_id').in('kelas_id', kelasCpl.map(k => k.id))) : []]);
-  // Lebih dari 300 karya tanpa bukti_url: sisanya dianggap berbukti (tidak dilaporkan keliru).
-  const berBukti = new Set([...bukti.map(b => b.karya_id), ...ids.slice(300)]);
-  // Target kinerja tahun berjalan (instal-lengkap.sql); tanpa tabel atau tanpa target = tidak tampil.
+  // Percepat muat (pemilik 2026-12-01): permintaan yang tidak saling bergantung dikirim SEKALIGUS di sini; tiap bagian di
+  // bawah tinggal menunggu hasilnya (sebelumnya ±30 permintaan berurutan, ±0,25 detik per permintaan = 7-10 detik).
   const th = new Date().getFullYear();
-  const [tBaku, tKhusus, tKarya, tHibah, tSkema] = await Promise.all([
-    baca(sb.from('target_baku').select('*').eq('tahun', th).eq('jabatan', saya.jabatan || '-')),
-    baca(sb.from('target_dosen').select('*').eq('tahun', th).eq('dosen_id', saya.id)),
-    baca(sb.from('karya').select('id,kategori,indeksasi,tahun,status,karya_penulis!inner(dosen_id)').eq('karya_penulis.dosen_id', saya.id)
-      .eq('tahun', th).in('status', ['terverifikasi', 'diajukan'])),
-    !fiturAktif('hibah') ? [] : baca(sb.from('hibah_ajuan').select('status,tanggal_ajuan,tahun_usulan,skema_kode,hibah_tim!inner(dosen_id)').eq('hibah_tim.dosen_id', saya.id)),
-    baca(sb.from('ref_skema_dana').select('kode,kelompok'))]);
+  const peran = j => (saya.koordinator || []).includes(j);
+  const pengelolaAgenda = saya.peran === 'admin' || peran('kaprodi') || peran('gkm');
+  const hariWIB = d => new Date(Date.now() + 7 * 3600e3 + d * 864e5).toISOString().slice(0, 10);
+  const smtKini = semesterKini();
+  const P = {
+    target: Promise.all([
+      baca(sb.from('target_baku').select('*').eq('tahun', th).eq('jabatan', saya.jabatan || '-')),
+      baca(sb.from('target_dosen').select('*').eq('tahun', th).eq('dosen_id', saya.id)),
+      baca(sb.from('karya').select('id,kategori,indeksasi,tahun,status,karya_penulis!inner(dosen_id)').eq('karya_penulis.dosen_id', saya.id)
+        .eq('tahun', th).in('status', ['terverifikasi', 'diajukan'])),
+      !fiturAktif('hibah') ? [] : baca(sb.from('hibah_ajuan').select('status,tanggal_ajuan,tahun_usulan,skema_kode,hibah_tim!inner(dosen_id)').eq('hibah_tim.dosen_id', saya.id)),
+      baca(sb.from('ref_skema_dana').select('kode,kelompok'))]),
+    evaluasi: Promise.all([
+      baca(sb.from('evaluasi_mk').select('id,dosen_id,tahun_akademik,semester,kode_mk,rps_sesuai').eq('dosen_id', saya.id)),
+      baca(sb.from('evaluasi_tindak').select('id,pj_id,status,rencana,masalah,tenggat,evaluasi_mk(kode_mk,tahun_akademik,semester)')
+        .eq('pj_id', saya.id).in('status', ['terbuka', 'proses']))]),
+    perlu: Promise.all([baca(sb.rpc('evaluasi_perlu_tl')), baca(sb.rpc('cpl_belum_tanpa_evaluasi'))]),
+    // MK universitas/fakultas (pemilik 2026-11-24): penyelenggara dan PIC (koordinator_nidn, 158); tanpa patch 158 = tanpa kolom itu.
+    mkRef: (async () => {
+      const KOLOM_MK = 'kurikulum,kode,nama,semester,aktif,unit_penyelenggara,pengampu,rps_url,rps_ada';
+      const m = await sb.from('ref_mata_kuliah').select(KOLOM_MK + ',koordinator_nidn').then(r => (r.error ? null : r.data || []), () => null);
+      return m || baca(sb.from('ref_mata_kuliah').select(KOLOM_MK));
+    })(),
+    tim: kelasMengajarSaya(sb, saya),   // 137: termasuk anggota team teaching (Penyusunan kelas)
+    // 257: berkas (status periksa) untuk tugas "Periksa berkas yudisium".
+    pengajuanMhs: baca(sb.from('pengajuan_mahasiswa').select('id,nama,jenis,status,tahap,data,pembimbing_id,diperbarui,pengajuan_berkas(periksa,url,dibuat)')
+      .in('status', ['pembimbing', 'admin']).limit(500)),
+    revisiTa: baca(sb.from('jadwal_ta').select('id,nama_mahasiswa,judul,pembimbing,hasil,batas_revisi,revisi_selesai')
+      .eq('hasil', 'lulus_revisi').is('revisi_selesai', null).limit(500)),
+    nilaiTa: sb.rpc('ta_nilai_tugas').then(r => (Array.isArray(r.data) ? r.data : []), () => []),
+    bimbinganTa: sb.rpc('ta_bimbingan_menunggu').then(r => (Array.isArray(r.data) ? r.data : []), () => []),
+    ubahTa: sb.rpc('ta_ubah_tugas').then(r => (Array.isArray(r.data) ? r.data : []), () => []),   // 276
+    bimbinganKp: sb.rpc('kp_bimbingan_menunggu').then(r => (Array.isArray(r.data) ? r.data : []), () => []),
+    // 259: form yudisium (penghapusan MK, draft publikasi) yang menunggu persetujuan saya; tanpa patch = kosong.
+    formYudisium: sb.rpc('yudisium_form_menunggu').then(r => (Array.isArray(r.data) ? r.data : []), () => []),
+    seminarKp: sb.from('kp_seminar').select('pengajuan_id,tanggal,terlaksana,nilai_prodi,nilai_instansi,final_status,dikecualikan')
+      .then(r => (r.error ? null : r.data || []), () => null),
+    dispMenunggu: sb.from('kp_dispensasi').select('id,diajukan').eq('status', 'menunggu').then(r => (r.error ? null : r.data || []), () => null),
+    dispTembusan: sb.rpc('kp_dispensasi_tembusan').then(r => (r.error ? null : r.data || []), () => null),
+    peringatanTa: sb.rpc('ta_peringatan_dini').then(r => (Array.isArray(r.data) ? r.data : []), () => []),
+    perwalian: sb.rpc('perwalian_tugas').then(r => r.data || null, () => null),
+    review: Promise.all([
+      baca(sb.from('mk_rps_review').select('kurikulum,kode_mk,ditunjuk_pada,kirim_pada').eq('reviewer_id', saya.id)),
+      sb.rpc('rps_review_rekap').then(r => (Array.isArray(r.data) ? r.data : []), () => []),
+      baca(sb.rpc('rps_boleh_saya'))]),
+    atur: Promise.all([
+      baca(sb.from('pengaturan').select('kunci,nilai').in('kunci', ['rps_tenggat_ganjil', 'rps_tenggat_genap', 'rps_review_hari'])),
+      baca(sb.from('mk_rps').select('kurikulum,kode_mk,status,revisi,tetap_pada,smt:data->identitas->>semester'))]),
+    sertifikat: sb.from('dosen').select('sertifikat').eq('id', saya.id).maybeSingle().then(r => r.data?.sertifikat || [], () => []),
+    // 264: '*' supaya kolom formulir ikut bila patch 264 sudah dijalankan (formulir belum lengkap = tugas pengklaim).
+    klaimIns: sb.from('insentif_publikasi').select('*').in('status', ['diklaim', 'dikembalikan', 'siap'])
+      .then(r => r.data || [], () => []),
+    agenda: pengelolaAgenda ? baca(sb.from('agenda_tugas').select('id,judul,keterangan,mulai,tenggat,tautan,status')
+      .eq('status', 'terbuka').lte('mulai', hariWIB(14)).order('mulai')) : [],
+    kotakMasuk: pengelolaAgenda ? baca(sb.from('masukan_mahasiswa').select('jenis,status,dikirim').eq('status', 'baru').limit(500)) : [],
+    ujian: baca(sb.from('ujian_jadwal').select('id,jenis,tanggal,mulai,selesai,ruang,kelas_kuliah(tahun_akademik,semester,kurikulum,kode_mk,kelas),ujian_pengawas(dosen_id)')
+      .gte('tanggal', hariWIB(0)).lte('tanggal', hariWIB(21))),
+    soalValidasi: baca(sb.from('soal_validasi').select('tahun_akademik,semester,kurikulum,kode_mk,asesmen,status,catatan').in('status', ['diajukan', 'revisi', 'layak']).limit(2000)),
+    sdmRencana: baca(sb.from('sdm_rencana').select('dosen_id,jenis,uraian,tahun_target,status').eq('dosen_id', saya.id).in('status', ['rencana', 'berjalan'])),
+    masukanPemangku: baca(sb.from('pemangku_masukan').select('id,tanggal,topik,isi,status,pj_dosen_id,tenggat').in('status', ['baru', 'dikaji'])),
+    surat: baca(sb.from('surat').select('id,jenis,perihal,status,penandatangan,catatan,surat_jenis(nama,penandatangan)').in('status', ['diajukan', 'dikembalikan'])),
+    // 254: tanda tangan dokumen (pengaju: hasil belum diunduh, dikembalikan; Kaprodi aktif: menunggu). Tanpa patch = kosong.
+    // 268: dosen juga mengajukan; RLS hanya memberi ajuannya sendiri.
+    ttdDokumen: saya.peran !== 'asesor' ? baca(sb.from('ttd_dokumen').select('id,judul,status,url,diunduh,diputuskan,catatan_penanda,diajukan_oleh,mendesak')
+      .in('status', ['menunggu', 'ditandatangani', 'dikembalikan']).order('diajukan', { ascending: false }).limit(500)) : [],
+    lowonganUsulan: baca(sb.from('lowongan').select('id,status,diusulkan').eq('status', 'usulan')),
+    dosenSementara: saya.peran === 'admin' ? baca(sb.from('dosen').select('nama,nama_gelar,nidn,aktif').like('nidn', 'LUAR-%')) : [],
+    kelasJ: baca(sb.from('kelas_kuliah').select('id,tahun_akademik,semester,kurikulum,kode_mk,kelas,kelas_dosen(dosen_id,peran,urutan)')
+      .eq('tahun_akademik', smtKini.ta).eq('semester', smtKini.sm)),
+    rekrutmen: baca(sb.from('asisten_rekrutmen').select('id,judul,status,tutup,sk_surat_id,lamaran:asisten_lamaran(status)')
+      .in('status', ['buka', 'tutup', 'selesai'])),
+  };
+  // Percepat muat (pemilik 2026-12-03): blok yang dulu menunggu bergiliran (karya, MK, insentif, survei, lab, jurnal,
+  // laporan) diluncurkan bersamaan; hanya data MK yang menunggu daftar kelas CPL dari blok karya.
+  const bKarya = (async () => {
+    const [karya, draf, bkd, tindak, hibah, temuan, kelasCpl] = await Promise.all([
+      baca(sb.from('karya').select('id,judul,status,bukti_url,catatan,dilaporkan_oleh,karya_penulis!inner(dosen_id)')
+        .eq('karya_penulis.dosen_id', saya.id).in('status', ['ditolak', 'terverifikasi']).limit(2000)),
+      // Draf hanya terbaca oleh pelapor/penulisnya (instal-lengkap.sql).
+      baca(sb.from('karya').select('id,judul,status,dilaporkan_oleh,karya_penulis(dosen_id)').eq('status', 'draf').limit(500)),
+      baca(sb.from('lkps_bkd').select('tahun_akademik,semester,verifikasi,catatan').eq('verifikasi', 'ditolak')),
+      !fiturAktif('rapat') ? [] : baca(sb.from('rapat_tindak').select('id,rapat_id,keputusan,tenggat,status,pj_dosen_id,rapat(judul,tanggal)')
+        .eq('pj_dosen_id', saya.id).in('status', ['terbuka', 'proses'])),
+      !fiturAktif('hibah') ? [] : baca(sb.from('hibah_ajuan').select('judul,status,tenggat_ajuan,tanggal_ajuan,tenggat_kemajuan,kemajuan_selesai,tenggat_akhir,akhir_selesai,hibah_tim!inner(dosen_id,peran)')
+        .eq('hibah_tim.dosen_id', saya.id).in('status', ['rencana', 'didanai'])),
+      em ? baca(sb.from('ami_temuan').select('kode,siklus,uraian,status,tenggat,pj_email').ilike('pj_email', em)) : [],
+      em ? baca(sb.from('cpl_kelas').select('id,tahun_akademik,semester,kode_mk,nama_mk,kelas').ilike('dosen_email', em)) : []]);
+    const ids = karya.filter(k => k.status === 'terverifikasi' && !k.bukti_url).map(k => k.id);
+    const [bukti, berkasCpl] = await Promise.all([
+      ids.length ? baca(sb.from('karya_bukti').select('karya_id').in('karya_id', ids.slice(0, 300))) : [],
+      kelasCpl.length ? baca(sb.from('cpl_berkas').select('kelas_id').in('kelas_id', kelasCpl.map(k => k.id))) : []]);
+    // Lebih dari 300 karya tanpa bukti_url: sisanya dianggap berbukti (tidak dilaporkan keliru).
+    const berBukti = new Set([...bukti.map(b => b.karya_id), ...ids.slice(300)]);
+    return { karya, draf, bkd, tindak, hibah, temuan, kelasCpl, berkasCpl, berBukti };
+  })();
+  const bMK = (async () => {
+    const mkRef = await P.mkRef;
+    let dataMK = null;
+    const { kelasCpl } = await bKarya;
+    const tim = await P.tim;
+    // Admin juga (pemilik 2026-11-28): portofolio kelas dosen luar DTPS dibantu admin.
+    if ((saya.nidn && mkRef.some(m => (m.pengampu || []).includes(saya.nidn))) || kelasCpl.length || tim.length || saya.peran === 'admin') {
+      const [struktur, refCpl, peta, kelasMK, berkasPorto, rpsBaris, kk, jr, dosenDtps, tinjau] = await Promise.all([
+        baca(sb.from('mk_struktur').select('kurikulum,kode_mk,data')),
+        baca(sb.from('ref_cpl').select('kurikulum,kode,rumusan,indikator,urutan')),
+        baca(sb.from('ref_mk_cpl').select('kurikulum,kode_mk,cpl,indikator')),
+        sb.rpc('portofolio_ringkas').then(r => r.data?.kelas || [], () => []),
+        baca(sb.from('portofolio_berkas').select('tahun_akademik,semester,kurikulum,kode_mk,kelas,komponen,asesmen')),
+        baca(sb.from('mk_rps').select('kurikulum,kode_mk,data,sah')),
+        baca(sb.from('kelas_kuliah').select('id,tahun_akademik,semester,kurikulum,kode_mk,kelas')),
+        baca(sb.from('kelas_pertemuan').select('kelas_id,materi,materi_rps')),
+        saya.peran === 'admin' ? baca(sb.from('dosen').select('email,dtps,aktif')) : null,
+        bacaTinjauan(sb)]);   // tinjauan RPS (115)
+      const rubrikMK = new Map(rpsBaris.map(r => [`${r.kurikulum}|${r.kode_mk}`, rubrikRps(r.sah?.rps || r.data)]));
+      // Jurnal perkuliahan (206): rekap per kelas; jurnal lengkap memenuhi komponen BAP (tanpa patch = kosong).
+      const rencanaMK = new Map(rpsBaris.map(r => [`${r.kurikulum}|${r.kode_mk}`, rencanaRps(r.sah?.rps || r.data)]));
+      const jurnal = new Map(kk.map(k => [`${k.tahun_akademik}|${k.semester}|${String(k.kode_mk).toUpperCase()}|${k.kelas}`,
+        rekapJurnal(jr.filter(j => j.kelas_id === k.id), rencanaMK.get(`${k.kurikulum}|${k.kode_mk}`) || [])]));
+      const dtpsEmail = dosenDtps ? new Set(dosenDtps.filter(x => x.dtps === true && x.aktif !== false && x.email).map(x => String(x.email).toLowerCase())) : null;
+      dataMK = { mk: mkRef, struktur, refCpl, peta, kelas: kelasMK, berkas: berkasPorto, tinjau, rubrikRps: rubrikMK, tim, dtpsEmail, jurnal };
+    }
+    return { dataMK };
+  })();
+  const bIns = (async () => {
+    const klaimIns = await P.klaimIns;
+    let insentif = null;
+    if (klaimIns.length) {
+      const idsK = [...new Set(klaimIns.map(x => x.karya_id))];
+      const [kj, kb, tq] = await Promise.all([baca(sb.from('karya').select('id,judul,status,karya_penulis(dosen_id,korespondensi)').in('id', idsK)),   // 266: wajib korespondensi
+        baca(sb.from('karya_bukti').select('karya_id,jenis').in('karya_id', idsK)),
+        // 272: tanda tangan QR berlaku milik saya; galat (patch belum dijalankan) = null, tanpa pengingat tanda tangan.
+        sb.from('ttd_qr').select('ref_id').eq('jenis', 'insentif').eq('penanda_id', saya.id).is('dicabut', null).not('ditandatangani', 'is', null)
+          .then(r => (r.error ? null : new Set((r.data || []).map(x => Number(x.ref_id)))), () => null)]);
+      const bukti = new Map(); for (const b of kb) { if (!bukti.has(b.karya_id)) bukti.set(b.karya_id, []); bukti.get(b.karya_id).push(b); }
+      insentif = { klaim: klaimIns, karya: new Map(kj.map(x => [x.id, x])), bukti, ttd: tq,
+        pengelola: saya.peran === 'admin' || (saya.koordinator || []).includes('kaprodi') };
+    }
+    return { insentif };
+  })();
+  const bSurvei = (async () => {
+    let surveiBerjalan = [], cakupanSurvei = null;
+    if (saya.peran === 'admin' || (saya.koordinator || []).includes('gkm')) {
+      const hariIni = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+      // Cakupan survei per kelompok pada TS berjalan (pemilik 2026-11-29): tanpa tabel survei = tidak diingatkan.
+      const [semuaSurvei, buka] = await Promise.all([sb.from('survei').select('kelompok,tahun_ts,dicabut'),
+        baca(sb.from('survei').select('id,judul,kelompok,tahun_ts,mulai,selesai,dicabut')
+          .lte('mulai', hariIni).gte('selesai', hariIni).eq('dicabut', false))]);
+      if (!semuaSurvei.error) cakupanSurvei = { survei: semuaSurvei.data || [], hariIni };
+      if (buka.length) {
+        const { muatPopulasi, targetSurvei } = await import('./survei-mutu.js?v=04341fef');
+        const [pop, ns] = await Promise.all([muatPopulasi(sb, saya), Promise.all(buka.map(s =>
+          sb.from('survei_jawaban').select('id', { count: 'exact', head: true }).eq('survei_id', s.id).then(r => r.count || 0, () => 0)))]);
+        surveiBerjalan = buka.map((s, i) => ({ judul: s.judul, selesai: s.selesai, n: ns[i], target: targetSurvei(s, pop, hariIni).target }));
+      }
+    }
+    return { surveiBerjalan, cakupanSurvei };
+  })();
+  const bLab = (async () => {
+    const labSaya = saya.koordinatorLab || [], kelolaSemua = saya.peran === 'admin' || (saya.koordinator || []).includes('kaprodi');
+    let lab = null;
+    if (kelolaSemua || labSaya.length) {
+      const [la, al, pj] = await Promise.all([baca(sb.from('laboratorium').select('id,nama')),
+        baca(sb.from('lab_alat').select('id,laboratorium_id,nama,kondisi,kalibrasi_perlu,kalibrasi_terakhir,kalibrasi_bulan')),
+        // 204: status dan tanggal pinjam untuk pengajuan daring yang menunggu kepala lab.
+        baca(sb.from('lab_pinjam').select('alat_id,peminjam,rencana_kembali,kembali_pada,status,tanggal_pinjam').is('kembali_pada', null))]);
+      lab = { lab: la, alat: al, pinjam: pj, labSaya: kelolaSemua ? null : labSaya };
+    }
+    // Permintaan pengujian dari publik (244): hanya yang boleh menanggapi (admin yang dosen: semua lab; kepala lab: labnya).
+    const adminDosen = saya.peran === 'admin' && !adminNonDosen(saya);
+    if (lab && (adminDosen || labSaya.length)) {
+      const pm = await baca(sb.from('lab_permintaan').select('laboratorium_id,layanan_nama,nama,instansi,status').eq('status', 'baru'));
+      lab.permintaan = pm.filter(p => adminDosen || labSaya.includes(p.laboratorium_id));
+    }
+    return { lab };
+  })();
+  const bJurnal = (async () => {
+    const mkRef = await P.mkRef;
+    let dataJurnal = null;
+    {
+      const { ta, sm } = smtKini;
+      const pemantau = pengelolaAgenda;
+      const kelasJ = (await P.kelasJ).filter(k => pemantau || (k.kelas_dosen || []).some(x => x.dosen_id === saya.id));
+      if (kelasJ.length) {
+        const ids = kelasJ.map(k => k.id), kodeJ = [...new Set(kelasJ.map(k => k.kode_mk))];
+        const [jadwal, sah, kalender, libur, jurnal, bap, rps, batal] = await Promise.all([
+          baca(sb.from('jadwal_kuliah').select('kelas_id,hari,mulai,selesai').in('kelas_id', ids)),
+          baca(sb.from('jadwal_kuliah_sah').select('tahun_akademik,semester').eq('tahun_akademik', ta).eq('semester', sm)),
+          baca(sb.from('kalender_akademik').select('semester,kategori,mulai,selesai')),
+          baca(sb.from('hari_libur').select('tanggal')),
+          baca(sb.from('kelas_pertemuan').select('kelas_id,tanggal').in('kelas_id', ids)),
+          baca(sb.from('portofolio_berkas').select('tahun_akademik,semester,kode_mk,kelas').eq('tahun_akademik', ta).eq('semester', sm).eq('komponen', 'bap')),
+          baca(sb.from('mk_rps').select('kurikulum,kode_mk,data,sah').in('kode_mk', kodeJ)),
+          baca(sb.from('kelas_batal').select('kelas_id,tanggal,pengganti').in('kelas_id', ids))]);   // 213: pertemuan batal
+        const renc = new Map(rps.map(r => [`${r.kurikulum}|${r.kode_mk}`, rencanaRps(r.sah?.rps || r.data).length]));
+        const hariIni = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+        dataJurnal = { ta, sm, hariIni, pemantau, kelas: kelasJ, mk: mkRef, jadwal, sah, kalender, libur, jurnal, bap, batal,
+          rencana: (kur, kode) => renc.get(`${kur}|${kode}`) || 0 };
+      }
+    }
+    return { dataJurnal };
+  })();
+  const bLaporan = (async () => {
+    let dataLaporan = null;
+    const kaprodiAktif = (saya.koordinator || []).includes('kaprodi');
+    if (saya.peran === 'admin' || kaprodiAktif) {
+      const [lap, smt, kal] = await Promise.all([sb.from('laporan_semester').select('tahun_akademik,semester,status'),
+        baca(sb.from('kelas_kuliah').select('tahun_akademik,semester')), baca(sb.from('kalender_akademik').select('semester,kategori,mulai,selesai'))]);
+      if (!lap.error) {
+        dataLaporan = { admin: saya.peran === 'admin', kaprodi: kaprodiAktif, laporan: lap.data || [], kalender: kal,
+          semester: smt.map(x => ({ ta: x.tahun_akademik, sm: x.semester })), hariIni: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10) };
+      }
+    }
+    return { dataLaporan };
+  })();
+  const { karya, draf, bkd, tindak, hibah, temuan, kelasCpl, berkasCpl, berBukti } = await bKarya;
+  // Target kinerja tahun berjalan (instal-lengkap.sql); tanpa tabel atau tanpa target = tidak tampil.
+  const [tBaku, tKhusus, tKarya, tHibah, tSkema] = await P.target;
   const kel = new Map(tSkema.map(s => [s.kode, s.kelompok]));
   const target = (tBaku.length || tKhusus.length) ? barisDosen(saya, th, { baku: tBaku, khusus: tKhusus, karya: tKarya,
     hibah: tHibah.map(a => ({ ...a, skema: { kelompok: kel.get(a.skema_kode) } })) }) : [];
   // Evaluasi pembelajaran (instal-lengkap.sql); tanpa tabel = tidak tampil.
-  const [evaluasi, tindakEval] = await Promise.all([
-    baca(sb.from('evaluasi_mk').select('id,dosen_id,tahun_akademik,semester,kode_mk,rps_sesuai').eq('dosen_id', saya.id)),
-    baca(sb.from('evaluasi_tindak').select('id,pj_id,status,rencana,masalah,tenggat,evaluasi_mk(kode_mk,tahun_akademik,semester)')
-      .eq('pj_id', saya.id).in('status', ['terbuka', 'proses']))]);
+  const [evaluasi, tindakEval] = await P.evaluasi;
   // OBE O1 (instal-lengkap.sql): perlu tindak lanjut; rekap prodi hanya terbaca GKM/admin/pimpinan.
-  const [perluTL, tanpaBaris] = await Promise.all([baca(sb.rpc('evaluasi_perlu_tl')), baca(sb.rpc('cpl_belum_tanpa_evaluasi'))]);
+  const [perluTL, tanpaBaris] = await P.perlu;
   // Koordinator MK dan pengampu (OBE O2-O3, pemilik 2026-11-17): CPMK/RPS dan portofolio. Data tambahan hanya dimuat
   // bila pengguna koordinator MK (ref_mata_kuliah.pengampu) atau mengajar kelas (daftar kelas CPL).
   // MK universitas/fakultas (pemilik 2026-11-24): penyelenggara dan PIC (koordinator_nidn, 158) ikut dimuat; tanpa patch 158 = tanpa kolom itu.
-  const KOLOM_MK = 'kurikulum,kode,nama,semester,aktif,unit_penyelenggara,pengampu,rps_url,rps_ada';
-  let mkRef = await sb.from('ref_mata_kuliah').select(KOLOM_MK + ',koordinator_nidn').then(r => (r.error ? null : r.data || []), () => null);
-  if (!mkRef) mkRef = await baca(sb.from('ref_mata_kuliah').select(KOLOM_MK));
-  let dataMK = null;
-  const tim = await kelasMengajarSaya(sb, saya);   // 137: termasuk anggota team teaching (Penyusunan kelas)
-  if ((saya.nidn && mkRef.some(m => (m.pengampu || []).includes(saya.nidn))) || kelasCpl.length || tim.length) {
-    const [struktur, refCpl, peta, kelasMK, berkasPorto] = await Promise.all([
-      baca(sb.from('mk_struktur').select('kurikulum,kode_mk,data')),
-      baca(sb.from('ref_cpl').select('kurikulum,kode,rumusan,indikator,urutan')),
-      baca(sb.from('ref_mk_cpl').select('kurikulum,kode_mk,cpl,indikator')),
-      sb.rpc('portofolio_ringkas').then(r => r.data?.kelas || [], () => []),
-      baca(sb.from('portofolio_berkas').select('tahun_akademik,semester,kurikulum,kode_mk,kelas,komponen,asesmen'))]);
-    const rubrikMK = new Map((await baca(sb.from('mk_rps').select('kurikulum,kode_mk,data,sah'))).map(r => [`${r.kurikulum}|${r.kode_mk}`, rubrikRps(r.sah?.rps || r.data)]));
-    dataMK = { mk: mkRef, struktur, refCpl, peta, kelas: kelasMK, berkas: berkasPorto, tinjau: await bacaTinjauan(sb), rubrikRps: rubrikMK, tim };   // tinjauan RPS (115)
-  }
+  const mkRef = await P.mkRef;
+  const { dataMK } = await bMK;
   // Pengajuan mahasiswa (instal-lengkap.sql); tanpa tabel = tidak tampil.
-  const pengajuanMhs = await baca(sb.from('pengajuan_mahasiswa').select('nama,jenis,status,pembimbing_id,diperbarui')
-    .in('status', ['pembimbing', 'admin']).limit(500));
+  const pengajuanMhs = await P.pengajuanMhs;
   // Revisi TA (instal-lengkap.sql); tanpa kolom = tidak tampil.
-  const revisiTa = await baca(sb.from('jadwal_ta').select('id,nama_mahasiswa,judul,pembimbing,hasil,batas_revisi,revisi_selesai')
-    .eq('hasil', 'lulus_revisi').is('revisi_selesai', null).limit(500));
+  const revisiTa = await P.revisiTa;
   // Penilaian seminar/sidang TA (instal-lengkap.sql); tanpa patch = kosong.
-  const nilaiTa = await sb.rpc('ta_nilai_tugas').then(r => (Array.isArray(r.data) ? r.data : []), () => []);
+  const nilaiTa = await P.nilaiTa;
   // Catatan bimbingan TA menunggu konfirmasi saya (instal-lengkap.sql); tanpa patch = kosong.
-  const bimbinganTa = await sb.rpc('ta_bimbingan_menunggu').then(r => (Array.isArray(r.data) ? r.data : []), () => []);
+  const bimbinganTa = await P.bimbinganTa, ubahTa = await P.ubahTa;
+  // Catatan bimbingan KP menunggu konfirmasi saya (226); tanpa patch = kosong.
+  const bimbinganKp = await P.bimbinganKp;
+  // Seminar KP (227); null = patch belum dijalankan (tugas tidak tampil).
+  const seminarKp = await P.seminarKp;
+  // Dispensasi KP (228): menunggu persetujuan (Koordinator KP) dan tembusan untuk pembimbing/pengampu; null = tanpa patch.
+  const dispMenunggu = await P.dispMenunggu, dispTembusan = await P.dispTembusan;
+  // Peringatan dini TA (instal-lengkap.sql); tanpa patch = kosong.
+  const peringatanTa = await P.peringatanTa;
+  const perwalian = await P.perwalian;   // 186
   // Review sejawat RPS (118/119): penunjukan milik sendiri (RLS), rekap per MK, dan MK yang boleh saya susun. Tanpa patch = kosong.
-  const [reviewSaya, rekapReview, bolehRps] = await Promise.all([
-    baca(sb.from('mk_rps_review').select('kurikulum,kode_mk,ditunjuk_pada,kirim_pada').eq('reviewer_id', saya.id)),
-    sb.rpc('rps_review_rekap').then(r => (Array.isArray(r.data) ? r.data : []), () => []),
-    baca(sb.rpc('rps_boleh_saya'))]);
+  const [reviewSaya, rekapReview, bolehRps] = await P.review;
   const mkNama = new Map(mkRef.map(m => [`${m.kurikulum}|${m.kode}`, m.nama]));
   // Tenggat RPS dan review (120): pengaturan + status RPS (semester MK pilihan dari isian RPS). Tanpa patch = tanpa tenggat.
-  const [atur, rpsSt] = await Promise.all([
-    baca(sb.from('pengaturan').select('kunci,nilai').in('kunci', ['rps_tenggat_ganjil', 'rps_tenggat_genap', 'rps_review_hari'])),
-    baca(sb.from('mk_rps').select('kurikulum,kode_mk,status,revisi,tetap_pada,smt:data->identitas->>semester'))]);
+  const [atur, rpsSt] = await P.atur;
   const nilaiAtur = k => atur.find(x => x.kunci === k)?.nilai;
   const tenggatRps = { Ganjil: isoDari(nilaiAtur('rps_tenggat_ganjil')), Genap: isoDari(nilaiAtur('rps_tenggat_genap')) };
   const rpsStatus = new Map(rpsSt.map(r => [`${r.kurikulum}|${r.kode_mk}`, r]));
   // Sertifikat milik sendiri untuk pengingat masa berlaku (pemilik 2026-11-24).
-  const sertifikat = await sb.from('dosen').select('sertifikat').eq('id', saya.id).maybeSingle().then(r => r.data?.sertifikat || [], () => []);
+  const sertifikat = await P.sertifikat;
   // Insentif publikasi (163, pemilik 2026-11-24): klaim yang terbaca (milik sendiri, sebagai penulis, atau semua bagi admin/Kaprodi).
-  const klaimIns = await sb.from('insentif_publikasi').select('karya_id,pengklaim_id,status,catatan').in('status', ['diklaim', 'dikembalikan'])
-    .then(r => r.data || [], () => []);
-  let insentif = null;
-  if (klaimIns.length) {
-    const idsK = [...new Set(klaimIns.map(x => x.karya_id))];
-    const [kj, kb] = await Promise.all([baca(sb.from('karya').select('id,judul,status').in('id', idsK)),
-      baca(sb.from('karya_bukti').select('karya_id,jenis').in('karya_id', idsK))]);
-    const bukti = new Map(); for (const b of kb) { if (!bukti.has(b.karya_id)) bukti.set(b.karya_id, []); bukti.get(b.karya_id).push(b); }
-    insentif = { klaim: klaimIns, karya: new Map(kj.map(x => [x.id, x])), bukti,
-      pengelola: saya.peran === 'admin' || (saya.koordinator || []).includes('kaprodi') };
-  }
-  return tugasSaya({ saya, sertifikat, insentif, karya: [...karya, ...draf], berBukti, bkd, tindak, hibah, temuan, kelasCpl, berkasCpl, target, tahunTarget: th,
-                     evaluasi, tindakEval, perluTL, tanpaBaris, pengajuanMhs, revisiTa, nilaiTa, bimbinganTa, dataMK, reviewSaya, rekapReview, bolehRps, mkNama,
+  const { insentif } = await bIns;
+  // Agenda tugas berjadwal (191, pemilik 2026-11-27): admin, Kaprodi, GKM; tanpa tabel = kosong.
+  const agenda = await P.agenda;
+  // Survei yang sedang dibuka (pemilik 2026-11-27): admin dan GKM melihat responden dibanding target (survei-mutu.js).
+  // Data target hanya dimuat bila ada survei terbuka.
+  const { surveiBerjalan, cakupanSurvei } = await bSurvei;
+  // Kotak masuk mahasiswa (193): admin, Kaprodi, GKM; RLS menyaring (pengaduan hanya Kaprodi/GKM).
+  const kotakMasuk = await P.kotakMasuk;
+  // Ujian (195): jadwal 21 hari ke depan (kelas dan pengawas) dan status validasi soal; tanpa patch = kosong.
+  const ujian = (await P.ujian).map(u => ({ ...u, ...(u.kelas_kuliah || {}), pengawas: (u.ujian_pengawas || []).map(p => p.dosen_id),
+      nama_mk: mkRef.find(m => m.kurikulum === u.kelas_kuliah?.kurikulum && m.kode === u.kelas_kuliah?.kode_mk)?.nama }));
+  const soalValidasi = ujian.length || pengelolaAgenda ? await P.soalValidasi : [];
+  const sdmRencana = await P.sdmRencana;   // 198
+  // Laboratorium (199): kepala lab (labnya), admin dan Kaprodi (semua lab); tanpa patch = kosong.
+  const { lab } = await bLab;
+  // Forum pemangku (200): yang terbaca RLS (pengelola semua, dosen PJ miliknya), hanya yang belum diputuskan.
+  const masukanPemangku = await P.masukanPemangku;
+  // Surat dan SK (201): yang terbaca RLS (penyusun, pimpinan), hanya yang menunggu tanda tangan atau dikembalikan.
+  const surat = await P.surat;
+  const ttdDokumen = await P.ttdDokumen;
+  const formYudisium = await P.formYudisium;
+  // Karier dan asisten (202): usulan lowongan (hanya terbaca pengelola) dan rekrutmen dengan lamaran yang terbaca (pengelola rekrutmen itu).
+  const lowonganUsulan = await P.lowonganUsulan;
+  // NIDN sementara (208): hanya admin yang melengkapi di Kelola dosen.
+  const dosenSementara = await P.dosenSementara;
+  // Jurnal tertinggal (pemilik 2026-11-29): kelas semester berjalan; pengajar melihat kelasnya, admin/Kaprodi/GKM semua (butir ringkas).
+  // Jadwal yang belum disahkan hanya terbaca admin/Kaprodi (150); kelas tanpa jadwal terbaca memakai batas hari (pantauan-semester.js).
+  const { dataJurnal } = await bJurnal;
+  // Laporan akhir semester (214): admin dan Kaprodi aktif; tanpa tabel (patch 214 belum dijalankan) tidak diingatkan.
+  const { dataLaporan } = await bLaporan;
+  const rekrutmenAsisten = (await P.rekrutmen).filter(r => (r.lamaran || []).length);
+  return tugasSaya({ saya, dosenSementara, agenda, surveiBerjalan, cakupanSurvei, kotakMasuk, ujian, soalValidasi, sdmRencana, lab, masukanPemangku, surat, ttdDokumen, formYudisium,lowonganUsulan, rekrutmenAsisten, sertifikat, insentif, karya: [...karya, ...draf], berBukti, bkd, tindak, hibah, temuan, kelasCpl, berkasCpl, target, tahunTarget: th,
+                     evaluasi, tindakEval, perluTL, tanpaBaris, pengajuanMhs, revisiTa, nilaiTa, bimbinganTa, ubahTa, bimbinganKp, seminarKp, dispMenunggu, dispTembusan, peringatanTa, perwalian, dataMK, dataJurnal, dataLaporan, reviewSaya, rekapReview, bolehRps, mkNama,
                      hariReview: +nilaiAtur('rps_review_hari') || undefined, tenggatRps, mkRef, rpsStatus });
 }
 
+// Keterangan saat yang tampil masih simpanan terakhir (t = waktu simpan) atau hapus (t = null).
+function tandaLama(t){
+  const el = $('tugas')?.querySelector('section.tugas > p');
+  if (!el) return;
+  el.querySelector('.lama-info')?.remove();
+  if (t) el.insertAdjacentHTML('beforeend', ` <span class="lama-info">(tersimpan pukul ${esc(new Date(t).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }))}; memperbarui&hellip;)</span>`);
+}
+
+// Lencana jumlah menunggu verifikasi pada kartu Verifikasi dan petak pintasannya (admin; 2026-11-08); dipasang ulang tiap gambar.
+function tandaiVerifikasi(){
+  if (!NVERIF) return;
+  $('isi').querySelectorAll('.modul a[href="verifikasi.html"] b, .pintasan a[href="verifikasi.html"]').forEach(k => {
+    if (k.querySelector('.lencana')) return;
+    k.insertAdjacentHTML('beforeend', ` <span class="lencana" style="display:inline-block;background:#8A5A00;color:#fff;border-radius:9px;padding:0 7px;font-size:12px">${NVERIF} menunggu</span>`);
+  });
+}
+
+// Pintasan (tahap 3, pemilik 2026-12-02): bawaan per peran atau "Pintasan saya" (242); Atur = naik/turun/hapus/tambah, Simpan.
+function gambarPintasan(){
+  const el = $('pintasan');
+  if (!el) return;
+  const atur = BOLEH_ATUR ? `<button type="button" class="b-atur" id="pAtur">${SUNTING ? 'Tutup' : 'Atur'}</button>` : '';
+  if (!SUNTING) {
+    const grup = (PIN_SAYA?.length ? susunPintasanSaya(PIN_SAYA, SEMUA_HAL) : []).length ? susunPintasanSaya(PIN_SAYA, SEMUA_HAL) : PIN_BAWAAN;
+    el.innerHTML = `<div class="p-kepala"><h2 id="jPin">Pintasan untuk Anda</h2>${atur}</div>`
+      + (grup.length ? grup.map(g => `<div class="p-grup"><h3>${esc(g.label)}</h3><div class="p-isi">${g.halaman.map(h =>
+          `<a href="${esc(h.href)}" title="${esc(h.ket || '')}" class="w-${warnaHalaman(h.href)}"><span class="ik">${ikonHalaman(h.href)}</span><span>${esc(h.judul)}</span></a>`).join('')}</div></div>`).join('')
+        : '<p class="hint">Belum ada pintasan.</p>');
+  } else {
+    const judul = new Map(SEMUA_HAL.map(h => [h.href, h.judul])), ada = new Set(DRAF);
+    el.innerHTML = `<div class="p-kepala"><h2 id="jPin">Atur pintasan</h2>${atur}</div>
+      <p class="hint" style="margin:0 0 8px">Urutkan dengan panah, hapus dengan &times;, tambah dari daftar halaman. Tersimpan untuk akun Anda (sama di semua komputer).</p>
+      <ol class="p-sunting">${DRAF.map((h, i) => `<li><span>${esc(judul.get(h) || h)}</span>
+        <button type="button" data-geser="${i}" data-arah="-1" aria-label="Naikkan ${esc(judul.get(h) || h)}"${i === 0 ? ' disabled' : ''}>&uarr;</button>
+        <button type="button" data-geser="${i}" data-arah="1" aria-label="Turunkan ${esc(judul.get(h) || h)}"${i === DRAF.length - 1 ? ' disabled' : ''}>&darr;</button>
+        <button type="button" data-hapus="${i}" aria-label="Hapus ${esc(judul.get(h) || h)}">&times;</button></li>`).join('')}</ol>
+      ${DRAF.length < MAKS_PINTASAN ? `<div class="p-tambah"><select id="pTambah" aria-label="Halaman yang ditambahkan"><option value="">Tambah halaman&hellip;</option>
+        ${MODUL.map(m => { const xs = m.halaman.filter(h => !ada.has(h.href)); return xs.length ? `<optgroup label="${esc(m.judul)}">${xs.map(h =>
+          `<option value="${esc(h.href)}">${esc(h.judul)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></div>`
+        : `<p class="hint">Paling banyak ${MAKS_PINTASAN} pintasan.</p>`}
+      <div class="p-aksi"><button type="button" class="btn" id="pSimpan">Simpan</button>
+        <button type="button" class="btn ghost" id="pBawaan">Kembali ke bawaan</button><span class="msg" id="pPesan" role="status"></span></div>`;
+    el.querySelectorAll('[data-geser]').forEach(b => b.onclick = () => { DRAF = geserPintasan(DRAF, +b.dataset.geser, +b.dataset.arah); gambarPintasan(); });
+    el.querySelectorAll('[data-hapus]').forEach(b => b.onclick = () => { DRAF.splice(+b.dataset.hapus, 1); gambarPintasan(); });
+    $('pTambah')?.addEventListener('change', e => { if (e.target.value) { DRAF.push(e.target.value); gambarPintasan(); } });
+    $('pSimpan').onclick = async () => {
+      $('pSimpan').disabled = true;
+      const { error } = await sb.from('pintasan_saya').upsert({ dosen_id: SB_SAYA.id, halaman: DRAF });
+      if (error) { $('pSimpan').disabled = false; return tulisPin('err', /pintasan_saya|schema cache/.test(error.message) ? 'Belum tersedia: jalankan supabase/instal-lengkap.sql.' : error.message); }
+      PIN_SAYA = [...DRAF]; SUNTING = false; gambarPintasan();
+    };
+    $('pBawaan').onclick = async () => {
+      const { error } = await sb.from('pintasan_saya').delete().eq('dosen_id', SB_SAYA.id);
+      if (error) return tulisPin('err', error.message);
+      PIN_SAYA = null; SUNTING = false; gambarPintasan();
+    };
+  }
+  $('pAtur')?.addEventListener('click', () => {
+    SUNTING = !SUNTING;
+    if (SUNTING) DRAF = drafPintasan(PIN_SAYA, PIN_BAWAAN, SEMUA_HAL);
+    gambarPintasan();
+  });
+  tandaiVerifikasi();
+}
+const tulisPin = (k, t) => { const m = $('pPesan'); if (m) { m.className = 'msg ' + k; m.textContent = t; } };
+
+// Pekan ini (pemilik 2026-12-02, tahap 2): hari ini sampai Minggu dari Kalender saya (kalender-saya.js).
+const MAKS_PEKAN = 10;
+function gambarPekan(acara){
+  const hari = pekanIni(acara);
+  let n = 0;
+  const li = a => { const w = JENIS_ACARA[a.sumber] || { warna: '#757575', label: '' };
+    return `<li><span class="jam">${esc(a.jamMulai ? `${a.jamMulai}${a.jamSelesai ? '–' + a.jamSelesai : ''}` : 'sepanjang hari')}</span>
+      <span class="titik" style="background:${w.warna}" title="${esc(w.label)}"></span>
+      <div>${a.href ? `<a href="${esc(a.href)}">${esc(a.judul)}</a>` : esc(a.judul)}<span class="ket">${esc([w.label, a.tempat].filter(Boolean).join(' · '))}</span></div></li>`; };
+  const total = hari.reduce((s, h) => s + h.acara.length, 0);
+  const isi = hari.map(h => {
+    const ys = h.acara.slice(0, Math.max(0, MAKS_PEKAN - n)); n += ys.length;
+    return (ys.length || h.libur) ? `<h3>${esc(h.label)}${h.libur ? ` <span class="lb">· ${esc(h.libur)}</span>` : ''}</h3>${ys.length ? `<ul>${ys.map(li).join('')}</ul>` : ''}` : '';
+  }).join('');
+  $('pekan').innerHTML = `<h2 id="jPekan">Pekan ini</h2>${isi || '<p class="hint">Tidak ada jadwal sampai hari Minggu.</p>'}
+    <div class="lagi">${total > n ? `${total - n} acara lain · ` : ''}<a href="kalender.html?saya=1">Buka Kalender saya</a></div>`;
+}
+// Terakhir dibuka (peramban ini): hanya halaman yang masih boleh dibuka peran ini.
+function htmlTerakhir(modul){
+  let xs = [];
+  try { xs = JSON.parse(localStorage.getItem(KUNCI_TERAKHIR) || '[]'); } catch { xs = []; }
+  const boleh = new Set(modul.flatMap(m => m.halaman.map(h => h.href)));
+  xs = (Array.isArray(xs) ? xs : []).filter(x => x && boleh.has(x.href));
+  if (!xs.length) return '';
+  return `<section class="kotak-kanan terakhir" aria-labelledby="jAkhir"><h2 id="jAkhir">Terakhir dibuka</h2>
+    <ul>${xs.map(x => `<li><a href="${esc(x.href)}">${esc(x.judul)}</a></li>`).join('')}</ul></section>`;
+}
+
+// Tugas saya menurut urgensi (pemilik 2026-12-02): lewat tenggat, segera, lalu lainnya dilipat; angka di atas menyaring.
+function gambarTugas(){
+  const r = ringkasTugas(TUGAS);
+  const kotak = (f, kelas, n, teks) => `<button type="button" class="${kelas}" data-saring="${f || ''}" aria-pressed="${SARING === f}"><b>${n}</b><span>${teks}</span></button>`;
+  $('angka').innerHTML = kotak('lewat', 'a-lewat', r.lewat, 'Lewat tenggat') + kotak('dekat', 'a-dekat', r.dekat, 'Segera')
+    + kotak('setuju', 'a-setuju', r.setuju, 'Persetujuan dan pemeriksaan') + kotak(null, '', r.semua, 'Semua tugas');
+  $('angka').querySelectorAll('[data-saring]').forEach(b => b.onclick = () => {
+    const f = b.dataset.saring || null; SARING = SARING === f ? null : f; gambarTugas(); });
+  $('tugas').innerHTML = htmlTugas(TUGAS);
+  $('tugas').querySelector('[data-hapus-saring]')?.addEventListener('click', () => { SARING = null; gambarTugas(); });
+}
 function htmlTugas(xs){
   const teks = { lewat: 'lewat', dekat: 'segera', biasa: '' };
   const li = x => `<li class="${x.tingkat}"><span class="tk">${esc(teks[x.tingkat] || LABEL_JENIS[x.jenis] || '')}</span>
     <div>${x.href ? `<a href="${esc(x.href)}">${esc(x.judul)}</a>` : `<b>${esc(x.judul)}</b>`}<span>${esc(x.rinci)}</span></div></li>`;
   if (!xs.length) return `<section class="tugas"><h2>Tugas saya</h2><p>Tidak ada yang menunggu tindakan Anda. Terima kasih.</p></section>`;
-  const lewat = xs.filter(x => x.tingkat === 'lewat').length;
+  const r = ringkasTugas(xs);
+  if (SARING) {
+    const ys = saringTugas(xs, SARING), nama = { lewat: 'lewat tenggat', dekat: 'segera', setuju: 'persetujuan dan pemeriksaan' }[SARING];
+    return `<section class="tugas"><h2>Tugas saya</h2><p class="saring-info">Hanya ${esc(nama)} (${ys.length} dari ${xs.length}).
+      <button type="button" data-hapus-saring>Tampilkan semua</button></p>
+      ${ys.length ? `<ul>${ys.map(li).join('')}</ul>` : '<p class="hint">Tidak ada.</p>'}</section>`;
+  }
+  const { lewat, dekat, lain } = r.kelompok;
+  const utama = lain.slice(0, Math.max(0, MAKS_TAMPIL - lewat.length - dekat.length)), lipat = lain.slice(utama.length);
   return `<section class="tugas"><h2>Tugas saya</h2>
-    <p>${xs.length} hal menunggu tindakan Anda${lewat ? `, ${lewat} lewat tenggat` : ''}.</p>
-    <ul>${xs.slice(0, MAKS_TAMPIL).map(li).join('')}</ul>
-    ${xs.length > MAKS_TAMPIL ? `<details><summary>Tampilkan ${xs.length - MAKS_TAMPIL} lainnya</summary><ul>${xs.slice(MAKS_TAMPIL).map(li).join('')}</ul></details>` : ''}</section>`;
+    <p>${xs.length} hal menunggu tindakan Anda${r.lewat ? `, ${r.lewat} lewat tenggat` : ''}.</p>
+    ${lewat.length ? `<h3 class="kel lewat">Lewat tenggat</h3><ul>${lewat.map(li).join('')}</ul>` : ''}
+    ${dekat.length ? `<h3 class="kel dekat">Segera</h3><ul>${dekat.map(li).join('')}</ul>` : ''}
+    ${utama.length ? `<h3 class="kel">${lewat.length || dekat.length ? 'Lainnya' : 'Menunggu'}</h3><ul>${utama.map(li).join('')}</ul>` : ''}
+    ${lipat.length ? `<details><summary>Tampilkan ${lipat.length} lainnya</summary><ul>${lipat.map(li).join('')}</ul></details>` : ''}</section>`;
 }
 
 sb.auth.onAuthStateChange(ev => {

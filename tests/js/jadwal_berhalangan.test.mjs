@@ -159,3 +159,17 @@ test('ringkasBlok: tiap Senin saja, satu tanggal, peringatan SETIAP HARI bila ha
   assert.match(ringkasBlok({ tanggal: '2026-11-30', sampai: '2026-12-04', hari: [], slot_ids: [1] }, S30), /^SETIAP HARI/);
   assert.equal(ringkasBlok({ tanggal: '' }, S30), '');
 });
+
+test('isiPekanSemua: semua dosen satu pekan, satu entri per dosen per sel, sumber terkuat dulu (pemilik 2026-12-02)', async () => {
+  const { isiPekanSemua } = await import('../../site/jadwal-berhalangan.js');
+  const slot = [{ id: 1 }, { id: 2 }], sem = () => ({ ta: '2026/2027', sm: 'Ganjil' });
+  const m = isiPekanSemua({ tanggal: ['2026-12-07', '2026-12-08'], slot, dosen: ['b', 'a'], semesterDari: sem,
+    mingguan: [{ id: 1, dosen_id: 'a', tahun_akademik: '2026/2027', semester: 'Ganjil', hari: 1, slot_id: 1, jenis: 'prodi_lain' },
+      { id: 2, dosen_id: 'c', tahun_akademik: '2026/2027', semester: 'Ganjil', hari: 1, slot_id: 1, jenis: 'lainnya' }],
+    tanggalan: [{ id: 3, dosen_id: 'a', tanggal: '2026-12-07', slot_id: 1, jenis: 'institusi', alasan: 'Rapat' }],
+    rentang: [{ id: 4, dosen_id: 'b', mulai: '2026-12-01', selesai: '2026-12-31', hari: [2], slot_ids: [2], jenis: 'lainnya', alasan: 'Dinas' }] });
+  assert.deepEqual(m.get('2026-12-07|1').map(x => [x.dosen_id, x.sumber]), [['a', 'tanggal']]);   // c tidak dipilih
+  assert.match(m.get('2026-12-07|1')[0].ket, /Rapat/);
+  assert.deepEqual(m.get('2026-12-08|2').map(x => [x.dosen_id, x.sumber]), [['b', 'blok']]);
+  assert.equal(m.get('2026-12-07|2'), undefined);
+});

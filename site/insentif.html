@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   /* Dasar halaman ruang kerja (sama dengan halaman lain) */
   *{box-sizing:border-box}
@@ -37,7 +37,33 @@
   .gulir{overflow-x:auto}
   .kosong{color:var(--muted);font-size:13.5px;padding:8px 0}
   input.judul{font:inherit;font-size:13.5px;padding:6px 8px;border:1px solid var(--line);min-width:320px}
+  .formulir{border:1px solid var(--line);background:#FBFCFE;padding:10px 12px;margin:8px 0 14px}
+  .formulir label{display:block;font-size:13px;margin:6px 0 2px;font-weight:600}
+  .formulir input[type=text],.formulir select{font:inherit;font-size:13.5px;padding:5px 7px;border:1px solid var(--line);min-width:260px;max-width:100%}
+  .formulir .pilih{font-weight:400;display:inline;margin-right:14px}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="insentif.js?v=4e777925">
+<link rel="modulepreload" href="tautan-publikasi.js?v=f518b06a">
+<link rel="modulepreload" href="nilai-cpl.js?v=d3c56d0a">
+<link rel="modulepreload" href="insentif-formulir.js?v=0ae9ecd2">
+<link rel="modulepreload" href="insentif-pdf.js?v=b62779e2">
+<link rel="modulepreload" href="tanda-tangan.js?v=b17de87d">
+<link rel="modulepreload" href="stempel-pdf.js?v=f9953f94">
+<link rel="modulepreload" href="sidik-pdf.js?v=18055785">
+<link rel="modulepreload" href="form-yudisium.js?v=7e82b731">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="docx-dasar.js?v=d9254d42">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -46,7 +72,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -66,10 +93,16 @@ addEventListener('error', function (e) {
 // umum; format fakultas menyusul), catat hasilnya (disetujui / ditolak / cair / tarik kembali). Semua perubahan lewat fungsi
 // insentif_* di basis data; halaman ini hanya menampilkan.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { BERKAS_INSENTIF, STATUS_INSENTIF, berkasKurang, langkahPengklaim, barisExcel, labelBerkas } from './insentif.js?v=2026-11-25-65047c';
-import { urlPublikasi, aTautan } from './tautan-publikasi.js?v=2026-11-25-65047c';
-import { SHEETJS } from './nilai-cpl.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { BERKAS_INSENTIF, STATUS_INSENTIF, berkasKurang, langkahPengklaim, barisExcel, labelBerkas, wajibInsentif, korespPengklaim } from './insentif.js?v=4e777925';
+import { urlPublikasi, aTautan } from './tautan-publikasi.js?v=f518b06a';
+import { SHEETJS } from './nilai-cpl.js?v=d3c56d0a';
+import { JENIS_FORMULIR, tebakFormulir, kurangFormulir, tanggalFormulir, buatFormulir, namaBerkasFormulir, modelFormulir } from './insentif-formulir.js?v=0ae9ecd2';
+import { PDFLIB, susunLampiranPdf, buatLampiranPdf, namaPdfLampiran } from './insentif-pdf.js?v=b62779e2';
+import { tanggalTtd, isiQrTtd, ECC_QR_TTD } from './tanda-tangan.js?v=b17de87d';
+import { matriksQR } from './stempel-pdf.js?v=f9953f94';
+import { catatSidik } from './sidik-pdf.js?v=18055785';
+import { KOP_BAWAAN } from './form-yudisium.js?v=7e82b731';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -79,6 +112,13 @@ const WARNA = { diklaim: 'biru', dikembalikan: 'kuning', siap: 'biru', diajukan:
 const lencana = s => `<span class="st ${WARNA[s] || ''}">${esc(STATUS_INSENTIF[s] || s)}</span>`;
 
 let SAYA = null, PENGELOLA = false, KLAIM = [], KARYA = new Map(), BUKTI = new Map(), DOSEN = new Map(), PENGAJUAN = [], PESAN = '';
+// 264 (pemilik 2026-12-04): formulir pengajuan = lampiran memo ke Dekan (memonya dibuat di Andin). MHS: karya_id -> penulis mahasiswa.
+let MHS = new Map(), PRODI = { prodi: '', institusi: '' }, BUKA_FORM = null, ADA264 = true;
+// 272 (pemilik 2026-12-08): tanda tangan QR yang berlaku per klaim (ttd_qr jenis 'insentif'): id klaim -> {kode, nama, ditandatangani};
+// undefined = patch 272 belum dijalankan.
+let TTD;
+const korKlaim = k => korespPengklaim(KARYA.get(k.karya_id), k.pengklaim_id);
+const kurangKlaim = k => berkasKurang(BUKTI.get(k.karya_id) || [], korKlaim(k));
 
 async function muat(){
   const k = await baca(sb.from('insentif_publikasi').select('*').order('diklaim_pada', { ascending: false }));
@@ -86,28 +126,37 @@ async function muat(){
   KLAIM = k.data;
   const ids = [...new Set(KLAIM.map(x => x.karya_id))];
   const [ka, bk, ds, pj] = await Promise.all([
-    ids.length ? baca(sb.from('karya').select('id,judul,tahun,status,nama_terbitan,volume,nomor,halaman,indeksasi,doi,url,karya_penulis(dosen(nama))').in('id', ids)) : { data: [] },
+    ids.length ? baca(sb.from('karya').select('id,judul,tahun,status,jenis,nama_terbitan,volume,nomor,halaman,indeksasi,doi,url,karya_penulis(dosen_id,korespondensi,dosen(nama))').in('id', ids)) : { data: [] },
     ids.length ? baca(sb.from('karya_bukti').select('id,karya_id,jenis,judul,url').in('karya_id', ids)) : { data: [] },
-    baca(sb.from('dosen').select('id,nama,nidn')),
+    baca(sb.from('dosen').select('id,nama,nidn,nip')),
     baca(sb.from('insentif_pengajuan').select('*').order('tanggal', { ascending: false }))]);
+  ADA264 = KLAIM.length === 0 || 'formulir' in KLAIM[0];
+  const km = ids.length ? await baca(sb.from('karya_mahasiswa').select('karya_id,nim,nama,sipil').in('karya_id', ids)) : { data: [] };
+  MHS = new Map();
+  for (const m of km.data) { if (!MHS.has(m.karya_id)) MHS.set(m.karya_id, []); MHS.get(m.karya_id).push(m); }
   KARYA = new Map(ka.data.map(x => [x.id, { ...x, penulis: (x.karya_penulis || []).map(p => p.dosen?.nama).filter(Boolean) }]));
   BUKTI = new Map();
   for (const b of bk.data) { if (!BUKTI.has(b.karya_id)) BUKTI.set(b.karya_id, []); BUKTI.get(b.karya_id).push(b); }
   DOSEN = new Map(ds.data.map(d => [d.id, d]));
   PENGAJUAN = pj.data;
+  const tq = await baca(sb.from('ttd_qr').select('kode,ref_id,nama,ditandatangani').eq('jenis', 'insentif').is('dicabut', null)
+    .not('ditandatangani', 'is', null));
+  TTD = tq.error ? undefined : new Map(tq.data.map(t => [Number(t.ref_id), t]));
 }
 
 // Satu baris klaim: publikasi, pengklaim, berkas (tautan per jenis), status publikasi, status klaim.
 function sel(k, aksi = ''){
-  const p = KARYA.get(k.karya_id) || {}, bs = BUKTI.get(k.karya_id) || [], kurang = berkasKurang(bs);
-  const berkas = BERKAS_INSENTIF.map(([j, l]) => { const b = bs.find(x => x.jenis === j);
-    return b ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">✓ ${esc(l)}</a>` : `<span class="kurang">✗ ${esc(l)}</span>`; }).join('');
+  const p = KARYA.get(k.karya_id) || {}, bs = BUKTI.get(k.karya_id) || [], kurang = kurangKlaim(k), wajib = wajibInsentif(korKlaim(k));
+  // 266: wajib = artikel (+ bukti korespondensi bila pengklaim korespondensi); berkas lain tampil bila diunggah.
+  const berkas = BERKAS_INSENTIF.filter(([j]) => wajib.includes(j) || bs.some(x => x.jenis === j)).map(([j, l]) => { const b = bs.find(x => x.jenis === j);
+    return b ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">✓ ${esc(l)}</a>` : `<span class="kurang">✗ ${esc(l)}</span>`; }).join('')
+    + (korKlaim(k) ? '' : '<span class="ket">co-author (bukan korespondensi)</span>');
   return `<tr><td>${aksi.includes('data-pilih') ? aksi.split('|')[0] : ''}${aTautan(urlPublikasi(p), p.judul || 'Publikasi')}
       <div class="ket">${esc([p.nama_terbitan, p.tahun, p.indeksasi].filter(Boolean).join(' · '))}${p.penulis?.length ? '<br>' + esc(p.penulis.join(', ')) : ''}</div></td>
     <td>${esc(DOSEN.get(k.pengklaim_id)?.nama || '')}</td>
     <td class="berkas">${berkas}</td>
     <td>${p.status === 'terverifikasi' ? '<span class="st hijau">terverifikasi</span>' : `<span class="st kuning">${esc(p.status || '?')}</span>`}</td>
-    <td>${lencana(k.status)}${k.catatan ? `<div class="ket">${esc(k.catatan)}</div>` : ''}${kurang.length ? `<div class="ket">kurang ${kurang.length} berkas</div>` : ''}</td>
+    <td>${lencana(k.status)}${k.catatan ? `<div class="ket">${esc(k.catatan)}</div>` : ''}${kurang.length ? `<div class="ket">kurang ${kurang.length} berkas</div>` : ''}${tandaFormulir(k)}</td>
     <td>${aksi.includes('data-pilih') ? aksi.split('|')[1] || '' : aksi}</td></tr>`;
 }
 const tabel = (xs, aksi = () => '', kepala = '') => xs.length ? `<div class="gulir"><table class="t"><thead><tr><th>${kepala}Publikasi</th><th>Pengklaim</th>
@@ -119,31 +168,34 @@ function gambar(){
   const siap = KLAIM.filter(k => k.status === 'siap');
   $('isi').innerHTML = `
     <p class="ket">Klaim dibuat di <a href="karya.html">Karya saya</a> pada publikasi terbit tahun ini (centang <b>Klaim insentif</b> saat menyimpan, atau
-      tombol di bawah publikasinya). Satu klaim per publikasi. Berkas wajib diunggah sebagai bukti karya: ${BERKAS_INSENTIF.map(b => b[1]).join(', ')}.
-      Admin prodi atau Kaprodi memeriksa, lalu mengajukan ke fakultas.</p>
+      tombol di bawah publikasinya). Satu klaim per publikasi; co-author yang bukan penulis korespondensi (mis. kerja sama dengan pihak luar)
+      juga boleh mengklaim. Berkas wajib diunggah sebagai bukti karya: <b>artikel (PDF)</b>, ditambah <b>bukti korespondensi</b> bila pengklaim
+      penulis korespondensi. Admin prodi atau Kaprodi memeriksa, lalu mengajukan ke fakultas.
+      ${ADA264 ? 'Klaim langsung membuat <b>Formulir Pengajuan Insentif Publikasi Dosen</b>; pengklaim melengkapi isiannya. <b>Unduh lampiran (PDF)</b> memberi satu PDF untuk memo Kaprodi ke Dekan (memonya dibuat di Andin): formulir bertanda tangan QR pengklaim, artikel, dan bukti korespondensi bila ada; kode verifikasi dan nomor halaman tercetak di kaki setiap halaman. Klaim sekaligus tanda tangan: begitu mengklaim, formulir bertanda tangan QR pengklaim dengan tanggal klaim; mengubah isian sendiri memperbarui tanda tangan itu. Bila isian diubah pemeriksa, tanda tangan dicabut dan pengklaim menekan <b>Tandatangani ulang</b>.' : ''}</p>
     ${PESAN ? `<p class="msg ok">${esc(PESAN)}</p>` : ''}
     <h2>Klaim saya</h2>
-    ${milik.length ? `<div class="gulir"><table class="t"><thead><tr><th>Publikasi</th><th>Status</th><th>Langkah berikut</th></tr></thead><tbody>
+    ${milik.length ? `<div class="gulir"><table class="t"><thead><tr><th>Publikasi</th><th>Status</th><th>Langkah berikut</th><th>Formulir pengajuan</th></tr></thead><tbody>
       ${milik.map(k => { const p = KARYA.get(k.karya_id) || {}; return `<tr><td>${aTautan(urlPublikasi(p), p.judul || 'Publikasi')}</td><td>${lencana(k.status)}</td>
-        <td class="ket">${esc(langkahPengklaim(k, p, BUKTI.get(k.karya_id) || []) || '—')}</td></tr>`; }).join('')}</tbody></table></div>`
+        <td class="ket">${esc(langkahPengklaim(k, p, BUKTI.get(k.karya_id) || []) || '—')}</td><td>${tandaFormulir(k)}${tombolFormulir(k)}</td></tr>`; }).join('')}</tbody></table></div>`
       : '<p class="kosong">Belum ada klaim. Klaim dibuat di Karya saya.</p>'}
+    ${BUKA_FORM ? editorFormulir(KLAIM.find(k => k.id === BUKA_FORM)) : ''}
     ${PENGELOLA ? `
     <h2>Perlu diperiksa (${periksa.length})</h2>
-    <p class="ket"><b>Tandai siap</b> hanya bisa bila publikasinya terverifikasi dan keempat berkas ada. <b>Kembalikan</b> wajib dengan catatan untuk dosen.</p>
-    ${tabel(periksa, k => k.status === 'diklaim' ? `<button class="b utama" data-siap="${k.id}">Tandai siap</button><button class="b" data-kembali="${k.id}">Kembalikan</button>` : '<span class="ket">menunggu dosen</span>')}
+    <p class="ket"><b>Tandai siap</b> hanya bisa bila publikasinya terverifikasi dan berkas wajibnya ada. <b>Kembalikan</b> wajib dengan catatan untuk dosen.</p>
+    ${tabel(periksa, k => (k.status === 'diklaim' ? `<button class="b utama" data-siap="${k.id}">Tandai siap</button><button class="b" data-kembali="${k.id}">Kembalikan</button>` : '<span class="ket">menunggu dosen</span>') + tombolFormulir(k))}
     <h2>Siap diajukan ke fakultas (${siap.length})</h2>
     ${siap.length ? `<p><input class="judul" id="judulAju" value="Pengajuan insentif publikasi ${esc(new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }))}">
       <button class="b utama" id="ajukan">Buat pengajuan dari yang dicentang</button><span class="msg" id="mAju"></span></p>` : ''}
-    ${tabel(siap, k => `<input type="checkbox" data-pilih="${k.id}" checked> |<button class="b" data-kembali="${k.id}">Kembalikan</button>`)}
+    ${tabel(siap, k => `<input type="checkbox" data-pilih="${k.id}" checked> |<button class="b" data-kembali="${k.id}">Kembalikan</button>${tombolFormulir(k)}`)}
     <h2>Pengajuan ke fakultas (${PENGAJUAN.length})</h2>
     ${PENGAJUAN.length ? PENGAJUAN.map(pj => { const xs = KLAIM.filter(k => k.pengajuan_id === pj.id);
       return `<div class="kartu"><b>${esc(pj.judul)}</b> <span class="ket">· ${esc(pj.tanggal)} · ${xs.length} klaim</span>
         <button class="b" data-unduh="${pj.id}">Unduh Excel</button>
-        ${tabel(xs, k => k.status === 'diajukan' ? `<button class="b" data-hasil="${k.id}" data-st="disetujui">Disetujui</button><button class="b" data-hasil="${k.id}" data-st="ditolak">Ditolak</button><button class="b" data-hasil="${k.id}" data-st="siap">Tarik kembali</button>`
-          : k.status === 'disetujui' ? `<button class="b" data-hasil="${k.id}" data-st="cair">Cair</button>` : '')}</div>`; }).join('') : '<p class="kosong">Belum ada pengajuan.</p>'}` : ''}`;
+        ${tabel(xs, k => (k.status === 'diajukan' ? `<button class="b" data-hasil="${k.id}" data-st="disetujui">Disetujui</button><button class="b" data-hasil="${k.id}" data-st="ditolak">Ditolak</button><button class="b" data-hasil="${k.id}" data-st="siap">Tarik kembali</button>`
+          : k.status === 'disetujui' ? `<button class="b" data-hasil="${k.id}" data-st="cair">Cair</button>` : '') + tombolFormulir(k))}</div>`; }).join('') : '<p class="kosong">Belum ada pengajuan.</p>'}` : ''}`;
 
   // Pesan basis data memakai kode berkas (naskah, indeksasi, loa, pernyataan): ditampilkan dengan nama berkasnya.
-  const ramah = m => String(m || '').replace(/\b(naskah|indeksasi|loa|pernyataan)\b/g, j => labelBerkas(j));
+  const ramah = m => String(m || '').replace(/\b(naskah|korespondensi|indeksasi|loa|pernyataan)\b/g, j => labelBerkas(j));
   const jalan = async (tombol, f) => { tombol.disabled = true; const { error } = await f(); if (error) { tombol.disabled = false; alert(ramah(error.message)); return; } PESAN = ''; await muat(); gambar(); };
   document.querySelectorAll('[data-siap]').forEach(b => { b.onclick = () => jalan(b, () => sb.rpc('insentif_periksa', { p_id: +b.dataset.siap, p_status: 'siap', p_catatan: null })); });
   document.querySelectorAll('[data-kembali]').forEach(b => { b.onclick = () => {
@@ -153,6 +205,12 @@ function gambar(){
     if (!confirm(`Catat "${b.textContent}" untuk klaim ini?`)) return;
     jalan(b, () => sb.rpc('insentif_hasil', { p_ids: [+b.dataset.hasil], p_status: b.dataset.st, p_catatan: null })); }; });
   document.querySelectorAll('[data-unduh]').forEach(b => { b.onclick = () => unduh(+b.dataset.unduh); });
+  document.querySelectorAll('[data-form]').forEach(b => { b.onclick = () => { BUKA_FORM = +b.dataset.form; PESAN = ''; gambar();
+    $('formulir')?.scrollIntoView({ block: 'center' }); }; });
+  document.querySelectorAll('[data-unduh-form]').forEach(b => { b.onclick = () => unduhFormulir(KLAIM.find(k => k.id === +b.dataset.unduhForm)); });
+  document.querySelectorAll('[data-lampiran]').forEach(b => { b.onclick = () => unduhLampiran(KLAIM.find(k => k.id === +b.dataset.lampiran), b); });
+  document.querySelectorAll('[data-ttd]').forEach(b => { b.onclick = () => tandatangani(KLAIM.find(k => k.id === +b.dataset.ttd), b); });
+  pasangEditor();
   if ($('ajukan')) $('ajukan').onclick = async () => {
     const ids = [...document.querySelectorAll('[data-pilih]:checked')].map(c => +c.dataset.pilih), judul = $('judulAju').value.trim();
     if (!ids.length || judul.length < 3) { $('mAju').className = 'msg buruk'; $('mAju').textContent = 'Centang klaim dan isi judul pengajuan.'; return; }
@@ -161,6 +219,154 @@ function gambar(){
     if (error) { $('ajukan').disabled = false; $('mAju').className = 'msg buruk'; $('mAju').textContent = error.message; return; }
     await muat(); PESAN = `Pengajuan dibuat (${ids.length} klaim); rekap Excel diunduh.`; gambar(); unduh(pid);
   };
+}
+
+// ---------- 264: formulir pengajuan (lampiran memo) ----------
+const bolehUbahForm = k => ADA264 && ((k.pengklaim_id === SAYA.id && ['diklaim', 'dikembalikan', 'siap'].includes(k.status)) || (PENGELOLA && k.status !== 'cair'));
+function tandaFormulir(k){
+  if (!ADA264) return '';
+  const kurang = kurangFormulir(k.formulir || {}, MHS.get(k.karya_id) || []);
+  const t = TTD?.get(k.id);
+  const ttd = TTD === undefined ? '' : t ? `<div class="ket">ditandatangani QR ${esc(tanggalTtd(t.ditandatangani))}</div>`
+    : '<div class="ket kurang">tanda tangan QR dicabut (isian diubah pemeriksa); pengklaim perlu menandatangani ulang</div>';
+  return (kurang.length ? `<div class="ket kurang">formulir kurang: ${esc(kurang.join(', '))}</div>` : '<div class="ket">formulir lengkap</div>') + ttd;
+}
+// 272 (pemilik 2026-12-08): klaim = tanda tangan QR. Tombol hanya untuk menandatangani ulang sesudah dicabut pemeriksa.
+const bolehTtd = k => TTD !== undefined && !TTD.get(k.id) && k.pengklaim_id === SAYA.id && k.status !== 'cair';
+const tombolFormulir = k => !ADA264 ? '' : (bolehUbahForm(k) ? `<button class="b" data-form="${k.id}">Formulir</button>` : '')
+  + (bolehTtd(k) ? `<button class="b utama" data-ttd="${k.id}">Tandatangani ulang</button>` : '')
+  + `<button class="b" data-unduh-form="${k.id}">Formulir (Word)</button>`
+  + (PENGELOLA || k.pengklaim_id === SAYA.id ? `<button class="b" data-lampiran="${k.id}">Unduh lampiran (PDF)</button>` : '');
+
+// 272: tanda tangan ulang QR pengklaim (ttd_insentif) sesudah dicabut karena isian diubah pemeriksa.
+async function tandatangani(k, tombol){
+  if (!k) return;
+  if (!confirm('Tandatangani ulang formulir klaim ini dengan QR? Periksa dulu isian yang diubah pemeriksa (tombol Formulir). '
+    + 'QR membuka halaman verifikasi berisi nama Anda, tanggal dan jam tanda tangan, serta judul publikasinya.')) return;
+  tombol.disabled = true;
+  const { error } = await sb.rpc('ttd_insentif', { p_id: k.id });
+  if (error) { tombol.disabled = false; alert(/ttd_insentif|schema cache/.test(error.message) ? 'Patch 272 (tanda tangan QR) belum dijalankan.' : error.message); return; }
+  await muat(); PESAN = 'Formulir ditandatangani ulang (QR). Unduh lampiran (PDF) untuk melihatnya.'; gambar();
+}
+const sesi = async () => (await sb.auth.getSession()).data.session?.access_token;
+async function appsScript(isi){
+  if (!window.UPLOAD_URL) throw new Error('Apps Script belum diatur (UPLOAD_URL di config.js).');
+  const res = await fetch(window.UPLOAD_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(isi) });
+  const out = await res.json();
+  if (!out.ok) throw new Error(out.error || 'Apps Script gagal.');
+  return out;
+}
+
+function editorFormulir(k){
+  if (!k) return '';
+  const p = KARYA.get(k.karya_id) || {}, t = tebakFormulir(p), f = { ...k.formulir }, mhs = MHS.get(k.karya_id) || [];
+  if (!f.jenis && t.jenis) f.jenis = t.jenis;
+  if (!f.kuartil && t.kuartil) f.kuartil = t.kuartil;
+  const opsi = (xs, v) => xs.map(([a, b]) => `<option value="${esc(a)}"${String(v ?? '') === a ? ' selected' : ''}>${esc(b)}</option>`).join('');
+  const isi = (id, label, v, ket = '') => `<label for="${id}">${label}${ket ? ` <span class="ket">${ket}</span>` : ''}</label><input type="text" id="${id}" value="${esc(v ?? '')}">`;
+  const luar = mhs.filter(m => !m.sipil);
+  return `<div class="formulir" id="formulir"><b>Formulir pengajuan: ${esc(p.judul || 'Publikasi')}</b>
+    <p class="ket">Data publikasi (judul, jurnal, volume, halaman, URL, penulis) diambil dari Karya saya; ubah di sana bila salah. Di sini hanya isian yang belum ada di karya.</p>
+    <label for="fJenis">Jenis publikasi pada formulir</label>
+    <select id="fJenis"><option value="">— pilih —</option>${opsi(Object.entries(JENIS_FORMULIR), f.jenis)}</select>
+    <div data-untuk="jurnal_int">${'<label for="fQ">Kuartil</label><select id="fQ"><option value="">— pilih —</option>' + opsi(['Q1', 'Q2', 'Q3', 'Q4'].map(q => [q, q]), f.kuartil) + '</select>'}</div>
+    <div data-untuk="jurnal_nas"><label for="fSinta">Peringkat Sinta</label><select id="fSinta"><option value="">— pilih —</option>${opsi(t.sintaPilihan.map(s => [s, 'Sinta ' + s]), f.sinta)}</select></div>
+    <div data-untuk="jurnal_int prosiding_int jurnal_nas jurnal_uper">${isi('fIssn', 'ISSN', f.issn)}${isi('fInst', 'Institusi yang menerbitkan', f.institusi_penerbit)}</div>
+    <div data-untuk="bab_buku">${isi('fBuku', 'Nama buku', f.nama_buku)}</div>
+    <div data-untuk="buku bab_buku">${isi('fIsbn', 'ISBN', f.isbn)}${isi('fPenerbit', 'Penerbit', f.penerbit)}${isi('fHal', 'Jumlah halaman', f.jumlah_halaman)}</div>
+    <label>Luaran kegiatan/hibah penelitian?</label>
+    <label class="pilih"><input type="radio" name="fHibah" value="ya"${f.hibah === true ? ' checked' : ''}> Ya</label>
+    <label class="pilih"><input type="radio" name="fHibah" value="tidak"${f.hibah === false ? ' checked' : ''}> Tidak</label>
+    <div id="fHibahNama">${isi('fNamaHibah', 'Nama hibah penelitian', f.nama_hibah, '(seperti tercantum di acknowledgment)')}</div>
+    ${luar.length ? `<p class="ket" style="margin-top:8px">Penulis mahasiswa dari luar program studi ini: isi program studinya.</p>
+      ${luar.map(m => isi('fProdi_' + m.nim, `${esc(m.nama)} (${esc(m.nim)})`, (f.prodi_mahasiswa || {})[m.nim])).join('')}` : ''}
+    <p style="margin-top:10px"><button class="b utama" id="fSimpan">Simpan</button><button class="b" id="fSimpanUnduh">Simpan dan unduh formulir</button>
+      <button class="b" id="fTutup">Tutup</button><span class="msg" id="fPesan"></span></p></div>`;
+}
+
+function pasangEditor(){
+  if (!$('formulir')) return;
+  const k = KLAIM.find(x => x.id === BUKA_FORM), mhs = (MHS.get(k.karya_id) || []).filter(m => !m.sipil);
+  const tampil = () => { const j = $('fJenis').value;
+    document.querySelectorAll('#formulir [data-untuk]').forEach(d => { d.style.display = d.dataset.untuk.split(' ').includes(j) ? '' : 'none'; });
+    $('fHibahNama').style.display = document.querySelector('input[name=fHibah]:checked')?.value === 'ya' ? '' : 'none'; };
+  $('fJenis').onchange = tampil;
+  document.querySelectorAll('input[name=fHibah]').forEach(r => { r.onchange = tampil; });
+  tampil();
+  const nilai = () => {
+    const j = $('fJenis').value, v = id => $(id)?.value.trim() || '', h = document.querySelector('input[name=fHibah]:checked')?.value;
+    const f = { jenis: j };
+    if (j === 'jurnal_int' && v('fQ')) f.kuartil = v('fQ');
+    if (j === 'jurnal_nas' && v('fSinta')) f.sinta = v('fSinta');
+    if (['jurnal_int', 'prosiding_int', 'jurnal_nas', 'jurnal_uper'].includes(j)) { if (v('fIssn')) f.issn = v('fIssn'); if (v('fInst')) f.institusi_penerbit = v('fInst'); }
+    if (j === 'bab_buku' && v('fBuku')) f.nama_buku = v('fBuku');
+    if (['buku', 'bab_buku'].includes(j)) { if (v('fIsbn')) f.isbn = v('fIsbn'); if (v('fPenerbit')) f.penerbit = v('fPenerbit'); if (v('fHal')) f.jumlah_halaman = v('fHal'); }
+    if (h) { f.hibah = h === 'ya'; if (f.hibah && v('fNamaHibah')) f.nama_hibah = v('fNamaHibah'); }
+    const pm = {}; mhs.forEach(m => { if (v('fProdi_' + m.nim)) pm[m.nim] = v('fProdi_' + m.nim); });
+    if (Object.keys(pm).length) f.prodi_mahasiswa = pm;
+    if (!f.jenis) delete f.jenis;
+    return f;
+  };
+  const simpan = async (unduhJuga) => {
+    const m = $('fPesan'); m.className = 'msg'; m.textContent = 'Menyimpan…';
+    const { error } = await sb.rpc('insentif_formulir_simpan', { p_id: k.id, p_formulir: nilai() });
+    if (error) { m.className = 'msg buruk'; m.textContent = /insentif_formulir_simpan/.test(error.message) ? 'Patch 264 belum dijalankan.' : error.message; return; }
+    const ttdLama = TTD?.get(k.id)?.kode;
+    await muat(); const kk = KLAIM.find(x => x.id === k.id), kurang = kurangFormulir(kk.formulir || {}, MHS.get(kk.karya_id) || []);
+    PESAN = kurang.length ? `Formulir disimpan; masih kurang: ${kurang.join(', ')}.` : 'Formulir disimpan dan lengkap.';
+    const ttdBaru = TTD?.get(k.id)?.kode;
+    if (ttdLama && !ttdBaru) PESAN += ' Isian berubah, jadi tanda tangan QR pengklaim dicabut; pengklaim perlu menandatangani ulang.';
+    else if (ttdLama && ttdBaru !== ttdLama) PESAN += ' Tanda tangan QR Anda diperbarui dengan tanggal hari ini.';
+    if (!kurang.length) BUKA_FORM = null;
+    gambar();
+    if (unduhJuga) unduhFormulir(kk);
+  };
+  $('fSimpan').onclick = () => simpan(false);
+  $('fSimpanUnduh').onclick = () => simpan(true);
+  $('fTutup').onclick = () => { BUKA_FORM = null; gambar(); };
+}
+
+const simpanBlob = (blob, nama) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nama;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+// Data formulir satu klaim (Word dan PDF memakai data yang sama). 272: formulir bertanda tangan bertanggal hari tanda tangan.
+function dataFormulir(k){
+  const p = KARYA.get(k.karya_id) || {}, d = DOSEN.get(k.pengklaim_id) || {}, t = TTD?.get(k.id);
+  return { dosen: { nama: d.nama, nip: d.nip }, prodi: PRODI.prodi, institusi: PRODI.institusi, kota: KOP_BAWAAN.kota,
+    tanggal: t ? tanggalTtd(t.ditandatangani) : tanggalFormulir(), karya: p, korespondensi: korKlaim(k), mahasiswa: MHS.get(k.karya_id) || [], f: k.formulir || {} };
+}
+const blobFormulir = k => buatFormulir(dataFormulir(k));
+async function unduhFormulir(k){
+  if (!k) return;
+  simpanBlob(await blobFormulir(k), namaBerkasFormulir(DOSEN.get(k.pengklaim_id)?.nama, KARYA.get(k.karya_id)?.judul));
+}
+
+// 266: lampiran PDF = formulir bertanda tangan + artikel (+ bukti korespondensi); 272: tanda tangan QR + kode di kaki tiap halaman. Isi berkas dari Drive prodi lewat Apps
+// Script insentif_lampiran (265; izin dan daftar tautan dari insentif_lampiran_url, 266); PDF dirangkai di peramban (pdf-lib).
+async function unduhLampiran(k, tombol){
+  if (!k) return;
+  const teks = tombol.textContent; tombol.disabled = true; tombol.textContent = 'Menyiapkan…';
+  try {
+    let out;
+    try { out = await appsScript({ kind: 'insentif_lampiran', token: await sesi(), id: k.id }); }
+    catch (e) {
+      throw new Error(/insentif_lampiran_url|schema cache/.test(e.message) ? 'Patch 265/266 belum dijalankan di Supabase.'
+        : /diunduh admin prodi atau Kaprodi aktif/.test(e.message) ? 'Patch 266 belum dijalankan di Supabase (lampiran untuk pengklaim).'
+        : /tidak dikenal|unknown/i.test(e.message) ? 'Apps Script belum di-deploy ulang untuk lampiran insentif.' : e.message);
+    }
+    const p = KARYA.get(k.karya_id) || {}, d = DOSEN.get(k.pengklaim_id) || {};
+    const s = susunLampiranPdf(out.berkas || [], kurangKlaim(k)), t = TTD?.get(k.id);
+    if (!t && !confirm(k.pengklaim_id === SAYA.id
+      ? 'Tanda tangan QR Anda dicabut karena isian diubah pemeriksa (tombol Tandatangani ulang), jadi lampiran tanpa tanda tangan. Lanjutkan?'
+      : 'Tanda tangan QR pengklaim dicabut karena isian diubah pemeriksa, jadi lampiran tanpa tanda tangan sampai pengklaim menandatangani ulang. Lanjutkan?')) return;
+    const ttd = t ? { kode: t.kode, nama: t.nama, waktu: t.ditandatangani, matriks: await matriksQR(isiQrTtd(t.kode, location.href), ECC_QR_TTD) } : null;
+    const L = await import(PDFLIB);
+    const bytes = await buatLampiranPdf(L, modelFormulir(dataFormulir(k)), s, ttd);
+    if (t) await catatSidik(sb, 'ttd', t.kode, bytes);   // 273: berkas ini bisa diperiksa di halaman verifikasi
+    simpanBlob(new Blob([bytes], { type: 'application/pdf' }), namaPdfLampiran(d.nama, p.judul));
+    const lepas = s.bagian.filter(b => !b.jenis || b.alasan).map(b => b.label).concat(s.kurang);
+    if (lepas.length) alert(`Lampiran diunduh. Tidak ikut digabung (diganti halaman berisi tautannya): ${lepas.join(', ')}.`);
+  } catch (e) { alert(String(e.message || e).replace(/\b(naskah|korespondensi)\b/g, j => labelBerkas(j))); }
+  finally { tombol.disabled = false; tombol.textContent = teks; }
 }
 
 async function unduh(pid){
@@ -176,8 +382,14 @@ async function mulai(){
   if (!SAYA) return;
   PENGELOLA = SAYA.peran === 'admin' || (SAYA.koordinator || []).includes('kaprodi');
   $('hSub').textContent = `Masuk sebagai ${SAYA.nama}${PENGELOLA ? ' · pemeriksa' : ''}`;
+  const dj = await fetch('data.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).catch(() => ({}));
+  PRODI = { prodi: dj.prodi || '', institusi: dj.institusi || '' };
   await muat();
+  // 266: insentif.html?form=<id klaim> (tautan dari Karya saya) membuka formulir klaim itu.
+  const fq = +new URLSearchParams(location.search).get('form');
+  if (fq && KLAIM.some(k => k.id === fq)) BUKA_FORM = fq;
   gambar();
+  if (BUKA_FORM) $('formulir')?.scrollIntoView({ block: 'start' });
 }
 mulai().catch(e => { $('isi').innerHTML = `<p class="kosong">${esc(e.message)}</p>`; });
 </script>

@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -46,6 +46,8 @@
   .item.selesai{border-left-color:var(--hijau)}
   .item .kepala{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;font-size:12.5px;color:var(--muted)}
   .item .jenis{font-weight:600;color:var(--biru);text-transform:uppercase;letter-spacing:.05em;font-size:11.5px}
+  .item .jenis.adu{color:#8A1F11}
+  .item textarea[data-tindak]{border-color:var(--biru)}
   .item .isi{white-space:pre-line;margin:6px 0;overflow-wrap:anywhere}
   .item textarea{min-height:48px;font-size:13.5px}
   .item .baris{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
@@ -60,6 +62,20 @@
   table.ds td{padding:7px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top}
   .gulir{overflow-x:auto}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="waktu-layanan.js?v=f9874b1c">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -68,7 +84,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -89,8 +106,10 @@ addEventListener('error', function (e) {
 // Berkas pustaka untuk mahasiswa tetap dicentang di Data prodi > Dokumen (76).
 // Halaman publiknya: layanan-mahasiswa.html.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { punya } from './koordinator.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { episodeLayanan, episodeTerbuka, rekapWaktuLayanan, targetUntuk, TARGET_BAWAAN } from './waktu-layanan.js?v=f9874b1c';
+import { JENIS as JENIS_PENGAJUAN } from './pengajuan-mhs.js?v=a1351d4d';
+import { punya } from './koordinator.js?v=297d7de1';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -99,7 +118,11 @@ const tgl = s => String(s || '').slice(0, 10).split('-').reverse().join('/');
 const jam = s => s ? new Date(s).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const hariIni = () => new Date().toLocaleDateString('sv');   // YYYY-MM-DD waktu setempat
 const STATUS = { baru: 'Baru', ditindaklanjuti: 'Ditindaklanjuti', selesai: 'Selesai' };
-const JENIS = { tanya: 'Pertanyaan', masukan: 'Masukan' };
+const JENIS = { tanya: 'Pertanyaan', masukan: 'Masukan', pengaduan: 'Pengaduan' };
+const KATEGORI = { perkuliahan: 'perkuliahan dan penilaian', fasilitas: 'fasilitas dan sarana', layanan: 'layanan administrasi',
+  perilaku: 'perilaku atau etika', lain: 'lainnya' };
+// Pengaduan (193, pemilik 2026-11-27) hanya dibaca Kaprodi/GKM aktif (RLS); kotak masuk juga terbuka untuk mereka.
+const bacaKotak = s => s?.peran === 'admin' || ['kaprodi', 'gkm'].some(j => punya(s, j));
 
 let SAYA = null, MASUK = [], FAQ = [], PENG = [], EA = [], EA_RIW = [];
 let GAGAL = { masuk: '', faq: '', peng: '', ea: '' };
@@ -124,13 +147,97 @@ async function muatEA(){
 
 async function muat(){
   await muatEA();
-  if (SAYA.peran !== 'admin') return;
+  if (SAYA.peran !== 'admin') {
+    if (!bacaKotak(SAYA)) return;
+    const m = await sb.from('masukan_mahasiswa').select('*').order('dikirim', { ascending: false }).limit(1000);
+    GAGAL.masuk = m.error?.message || ''; MASUK = m.data || [];
+    return;
+  }
   const [m, f, p] = await Promise.all([
     sb.from('masukan_mahasiswa').select('*').order('dikirim', { ascending: false }).limit(1000),
     sb.from('tanya_jawab').select('*').order('topik', { nullsFirst: false }).order('urutan').order('id'),
     sb.from('pengumuman_mahasiswa').select('id,judul,isi,berlaku_sampai,diperbarui').order('diperbarui', { ascending: false })]);
   GAGAL = { ...GAGAL, masuk: m.error?.message || '', faq: f.error?.message || '', peng: p.error?.message || '' };
   MASUK = m.data || []; FAQ = f.data || []; PENG = p.data || [];
+}
+
+const SEKSI_KOTAK = `
+    <section class="kartu" id="kotak"><h2>Kotak masuk pertanyaan, masukan, dan pengaduan</h2>
+      <p class="ket">Kiriman mahasiswa dari halaman Layanan mahasiswa. Pertanyaan dan masukan dibaca admin, Kaprodi, dan GKM;
+        <b>pengaduan hanya dibaca Kaprodi dan GKM</b>. Nama dan email boleh kosong; bila ada email, balas lewat tombol
+        <b>Balas lewat email</b>. Pengirim melihat status dan <b>Tindak lanjut publik</b> dengan kode lacaknya; ringkasan tindakan yang
+        selesai tampil di halaman mahasiswa (Masukan Anda, tindakan kami) tanpa isi kiriman. Catatan internal tidak pernah tampil.</p>
+      <div id="kotak_isi"></div></section>`;
+
+// Nilai kepuasan layanan (194): admin, Kaprodi, GKM (RLS). Rerata per jenis 12 bulan dan 20 komentar terbaru.
+const SEKSI_NILAI = `
+    <section class="kartu" id="nilai-layanan"><h2>Nilai kepuasan layanan</h2>
+      <p class="ket">Nilai 1–5 dari mahasiswa setelah pengajuannya selesai diproses (12 bulan terakhir). Rata-rata per jenis tampil di
+        halaman mahasiswa; komentar hanya di sini. Bukti berkelanjutan butir 57 (kepuasan pemangku).</p>
+      <div id="nilai_isi"><p class="kosong">Memuat…</p></div></section>`;
+async function gambarNilai(){
+  const box = $('nilai_isi');
+  if (!box) return;
+  const dari = new Date(Date.now() - 365 * 864e5).toISOString();
+  const { data, error } = await sb.from('layanan_nilai').select('jenis,skor,komentar,dinilai').gte('dinilai', dari).order('dinilai', { ascending: false }).limit(2000);
+  if (error) { box.innerHTML = `<p class="kosong">Belum bisa dibaca (${esc(error.message)}). Jalankan supabase/instal-lengkap.sql.</p>`; return; }
+  if (!data.length) { box.innerHTML = '<p class="kosong">Belum ada nilai.</p>'; return; }
+  const NAMA = { kp: 'KP', lomba: 'Lomba', surat: 'Surat', ta: 'Seminar/sidang TA', luaran: 'Luaran', yudisium: 'Yudisium', kabar: 'Kabar kegiatan',
+    cuti: 'Cuti akademik', undur_diri: 'Pengunduran diri' };   // 231
+  const per = new Map();
+  for (const x of data) { if (!per.has(x.jenis)) per.set(x.jenis, []); per.get(x.jenis).push(x.skor); }
+  const rata = xs => (xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2).replace('.', ',');
+  const kom = data.filter(x => x.komentar).slice(0, 20);
+  box.innerHTML = `<div class="tabel-gulir"><table><thead><tr><th>Layanan</th><th>Penilai</th><th>Rata-rata</th><th>Nilai 1–2</th></tr></thead><tbody>
+    ${[...per].map(([j, xs]) => `<tr><td>${esc(NAMA[j] || j)}</td><td>${xs.length}</td><td>${rata(xs)}</td><td>${xs.filter(v => v <= 2).length}</td></tr>`).join('')}
+    <tr><th>Semua</th><th>${data.length}</th><th>${rata(data.map(x => x.skor))}</th><th>${data.filter(x => x.skor <= 2).length}</th></tr></tbody></table></div>
+    ${kom.length ? `<h3>Komentar terbaru</h3><ul>${kom.map(x => `<li><span class="ket">${esc(tgl(x.dinilai))} · ${esc(NAMA[x.jenis] || x.jenis)} · nilai ${x.skor}</span><br>${esc(x.komentar)}</li>`).join('')}</ul>` : ''}`;
+}
+
+// Waktu layanan (pemilik 2026-12-01, waktu-layanan.js): hari kerja dari masuk antrean prodi sampai diputuskan, 12 bulan terakhir,
+// dan pengajuan yang sedang menunggu melewati target. Butir 4, 54, 56 LAM Teknik. Kaprodi/GKM non-admin: hanya pengajuan yang terbaca.
+const SEKSI_WAKTU = `
+    <section class="kartu" id="waktu-layanan"><h2>Waktu layanan</h2>
+      <p class="ket">Hari kerja (Senin–Jumat, tanpa hari libur) sejak pengajuan masuk antrean prodi sampai diputuskan: disetujui
+        (seminar/sidang TA: dijadwalkan), dikembalikan, atau ditolak; 12 bulan terakhir. Dikembalikan lalu dikirim ulang dihitung dua kali.
+        Bukti butir 4 (pengelolaan efektif dan akuntabel), 54 (IKT terukur), dan 56 (evaluasi indikator) LAM Teknik.</p>
+      <div id="waktu_isi"><p class="kosong">Memuat…</p></div></section>`;
+async function semuaBaris(q){   // PostgREST membatasi 1000 baris per permintaan
+  const out = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await q().range(i, i + 999);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+async function gambarWaktu(){
+  const box = $('waktu_isi');
+  if (!box) return;
+  const dari = new Date(Date.now() - 365 * 864e5).toISOString();
+  try {
+    const [pj, rw, lb, tg] = await Promise.all([
+      semuaBaris(() => sb.from('pengajuan_mahasiswa').select('id,jenis,nama,nim').order('id')),
+      semuaBaris(() => sb.from('pengajuan_riwayat').select('pengajuan_id,status,tahap,waktu').gte('waktu', new Date(Date.now() - 400 * 864e5).toISOString()).order('id')),
+      sb.from('hari_libur').select('tanggal').then(r => r.data || [], () => []),
+      sb.from('pengaturan').select('nilai').eq('kunci', 'layanan_target_hari').maybeSingle().then(r => r.data?.nilai ?? null, () => null)]);
+    const libur = new Set(lb.map(x => String(x.tanggal).slice(0, 10)));
+    const target = (() => { try { return typeof tg === 'string' && tg.trim().startsWith('{') ? JSON.parse(tg) : tg; } catch { return null; } })() ?? TARGET_BAWAAN;
+    const rek = rekapWaktuLayanan(episodeLayanan(pj, rw, libur), target, e => e.putus >= dari);
+    const nama = new Map(pj.map(p => [p.id, p]));
+    const lewat = episodeTerbuka(pj, rw, libur).filter(x => x.hari > targetUntuk(target, x.jenis)).sort((a, b) => b.hari - a.hari);
+    const lbl = j => JENIS_PENGAJUAN[j]?.label || j;
+    box.innerHTML = (rek.length ? `<div class="tabel-gulir"><table><thead><tr><th>Layanan</th><th>Diputuskan</th><th>Rata-rata</th><th>Median</th>
+        <th>Target</th><th>Tepat waktu</th><th>Terlama</th><th>Di pemeriksa / admin</th><th>Dikembalikan</th></tr></thead><tbody>
+      ${rek.map(x => `<tr${x.jenis === 'semua' ? ' style="font-weight:600"' : ''}><td>${esc(x.label)}</td><td>${x.n}</td><td>${String(x.rerata).replace('.', ',')}</td>
+        <td>${String(x.median).replace('.', ',')}</td><td>${x.target ?? '—'}</td><td>${x.tepat} (${x.persen}%)</td><td>${x.terlama}</td>
+        <td>${String(x.rerataPemeriksa).replace('.', ',')} / ${String(x.rerataAdmin).replace('.', ',')}</td><td>${x.dikembalikan}</td></tr>`).join('')}
+      </tbody></table></div><p class="ket">Angka dalam hari kerja. Target bawaan ${TARGET_BAWAAN} hari kerja; ubah lewat pengaturan
+      <code>layanan_target_hari</code> (angka, atau mis. <code>{"bawaan":3,"ta":5}</code>).</p>` : '<p class="kosong">Belum ada pengajuan yang diputuskan dalam 12 bulan terakhir.</p>')
+      + `<h3>Menunggu melewati target (${lewat.length})</h3>` + (lewat.length ? `<ul>${lewat.slice(0, 30).map(x => { const p = nama.get(x.pengajuan_id) || {};
+          return `<li>${esc(lbl(x.jenis))} · ${esc(p.nama || '')} (${esc(p.nim || '')}) · menunggu ${x.hari} hari kerja sejak ${esc(tgl(x.masuk))}
+            · <a href="pengajuan-mahasiswa.html">buka</a></li>`; }).join('')}</ul>` : '<p class="kosong">Tidak ada; semua yang menunggu masih dalam target.</p>');
+  } catch (e) { box.innerHTML = `<p class="kosong">Belum bisa dibaca (${esc(e.message || e)}).</p>`; }
 }
 
 const SEKSI_EA = `
@@ -142,22 +249,25 @@ const SEKSI_EA = `
       <div id="ea_isi"></div></section>`;
 
 function kerangka(){
-  if (SAYA.peran !== 'admin') { $('isi').innerHTML = SEKSI_EA; gambarEA(); return; }
+  if (SAYA.peran !== 'admin') {
+    $('isi').innerHTML = (bacaKotak(SAYA) ? SEKSI_KOTAK + SEKSI_NILAI + SEKSI_WAKTU : '') + (bolehEA(SAYA) ? SEKSI_EA : '');
+    if (bacaKotak(SAYA)) { gambarKotak(); gambarNilai(); gambarWaktu(); }
+    if (bolehEA(SAYA)) gambarEA();
+    return;
+  }
   const nBaru = MASUK.filter(x => x.status === 'baru').length;
   $('isi').innerHTML = `
     <nav class="loncat">
       <a href="#kotak">Kotak masuk${nBaru ? `<span class="n">${nBaru}</span>` : ''}</a>
+      <a href="#nilai-layanan">Nilai layanan</a>
+      <a href="#waktu-layanan">Waktu layanan</a>
       <a href="#faq">Tanya-jawab</a>
       <a href="#pengumuman">Pengumuman teks</a>
       <a href="#email-alt">Email alternatif</a>
       <a href="data-prodi.html?tab=dokumen">Berkas untuk mahasiswa (Data prodi › Dokumen)</a>
       <a href="layanan-mahasiswa.html" target="_blank" rel="noopener">Lihat halaman mahasiswa ↗</a>
     </nav>
-    <section class="kartu" id="kotak"><h2>Kotak masuk pertanyaan dan masukan</h2>
-      <p class="ket">Kiriman mahasiswa dari halaman Layanan mahasiswa. Hanya admin yang bisa membaca. Nama dan email boleh kosong;
-        bila ada email, balas lewat tombol <b>Balas lewat email</b>. Pertanyaan yang sering muncul bisa dijadikan Tanya-jawab publik
-        (tanpa nama penanya).</p>
-      <div id="kotak_isi"></div></section>
+${SEKSI_KOTAK}${SEKSI_NILAI}${SEKSI_WAKTU}
     <section class="kartu" id="faq"><h2>Tanya-jawab (pertanyaan yang sering ditanya)</h2>
       <p class="ket">Disusun admin; yang dicentang <b>Tampil</b> muncul di halaman mahasiswa, dikelompokkan per topik
         (urutan kecil lebih atas). Alamat https://… di jawaban menjadi tautan.</p>
@@ -167,7 +277,7 @@ function kerangka(){
         lalu hilang sendiri. Pengumuman berupa berkas (PDF jadwal sidang, dll.) diunggah di
         <a href="data-prodi.html?tab=dokumen">Data prodi › Dokumen</a> dengan jenis <i>Pengumuman untuk mahasiswa</i>.</p>
       <div id="peng_isi"></div></section>` + SEKSI_EA;
-  gambarKotak(); gambarFaq(); gambarPeng(); gambarEA();
+  gambarKotak(); gambarNilai(); gambarWaktu(); gambarFaq(); gambarPeng(); gambarEA();
 }
 
 function gambarEA(){
@@ -226,8 +336,9 @@ function gambarKotak(){
         <option value="aktif">Belum selesai (${n('baru') + n('ditindaklanjuti')})</option>
         ${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v} (${n(k)})</option>`).join('')}
         <option value="semua">Semua (${MASUK.length})</option></select>
-      <select id="sr_jenis" aria-label="Saring jenis"><option value="">Pertanyaan dan masukan</option>
-        <option value="tanya">Pertanyaan saja</option><option value="masukan">Masukan saja</option></select>
+      <select id="sr_jenis" aria-label="Saring jenis"><option value="">Semua jenis</option>
+        <option value="tanya">Pertanyaan saja</option><option value="masukan">Masukan saja</option>
+        <option value="pengaduan">Pengaduan saja (${MASUK.filter(x => x.jenis === 'pengaduan' && x.status !== 'selesai').length} belum selesai)</option></select>
       <span class="msg" id="kotak_msg"></span></div>
     ${xs.length ? xs.map(itemKotak).join('') : '<p class="kosong">Tidak ada kiriman.</p>'}`;
   $('sr_status').value = SARING.status; $('sr_jenis').value = SARING.jenis;
@@ -237,17 +348,19 @@ function gambarKotak(){
 
 function itemKotak(x){
   const siapa = [x.nama, x.email].filter(Boolean).join(' · ') || 'tanpa nama';
-  const balas = x.email ? `<a class="b" href="mailto:${esc(x.email)}?subject=${encodeURIComponent('Balasan ' + (x.jenis === 'tanya' ? 'pertanyaan' : 'masukan') + ' Anda')}&body=${encodeURIComponent('\n\n---\nKiriman Anda (' + tgl(x.dikirim) + '):\n' + x.isi)}">Balas lewat email</a>` : '';
+  const balas = x.email ? `<a class="b" href="mailto:${esc(x.email)}?subject=${encodeURIComponent('Balasan ' + (JENIS[x.jenis] || 'kiriman').toLowerCase() + ' Anda')}&body=${encodeURIComponent('\n\n---\nKiriman Anda (' + tgl(x.dikirim) + '):\n' + x.isi)}">Balas lewat email</a>` : '';
   return `<div class="item ${esc(x.status)}" data-masuk="${x.id}">
-    <div class="kepala"><span class="jenis">${JENIS[x.jenis]}</span><span>${esc(jam(x.dikirim))}</span><span>${esc(siapa)}</span>
+    <div class="kepala"><span class="jenis${x.jenis === 'pengaduan' ? ' adu' : ''}">${JENIS[x.jenis] || esc(x.jenis)}</span>${x.kategori ? `<span>${esc(KATEGORI[x.kategori] || x.kategori)}</span>` : ''}
+      <span>${esc(jam(x.dikirim))}</span><span>${esc(siapa)}</span>${x.kode ? `<span>kode ${esc(x.kode)}</span>` : ''}
       ${x.diubah ? `<span>diubah ${esc(jam(x.diubah))}${x.diubah_oleh ? ' oleh ' + esc(x.diubah_oleh) : ''}</span>` : ''}</div>
     <div class="isi">${esc(x.isi)}</div>
-    <textarea data-catatan aria-label="Catatan tindak lanjut" placeholder="Catatan tindak lanjut (hanya admin)">${esc(x.catatan || '')}</textarea>
+    <textarea data-catatan aria-label="Catatan internal" placeholder="Catatan internal (tidak pernah tampil ke mahasiswa)">${esc(x.catatan || '')}</textarea>
+    ${'tindak_publik' in x ? `<textarea data-tindak aria-label="Tindak lanjut publik" maxlength="1000" placeholder="Tindak lanjut publik: ringkasan tindakan yang boleh dibaca pengirim dan umum (tanpa nama orang), mis. AC ruang 2.01 sudah diganti">${esc(x.tindak_publik || '')}</textarea>` : ''}
     <div class="baris"><select data-status aria-label="Status">${Object.entries(STATUS).map(([k, v]) =>
         `<option value="${k}"${k === x.status ? ' selected' : ''}>${v}</option>`).join('')}</select>
       <button type="button" class="b" data-simpan-masuk>Simpan</button>
       ${balas}
-      <button type="button" class="b" data-jadi-faq>Jadikan Tanya-jawab</button>
+      ${SAYA.peran === 'admin' && x.jenis !== 'pengaduan' ? '<button type="button" class="b" data-jadi-faq>Jadikan Tanya-jawab</button>' : ''}
       <button type="button" class="b bahaya" data-hapus-masuk>Hapus</button></div></div>`;
 }
 
@@ -255,6 +368,10 @@ async function simpanMasuk(el){
   const id = +el.dataset.masuk, x = MASUK.find(y => y.id === id);
   const isi = { status: el.querySelector('[data-status]').value, catatan: el.querySelector('[data-catatan]').value.trim() || null,
     diubah: new Date().toISOString(), diubah_oleh: SAYA.email };
+  const t = el.querySelector('[data-tindak]');
+  if (t) isi.tindak_publik = t.value.trim() || null;
+  if (isi.status === 'selesai' && x.jenis !== 'tanya' && t && !isi.tindak_publik
+      && !confirm('Tindak lanjut publik masih kosong, jadi kiriman ini tidak tampil di rekap tindakan. Tetap tandai selesai?')) return;
   const { error } = await sb.from('masukan_mahasiswa').update(isi).eq('id', id);
   if (error) return pesan('kotak_msg', 'buruk', 'Gagal menyimpan: ' + error.message);
   Object.assign(x, isi);

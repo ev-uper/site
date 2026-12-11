@@ -15,7 +15,7 @@
    Pemakaian: pasangYatim(sb, elemenWadah)
    ===================================================================== */
 
-import { buangBerkas, PESAN_SAMPAH } from './hapus-berkas.js?v=2026-11-25-65047c';
+import { buangBerkas, PESAN_SAMPAH } from './hapus-berkas.js?v=675a4c30';
 
 // Tabel yang bisa memuat tautan Drive. Tambahkan tabel baru yang
 // menyimpan tautan bukti di sini, kalau tidak berkasnya tampak tak terpakai.
@@ -43,9 +43,29 @@ export const TABEL_RUJUKAN = ['karya', 'karya_bukti', 'butir_bukti', 'dokumen', 
   // Arsip TA per mahasiswa lulus (instal-lengkap.sql, 2026-11-25; PDF di folder privat arsip-ta).
   'ta_arsip',
   // Lampiran catatan bimbingan TA (instal-lengkap.sql, 2026-11-25).
-  'ta_bimbingan'];
+  'ta_bimbingan',
+  // Agenda tugas berjadwal (instal-lengkap.sql, 2026-11-27): tautan halaman situs/https.
+  'agenda_tugas',
+  // Rencana pengembangan dosen/tendik (instal-lengkap.sql, 2026-11-27): bukti_url sertifikat/SK.
+  'sdm_rencana',
+  // Inventaris dan K3 laboratorium (instal-lengkap.sql, 2026-11-27): bukti_url.
+  'lab_alat', 'lab_perawatan', 'lab_induksi_k3', 'lab_sertifikat',   // 267: tautan bukti sertifikat bisa berkas Drive
+  // Forum pemangku (instal-lengkap.sql, 2026-11-27): bukti_url masukan.
+  'pemangku_masukan',
+  // Surat dan SK prodi (instal-lengkap.sql, 2026-11-28): lampiran_url (konsep) dan arsip_url (berkas bertanda tangan).
+  'surat',
+  // Lowongan (instal-lengkap.sql, 2026-11-28): tautan lamaran/poster bisa berupa berkas Drive.
+  'lowongan',
+  // Seminar KP (instal-lengkap.sql, 2026-12-01): final_url laporan KP final (tautan Drive mahasiswa).
+  'kp_seminar',
+  // Tanda tangan dokumen (instal-lengkap.sql, 2026-12-03): PDF ajuan/bertanda tangan (admin membaca semua).
+  'ttd_dokumen'];
+// Folder yang selalu dianggap dirujuk: spesimen tanda tangan/paraf (254) hanya terbaca pemiliknya (RLS ttd_spesimen), jadi
+// admin tidak melihat rujukannya; spesimen lama sudah dibuang Apps Script saat diganti.
+export const JALUR_DILINDUNGI = ['berkas-privat/tanda-tangan/spesimen/'];
+export const jalurDilindungi = jalur => JALUR_DILINDUNGI.some(j => String(jalur || '').startsWith(j));
 // Kolom urut tiap tabel (sama dengan supabase.tables di config.yaml); bawaan 'id'.
-const URUT = { pengaturan: ['kunci'], spmi_capaian: ['standar_id', 'tahun_ts'], ta_arsip: ['nim'] };
+const URUT = { pengaturan: ['kunci'], spmi_capaian: ['standar_id', 'tahun_ts'], ta_arsip: ['nim'], kp_seminar: ['pengajuan_id'] };
 const BARU_MS = 24 * 3600 * 1000;
 const POLA_ID = /(?:\/d\/|[?&]id=|[?&]f=|\/folders\/)([A-Za-z0-9_-]{20,})/g;
 
@@ -110,7 +130,7 @@ export function pasangYatim(sb, wadah){
     try {
       const [rujukan, berkas] = await Promise.all([kumpulkanRujukan(sb), daftarDrive(sb)]);
       const kini = Date.now();
-      const dirujuk = f => rujukan.has(f.id) || (f.induk || []).some(i => rujukan.has(i));
+      const dirujuk = f => rujukan.has(f.id) || (f.induk || []).some(i => rujukan.has(i)) || jalurDilindungi(f.jalur);
       const baru = berkas.filter(f => !dirujuk(f) && kini - Date.parse(f.dibuat) < BARU_MS);
       const yatim = berkas.filter(f => !dirujuk(f) && kini - Date.parse(f.dibuat) >= BARU_MS)
         .sort((a, b) => (a.jalur + a.nama).localeCompare(b.jalur + b.nama));

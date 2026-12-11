@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   /* Dasar halaman ruang kerja (sama dengan halaman lain) */
   *{box-sizing:border-box}
@@ -36,6 +36,23 @@
   .gulir{overflow-x:auto}
   .kosong{color:var(--muted);font-size:13.5px;padding:10px 0}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator-mk.js?v=b3060285">
+<link rel="modulepreload" href="evaluasi-pembelajaran.js?v=31901a2f">
+<link rel="modulepreload" href="surat.js?v=93f3901e">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="dosen-hitung.js?v=e9557bcc">
+<link rel="modulepreload" href="docx-dasar.js?v=d9254d42">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -44,7 +61,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -63,9 +81,10 @@ addEventListener('error', function (e) {
 // silabus/CPMK/RPS dengan tautan langsung, dan kelas semester berjalan (Penyusunan kelas) dengan tautan nilai CPL, portofolio,
 // dan evaluasi. Hanya membaca; tugas yang tertunda tetap diingatkan di Tugas saya.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { petaStatus, statusMK, mkSaya, luarProdi, LABEL_STATUS } from './koordinator-mk.js?v=2026-11-25-65047c';
-import { semesterKini } from './evaluasi-pembelajaran.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { petaStatus, statusMK, mkSaya, luarProdi, LABEL_STATUS } from './koordinator-mk.js?v=b3060285';
+import { semesterKini } from './evaluasi-pembelajaran.js?v=31901a2f';
+import { skKategori, skKelas, tautanSister, htmlDaftarSk, pasangSalinSk } from './surat.js?v=93f3901e';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -101,28 +120,43 @@ async function mulai(){
     <div class="kartu"><b>Urutan kerja mata kuliah</b>
       <div class="alur" style="margin-top:6px"><span>1 Silabus</span><i>→</i><span>2 CPMK dan penilaian</span><i>→</i><span>3 RPS</span><i>→</i>
         <span>4 Kelas: nilai CPL, portofolio, evaluasi</span><i>→</i><span>5 Tinjauan RPS</span></div>
-      <p class="ket" style="margin:8px 0 0">Koordinator MK menyusun silabus, CPMK, dan RPS; tim ikut mengisi. PIC MK universitas/fakultas menyalin
-        silabus dan RPS resminya (CPMK dan tinjauan dari penyelenggaranya). Pengampu kelas mengunggah nilai CPL dan portofolio kelasnya tiap semester. Yang tertunda juga diingatkan di <a href="ruang-kerja.html">Tugas saya</a>.</p></div>
+      <p class="ket" style="margin:8px 0 0">Koordinator MK menyusun silabus, CPMK, dan RPS; tim dan pengajar kelas membacanya, lalu mengisi materi dan portofolio kelasnya. Koordinator prodi MK universitas/fakultas meminta
+        silabus dan RPS resminya ke penyelenggara, menyalinnya ke situs, dan melengkapi portofolio tingkat MK (CPMK dan tinjauan dari penyelenggaranya). Pengampu kelas mengunggah nilai CPL dan portofolio kelasnya tiap semester. Yang tertunda juga diingatkan di <a href="ruang-kerja.html">Tugas saya</a>.</p></div>
 
-    <h2>Mata kuliah yang saya koordinasikan, ikut timnya, atau saya pegang sebagai PIC</h2>
+    <h2>Mata kuliah yang saya koordinasikan, ikut timnya, atau saya pegang sebagai koordinator prodi</h2>
     ${saya_mk.length ? `<div class="gulir"><table class="t"><thead><tr><th>Mata kuliah</th><th>Peran</th><th>1 Silabus</th><th>2 CPMK</th><th>3 RPS</th><th>5 Tinjauan</th></tr></thead><tbody>
       ${saya_mk.map(m => { const s = statusMK(STATUS, m), kur = encodeURIComponent(m.kurikulum || ''), kode = encodeURIComponent(m.kode), luar = luarProdi(m);
         return `<tr><td>${esc(m.kurikulum)} · ${esc(m.kode)} ${esc(m.nama)}<div class="ket">semester ${esc(m.semester ?? '—')} · ${esc(m.sks ?? '')} sks</div></td>
-          <td><span class="peran">${{ koordinator: 'koordinator', tim: 'tim', pic: 'PIC prodi' }[m.peran]}</span></td>
+          <td><span class="peran">${{ koordinator: 'koordinator', tim: 'tim', pic: 'koordinator prodi (MK universitas)' }[m.peran]}</span></td>
           <td>${lencana(s.silabus, `silabus.html?kur=${kur}&kode=${kode}`)}</td><td>${luar ? '<span class="ket">dari universitas</span>' : lencana(s.cpmk, `cpmk.html?kode=${kode}`)}</td>
           <td>${lencana(s.rps, `rps.html?kur=${kur}&kode=${kode}`)}</td><td>${luar ? '<span class="ket">—</span>' : `<a class="st" href="tinjauan-rps.html?kur=${kur}&kode=${kode}">buka</a>`}</td></tr>`; }).join('')}
       </tbody></table></div>`
-      : `<p class="kosong">Anda belum ditetapkan sebagai koordinator, anggota tim, atau PIC MK mana pun. Penetapannya oleh Kaprodi atau admin di
+      : `<p class="kosong">Anda belum ditetapkan sebagai koordinator, anggota tim, atau koordinator prodi MK universitas mana pun. Penetapannya oleh Kaprodi atau admin di
         <a href="koordinator-mk.html">Koordinator dan tim MK</a>.</p>`}
 
     <h2>Kelas saya, ${esc(ta)} ${esc(sm)}</h2>
-    ${kelasIni.length ? `<div class="gulir"><table class="t"><thead><tr><th>Kelas</th><th>Peran</th><th>4 Langkah semester ini</th></tr></thead><tbody>
+    ${kelasIni.length ? `<div class="gulir"><table class="t"><thead><tr><th>Kelas</th><th>Peran</th><th>4 Langkah semester ini</th><th>SK pengajaran</th></tr></thead><tbody>
       ${kelasIni.map(k => `<tr><td>${esc(k.kode_mk)} ${esc(k.nama)} · kelas ${esc(k.kelas)}</td>
         <td><span class="peran">${k.peran === 'koordinator' ? 'koordinator kelas' : 'anggota'}</span></td>
-        <td class="tautan"><a href="nilai-cpl.html">Berkas nilai CPL</a><a href="portofolio.html?ta=${tae}&sm=${sme}&kode=${encodeURIComponent(k.kode_mk)}">Portofolio</a>
-          <a href="evaluasi-pembelajaran.html?ta=${tae}&sm=${sme}">Evaluasi</a></td></tr>`).join('')}
+        <td class="tautan"><a href="nilai-cpl.html">Berkas nilai CPL</a><a href="jurnal-kuliah.html?kelas=${k.id}">Jurnal</a><a href="portofolio.html?ta=${tae}&sm=${sme}&kode=${encodeURIComponent(k.kode_mk)}">Portofolio</a>
+          <a href="evaluasi-pembelajaran.html?ta=${tae}&sm=${sme}">Evaluasi</a></td><td class="sk-kelas" data-kode="${esc(k.kode_mk)}" data-kelas="${esc(k.kelas)}">…</td></tr>`).join('')}
       </tbody></table></div>`
-      : `<p class="kosong">Belum ada kelas atas nama Anda untuk ${esc(ta)} ${esc(sm)} di <a href="kelas.html">Penyusunan kelas</a>.</p>`}`;
+      : `<p class="kosong">Belum ada kelas atas nama Anda untuk ${esc(ta)} ${esc(sm)} di <a href="kelas.html">Penyusunan kelas</a>.</p>`}
+    <h2>SK pengajaran ${esc(ta)} ${esc(sm)}</h2><div id="skAjar"><p class="kosong">Memuat…</p></div>`;
+  // SK pengajaran semester ini yang menyebut Anda (201/203, pemilik 2026-11-28): bukti beban mengajar untuk BKD/SISTER.
+  const sk = await sb.from('surat').select('id,nomor,tanggal,perihal,status,kategori,tahun_akademik,semester,arsip_url,kode_verifikasi,dosen_ids,rincian')
+    .contains('dosen_ids', [saya.id]).in('status', ['disahkan', 'arsip']).then(r => (r.error ? null : r.data || []), () => null);
+  const ajar = sk ? skKategori(sk, saya.id, ['pengajaran'], { ta, semester: sm }) : [];
+  $('skAjar').innerHTML = sk === null ? '<p class="kosong">Daftar SK belum tersedia.</p>' : ajar.length ? htmlDaftarSk(ajar, location.href)
+    : `<p class="kosong">Belum ada SK pengajaran ${esc(ta)} ${esc(sm)} yang menyebut nama Anda. Admin mencatatnya di Surat dan SK dengan kategori
+      <b>SK pengajaran</b> dan semesternya; semua SK Anda: <a href="surat.html#saya">Surat dan SK saya</a>.</p>`;
+  // Per kelas (pemilik 2026-11-29): SK pengajaran yang lampirannya memuat kelas ini atas nama Anda.
+  document.querySelectorAll('.sk-kelas').forEach(td => {
+    const xs = skKelas(ajar, saya.id, td.dataset.kode, td.dataset.kelas), u = xs.length ? tautanSister(xs[0], location.href) : null;
+    td.innerHTML = sk === null ? '<span class="ket">—</span>' : !xs.length ? '<span class="ket">belum ada di lampiran SK</span>'
+      : `<span class="ket">${esc(xs[0].nomor || '')}</span>${u ? ` <button type="button" class="b kecil btn ghost sm" data-salin-sk="${esc(u)}">Salin tautan</button>` : ''}`;
+  });
+  pasangSalinSk($('isi'));   // daftar SK semester dan kolom per kelas
 }
 mulai().catch(e => { $('isi').innerHTML = `<p class="kosong">Gagal memuat: ${esc(e.message)}</p>`; });
 </script>

@@ -2,13 +2,13 @@
 // ajuan perubahan, klaim penulis, dan publikasi/luaran tanpa payung. Dipindah dari tab Verifikasi di
 // karya.html saat verifikasi dijadikan halaman tersendiri (pemilik 2026-11-08).
 
-import { buangSemua } from './hapus-berkas.js?v=2026-11-25-65047c';
-import { JENIS_BUKTI_KS } from './manfaat-kerjasama.js?v=2026-11-25-65047c';
-import { labelKolom } from './form-karya.js?v=2026-11-25-65047c';
+import { buangSemua } from './hapus-berkas.js?v=675a4c30';
+import { JENIS_BUKTI_KS } from './manfaat-kerjasama.js?v=c35dc393';
+import { labelKolom } from './form-karya.js?v=fc633e15';
 import { esc, rapi, barisKarya, muatBuktiKarya, daftarBuktiKarya, berkasMilikKarya,
-  htmlDaftarBukti } from './karya-tampil.js?v=2026-11-25-65047c';
+  htmlDaftarBukti } from './karya-tampil.js?v=ddf78608';
 
-const PILIH = '*, karya_penulis(peran, korespondensi, dosen(nama)), karya_mahasiswa(nim), karya_mitra(institusi)';
+const PILIH = '*, karya_penulis(peran, korespondensi, dosen(nama)), karya_mahasiswa(nim, sipil), karya_mitra(institusi)';
 
 // wadah: elemen tempat kelima panel; dosen: [{id, nama}] untuk nama pengaju.
 export async function pasangVerifikasiKarya(wadah, { sb, dosen }){
@@ -42,7 +42,9 @@ export async function pasangVerifikasiKarya(wadah, { sb, dosen }){
   const kotak = id => wadah.querySelector('#' + id);
 
   // Nama skema dana untuk baris karya (semua skema, termasuk yang tidak aktif).
-  const { data: sk } = await sb.from('ref_skema_dana').select('kode,nama');
+  // Kecepatan (2026-12-03, tahap 2): dimuat bersamaan dengan daftar; ditunggu (SKJ) tepat sebelum baris digambar.
+  let sk = [];
+  const SKJ = sb.from('ref_skema_dana').select('kode,nama').then(r => { sk = r.data || []; }, () => {});
   const namaSkema = kode => (sk || []).find(s => s.kode === kode)?.nama || '';
   const baris = (k, aksi, ekstra) => barisKarya(k, aksi, ekstra, namaSkema);
   const namaDosen = id => (dosen.find(d => d.id === id) || {}).nama || 'dosen';
@@ -61,6 +63,7 @@ export async function pasangVerifikasiKarya(wadah, { sb, dosen }){
     if(!data?.length){ box.className = 'kosong'; box.textContent = 'Tidak ada entri yang menunggu.'; return; }
     // Semua bukti: isian awal, karya_bukti, dan bukti penelitian/PkM induk.
     const st = await muatBuktiKarya(sb, data);
+    await SKJ;
     box.className = '';
     box.innerHTML = data.map(k => baris(k,
       `<label class="cek" style="margin-right:6px" title="Karya mendukung visi keilmuan prodi. Hilangkan centang bila di luar bidang — karya tetap tampil di profil dosen, hanya tidak dihitung pada butir akreditasi prodi.">
@@ -108,6 +111,7 @@ export async function pasangVerifikasiKarya(wadah, { sb, dosen }){
     const { data: ks } = await sb.from('karya').select(PILIH).in('id', aj.map(a => a.karya_id));
     const perId = new Map((ks || []).map(k => [k.id, k]));
     const st = await muatBuktiKarya(sb, ks || []);
+    await SKJ;
     box.className = '';
     box.innerHTML = aj.filter(a => perId.has(a.karya_id)).map(a => {
       const k = perId.get(a.karya_id);
@@ -180,6 +184,7 @@ export async function pasangVerifikasiKarya(wadah, { sb, dosen }){
       const { data: tt } = await sb.from('ref_tema_peta_jalan').select('id,nama').in('id', idTema);
       (tt || []).forEach(x => { namaTema[x.id] = x.nama; });
     }
+    await SKJ;
     const lihat = { nama, karya, namaKS, namaTema, namaSkema };
     box.className = '';
     box.innerHTML = aj.map(a => {
@@ -269,7 +274,7 @@ export async function pasangVerifikasiKarya(wadah, { sb, dosen }){
         <div class="rec-m"><span>${k.tahun || ''}</span><span>${esc(rapi(k.kategori))}</span>
           <span>${esc((k.karya_penulis || []).map(p => p.dosen?.nama).filter(Boolean).join(' · '))}</span></div>
         ${mitra.length ? `<div class="rec-m"><span>Mitra: ${esc(mitra.join(', '))} (kerja sama tersendiri)</span></div>` : ''}
-        ${ops.length ? `<div class="rec-m"><select data-tp-pilih="${k.id}" style="max-width:100%">
+        ${ops.length ? `<div class="rec-m"><select data-tp-pilih="${k.id}" aria-label="Penelitian atau PkM payung" style="max-width:100%">
             <option value="">— pilih penelitian / PkM payung —</option>${ops.map(g => `<option value="${g.id}">${esc(
               `${g.tahun} · ${g.kategori === 'pkm' ? 'PkM' : 'Penelitian'} · ${judulPendek(g.judul || '')}`
               + (g.status === 'terverifikasi' ? '' : ' (belum terverifikasi)'))}</option>`).join('')}</select></div>`
@@ -299,6 +304,7 @@ export function tabelBeda(a, lihat){
   const kosong = '<span class="kosong">—</span>';
   const nilai = (c, v) => {
     if(v == null || v === '') return kosong;
+    if(Array.isArray(v)) return v.length ? v.map(x => esc(String(x))).join('<br>') : kosong;   // 247: penulis_luar
     if(c === 'skema_kode') return esc(namaSkema(v) || v);
     if(c === 'induk_id') return esc(karya.get(v)?.judul || v);
     if(c === 'kerjasama_id') return esc(namaKS[v] || 'kerja sama #' + v);

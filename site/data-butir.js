@@ -14,7 +14,7 @@
                  baris tabel lkps_* apa adanya
      karya       karya terverifikasi: id, kategori, tahun, bulan, judul,
                  relevan_visi, kerjasama_id, karya_mitra(institusi,tingkat),
-                 karya_mahasiswa(peran)
+                 karya_mahasiswa(peran,sipil)
      dana        baris DANA skor.html (penelitian/PkM terverifikasi)
      dosen       nama, peran, dtps, aktif, pendidikan, jabatan
      bukti       baris lkps_bukti (tabel, baris_id, judul, url, dokumen(url));
@@ -24,8 +24,8 @@
        pakai, pembanding, labelPakai, catatan }
    ===================================================================== */
 
-import { barisBkd } from './tautan-butir.js?v=2026-11-25-65047c';
-import { ampuPerTA, dosenTS, bacaAmpu } from './dosen-hitung.js?v=2026-11-25-65047c';
+import { barisBkd } from './tautan-butir.js?v=2d720051';
+import { ampuPerTA, dosenTS, bacaAmpu } from './dosen-hitung.js?v=e9557bcc';
 
 const angka = v => { const x = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(x) ? x : 0; };
 const bulat = v => Math.trunc(angka(v));
@@ -138,7 +138,7 @@ const DEF = {
   // pertama, + semua baris lkps_publikasi_mahasiswa; jendela TS-2..TS.
   '46': (P, TS, D) => {
     const dosen = (P.karya || []).filter(k => k.kategori === 'publikasi' && k.relevan_visi !== false
-        && (k.karya_mahasiswa || []).some(m => m.peran === 'penulis_pertama'))
+        && (k.karya_mahasiswa || []).some(m => m.peran === 'penulis_pertama' && m.sipil !== false))   // 247: mahasiswa Sipil
       .map(k => ({ tahun: k.tahun, _ts: tsBaris(k.tahun, k.bulan), judul: k.judul, _asal: 'Publikasi dosen (Input karya)',
         _karya: { kategori: 'publikasi', tahun: k.tahun, judul: k.judul } }));
     const mandiri = (P.pubMhs || []).map(r => ({ ...r, _ts: tsBaris(r.tahun, r.bulan), _asal: 'Publikasi mahasiswa (Data prodi)' }))
@@ -371,8 +371,8 @@ async function ambilKarya(sb){
   const q = kol => sb.from('karya').select(kol).eq('status', 'terverifikasi').limit(5000);
   // jenis..karya_penulis: butir 35 (karya utama).
   const UTAMA = ',jenis,tingkat,indeksasi,sub_jenis,karya_penulis(peran,korespondensi,dosen(nama))';
-  for (const kol of ['id,kategori,tahun,bulan,judul,relevan_visi,kerjasama_id,karya_mitra(institusi,tingkat),karya_mahasiswa(peran)' + UTAMA,
-                     'id,kategori,tahun,bulan,judul,karya_mitra(institusi,tingkat),karya_mahasiswa(peran)' + UTAMA]){
+  for (const kol of ['id,kategori,tahun,bulan,judul,relevan_visi,kerjasama_id,karya_mitra(institusi,tingkat),karya_mahasiswa(peran,sipil)' + UTAMA,
+                     'id,kategori,tahun,bulan,judul,karya_mitra(institusi,tingkat),karya_mahasiswa(peran,sipil)' + UTAMA]){
     const { data, error } = await q(kol);
     if (!error) return data || [];
     console.warn('karya', error.message);
@@ -394,6 +394,7 @@ export async function ambilDataKerjasama(sb){
 // Semua butir (skor.html). dana: baris DANA yang sudah dimuat skor.html.
 export async function ambilDataButir(sb, { dana = [] } = {}){
   const rbk = async () => { const { data, error } = await sb.rpc('rbk_prodi'); if (error) console.warn('rbk_prodi', error.message); return data || []; };
+  const ampuP = bacaAmpu(sb);   // 154; percepat muat (pemilik 2026-12-01): dimulai bersamaan dengan gelombang di bawah
   const [ks, mhs, kohort, tracer, kepuasan, prestasi, pubMhs, luaranMhs, dosen, bkd, rb, ...pend] = await Promise.all([
     ambilDataKerjasama(sb), semua(sb, 'lkps_mahasiswa_ta'), semua(sb, 'lkps_kohort_lulusan'), semua(sb, 'lkps_tracer_lulusan'),
     semua(sb, 'lkps_kepuasan_pengguna'), semua(sb, 'lkps_prestasi_mahasiswa', q => q.eq('status', 'terverifikasi')),
@@ -401,7 +402,7 @@ export async function ambilDataButir(sb, { dana = [] } = {}){
     // RLS lkps_bkd: admin semua baris, dosen hanya miliknya.
     semua(sb, 'lkps_bkd', q => q.eq('verifikasi', 'terverifikasi')), rbk(),
     ...TABEL_PENDUKUNG.map(t => semua(sb, t))]);
-  const ampu = await bacaAmpu(sb);   // 154: DTPS pada TS terpilih
+  const ampu = await ampuP;   // 154: DTPS pada TS terpilih
   return { ...ks, mhs, kohort, tracer, kepuasan, prestasi, pubMhs, luaranMhs, dana, bkd, rbk: rb, ampu,
     dosen: dosen.map(d => ({ id: d.id, nama: d.nama, nidn: d.nidn, peran: d.peran, dtps: d.dtps, aktif: d.aktif, kategori: d.kategori,
       tugas_belajar: d.tugas_belajar, tugas_belajar_mulai: d.tugas_belajar_mulai, tugas_belajar_selesai: d.tugas_belajar_selesai,

@@ -68,3 +68,11 @@ test('minutes body: header, attendees present only, agenda lines, decisions in o
   assert.ok(x.includes('DRAF, belum final'));
   assert.equal(namaBerkasNotulen(R), 'Notulen_2026-11-12_Tinjauan_CPL_2026.docx');
 });
+
+test('rapat kurikulum menyarankan 12.2 (pemangku internal); 12.3 tidak dicentang otomatis; forum pemangku 12.3 dan 13.2', () => {
+  const k = saranBukti('kurikulum', UNSUR_BUTIR);
+  assert.deepEqual(k.map(x => [x.butir, x.unsur, x.centang]), [[12, 2, true], [12, 3, false], [13, 2, true]]);
+  assert.match(k[0].label, /pemangku kepentingan internal/);
+  assert.deepEqual(saranBukti('pemangku', UNSUR_BUTIR).map(x => [x.butir, x.unsur, x.centang]), [[12, 3, true], [13, 2, true]]);
+  assert.equal(saranBukti('rtm', UNSUR_BUTIR)[0].centang, true);
+});

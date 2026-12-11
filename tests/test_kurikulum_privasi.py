@@ -60,3 +60,23 @@ def test_validasi_situs_publik_names_key():
     galat = bangun.validasi_situs_publik({"public_site": {"privacy_contact_email": "bukan email"}})
     assert galat and "public_site.privacy_contact_email" in galat[0]
     assert bangun.validasi_situs_publik({"public_site": {"privacy_contact_email": "prodi@contoh.ac.id"}}) == []
+
+
+def test_updated_date_in_indonesian():
+    """data.json diperbarui: bulan bahasa Indonesia, tidak bergantung locale runner (2026-12-04)."""
+    from datetime import date
+    assert bangun.tanggal_diperbarui(date(2026, 12, 4)) == "04 Desember 2026"
+    assert bangun.tanggal_diperbarui(date(2027, 5, 31)) == "31 Mei 2027"
+
+
+def test_homepage_photos_from_config():
+    """Foto hero dan blok Tentang beranda (pemilik 2026-12-04): jalur foto di situs terbit, atau null."""
+    sah = {"hero_photo": "kabar/1K9p-x_Y.jpg", "about_photo": "laboratorium/lab1.webp"}
+    assert bangun.validasi_situs_publik({"public_site": sah}) == []
+    assert bangun.validasi_situs_publik({"public_site": {"hero_photo": None, "about_photo": None}}) == []
+    for salah in ("https://contoh.id/a.jpg", "../rahasia.jpg", "kabar/a.gif", "dosen/a.jpg", "kabar/sub/a.jpg", 5):
+        galat = bangun.validasi_situs_publik({"public_site": {"hero_photo": salah}})
+        assert len(galat) == 1 and galat[0].startswith("public_site.hero_photo:"), salah
+    s = bangun.situs_publik({"public_site": sah})
+    assert s["foto_hero"] == "kabar/1K9p-x_Y.jpg" and s["foto_tentang"] == "laboratorium/lab1.webp"
+    assert "foto_hero" not in bangun.situs_publik({"public_site": {"hero_photo": None}})

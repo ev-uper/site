@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -37,6 +37,25 @@
   .kotak{background:var(--panel);border:1px solid var(--line);padding:12px 16px;margin:10px 0}
   @media(max-width:760px){.lebar-tabel{overflow-x:auto}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="tab-seksi.js?v=d07b7105">
+<link rel="modulepreload" href="pengganti-pembimbing.js?v=12caf231">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="surat.js?v=93f3901e">
+<link rel="modulepreload" href="bimbingan-ta.js?v=bd122bd8">
+<link rel="modulepreload" href="penilaian-ta.js?v=6f731839">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="docx-dasar.js?v=d9254d42">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -45,7 +64,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -62,14 +82,18 @@ addEventListener('error', function (e) {
 <script type="module">
 // Catatan bimbingan TA (instal-lengkap.sql, pemilik 2026-11-25): mahasiswa mencatat tiap bimbingan lewat tautan
 // pribadi pengajuan TA-nya; pembimbing mengonfirmasi (banyak sekaligus) atau mengembalikan dengan alasan; 14 hari tanpa
-// tanggapan = terkonfirmasi otomatis. Koordinator TA/admin melihat semua mahasiswa, boleh mengonfirmasi atas nama
-// pembimbing, dan mengatur minimal bimbingan terkonfirmasi per tahap (syarat mendaftar seminar/sidang).
+// tanggapan = terkonfirmasi otomatis. Koordinator TA/admin melihat semua mahasiswa dan mengatur minimal bimbingan terkonfirmasi
+// per tahap (syarat mendaftar seminar/sidang). 238 (pemilik 2026-12-02): konfirmasi hanya dosen pembimbing; Koordinator TA
+// menggantikan bila catatan sudah 7 hari menunggu; peran admin tidak mengonfirmasi.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { punya } from './koordinator.js?v=2026-11-25-65047c';
-import { HARI_LAMA, NAMA_TAHAP, labelCara, statusBimbingan, hariSejak } from './bimbingan-ta.js?v=2026-11-25-65047c';
-import { htmlArsipTA } from './penilaian-ta.js?v=2026-11-25-65047c';
-import { appsScript, bukaIsi } from './pengajuan-mhs.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { pasangTab } from './tab-seksi.js?v=d07b7105';   // susunan bertab (pemilik 2026-11-25)
+import { hakPembimbing } from './pengganti-pembimbing.js?v=12caf231';
+import { punya } from './koordinator.js?v=297d7de1';
+import { skKategori, htmlDaftarSk, pasangSalinSk } from './surat.js?v=93f3901e';
+import { HARI_LAMA, NAMA_TAHAP, labelCara, statusBimbingan, hariSejak } from './bimbingan-ta.js?v=bd122bd8';
+import { htmlArsipTA } from './penilaian-ta.js?v=6f731839';
+import { appsScript, bukaIsi, bukaBerkas } from './pengajuan-mhs.js?v=a1351d4d';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -85,7 +109,7 @@ const lampiran = c => c.lampiran_url ? `<div class="ket">Lampiran: <button type=
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-lampiran]'); if (!b) return;
   b.disabled = true;
-  try { bukaIsi(await appsScript({ kind: 'ta_bimbingan_buka', token: await sesi(), id: +b.dataset.lampiran })); }
+  try { await bukaBerkas('ta_bimbingan_buka:' + b.dataset.lampiran, async () => appsScript({ kind: 'ta_bimbingan_buka', token: await sesi(), id: +b.dataset.lampiran })); }
   catch (err) { alert(err.message); }
   finally { b.disabled = false; }
 });
@@ -93,19 +117,26 @@ document.addEventListener('click', async e => {
 // ---------- Menunggu konfirmasi ----------
 function gambarMenunggu(){
   const xs = CATATAN.filter(c => statusBimbingan(c).kode === 'menunggu');
+  // Bukan admin/koordinator: yang terlihat hanya mahasiswa bimbingannya sendiri (RLS), jadi semua boleh dikonfirmasi.
+  const hak = c => !KOOR ? { boleh: true, sebagai: 'pembimbing', mulai: null }
+    : hakPembimbing({ sayaId: SAYA.id, pembimbing: [c.pembimbing_id], koordinator: punya(SAYA, 'koordinator_ta'), sejak: c.diajukan });
+  const bolehAda = xs.some(c => hak(c).boleh);
   $('menunggu').innerHTML = !xs.length ? '<p class="kosong">Tidak ada catatan bimbingan yang menunggu konfirmasi. <span class="msg" id="mMenunggu"></span></p>' : `
     <p class="ket">Centang catatan yang benar, lalu <b>Konfirmasi terpilih</b>. Catatan yang tidak sesuai dikembalikan dengan alasan;
-      mahasiswa memperbaikinya. Tanpa tanggapan, catatan terkonfirmasi otomatis pada tanggal yang tertera.</p>
+      mahasiswa memperbaikinya. Tanpa tanggapan, catatan terkonfirmasi otomatis pada tanggal yang tertera.
+      ${KOOR ? `Konfirmasi oleh dosen pembimbing; ${punya(SAYA, 'koordinator_ta') ? 'sebagai Koordinator TA Anda dapat menggantikan bila catatan sudah 7 hari menunggu (nama Anda tercatat sebagai pengganti)'
+        : 'peran admin hanya melihat (Koordinator TA menggantikan setelah 7 hari)'}.` : ''}</p>
     <div class="lebar-tabel"><table><thead><tr><th><input type="checkbox" id="pilihSemua" aria-label="Pilih semua"></th><th>Mahasiswa</th><th>Tanggal</th>
       <th>Topik dan arahan</th><th>Pembimbing</th><th>Otomatis</th><th></th></tr></thead><tbody>${xs.map(c => `<tr>
-      <td><input type="checkbox" data-pilih="${c.id}" aria-label="Pilih"></td>
+      <td>${hak(c).boleh ? `<input type="checkbox" data-pilih="${c.id}" aria-label="Pilih">` : ''}</td>
       <td>${esc(c.nama)}<div class="ket">${esc(c.nim)}</div></td><td>${esc(tgl(c.tanggal))}<div class="ket">${esc(labelCara(c.cara))}</div></td>
       <td>${esc(c.topik)}${c.arahan ? `<div class="ket">Arahan: ${esc(c.arahan)}</div>` : ''}${lampiran(c)}</td>
       <td>${esc(DOSEN[c.pembimbing_id] || '')}</td><td class="ket">${esc(tgl(statusBimbingan(c).otomatisPada))}</td>
-      <td><button type="button" class="b kecil bahaya" data-kembali="${c.id}">Kembalikan</button></td></tr>`).join('')}</tbody></table></div>
-    <div class="saring" style="margin-top:8px"><button type="button" class="b" id="konfirmasi">Konfirmasi terpilih</button>
-      <span class="msg" id="mMenunggu"></span></div>`;
-  if (!xs.length) return;
+      <td>${hak(c).boleh ? `<button type="button" class="b kecil bahaya" data-kembali="${c.id}">Kembalikan</button>${hak(c).sebagai === 'pengganti' ? '<div class="ket">sebagai pengganti</div>' : ''}`
+        : `<span class="ket">${hak(c).sebagai === 'pengganti' ? `menggantikan mulai ${esc(tgl(hak(c).mulai))}` : 'oleh pembimbing'}</span>`}</td></tr>`).join('')}</tbody></table></div>
+    ${bolehAda ? `<div class="saring" style="margin-top:8px"><button type="button" class="b" id="konfirmasi">Konfirmasi terpilih</button>
+      <span class="msg" id="mMenunggu"></span></div>` : '<span class="msg" id="mMenunggu"></span>'}`;
+  if (!xs.length || !bolehAda) return;
   $('pilihSemua').onchange = e => document.querySelectorAll('[data-pilih]').forEach(x => { x.checked = e.target.checked; });
   $('konfirmasi').onclick = async () => {
     const ids = [...document.querySelectorAll('[data-pilih]:checked')].map(x => +x.dataset.pilih);
@@ -228,7 +259,7 @@ function gambarArsip(){
     } catch (e) { b.disabled = false; tulis('mArsip', 'err', e.message); }
   }; });
   el.querySelectorAll('[data-arsip-buka]').forEach(b => { b.onclick = async () => {
-    try { bukaIsi(await appsScript({ kind: 'ta_arsip_buka', token: await sesi(), nim: b.dataset.arsipBuka })); }
+    try { await bukaBerkas('ta_arsip_buka:' + b.dataset.arsipBuka, async () => appsScript({ kind: 'ta_arsip_buka', token: await sesi(), nim: b.dataset.arsipBuka })); }
     catch (e) { tulis('mArsip', 'err', e.message); }
   }; });
 }
@@ -259,14 +290,24 @@ async function mulai(){
       ${KOOR ? 'Sebagai koordinator TA/admin Anda melihat semua mahasiswa dan boleh mengonfirmasi atas nama pembimbing.' : 'Anda melihat mahasiswa bimbingan Anda.'}</p>
     <h2 id="menunggu-konfirmasi">Menunggu konfirmasi</h2><div id="menunggu"></div>
     <h2 id="rekap-bimbingan">Rekap per mahasiswa</h2><div id="rekap"></div>
-    ${KOOR ? '<h2 id="arsip-ta">Arsip TA mahasiswa lulus</h2><div id="arsip"></div>' : ''}
-    ${KOOR ? '<h2 id="minimal-bimbingan">Minimal bimbingan per tahap</h2><div id="syarat"></div>' : ''}`;
+    ${KOOR ? '<h2 id="arsip-ta">Arsip TA</h2><div id="arsip"></div>' : ''}
+    ${KOOR ? '<h2 id="minimal-bimbingan">Minimal bimbingan</h2><div id="syarat"></div>' : ''}
+    <h2 id="sk-ta">SK pembimbing dan penguji TA</h2><div id="skTa"><p class="kosong">Memuat…</p></div>`;
+  pasangTab($('isi'));
+  // SK pembimbing/penguji TA yang menyebut Anda (201/203, pemilik 2026-11-28): bukti bimbingan untuk BKD/SISTER.
+  sb.from('surat').select('id,nomor,tanggal,perihal,status,kategori,tahun_akademik,semester,arsip_url,kode_verifikasi,dosen_ids')
+    .contains('dosen_ids', [SAYA.id]).in('status', ['disahkan', 'arsip']).then(r => {
+      const el = $('skTa'); if (!el) return;
+      const xs = r.error ? null : skKategori(r.data || [], SAYA.id, ['pembimbing_ta', 'penguji_ta']);
+      el.innerHTML = xs === null ? '<p class="kosong">Daftar SK belum tersedia.</p>' : xs.length ? htmlDaftarSk(xs, location.href)
+        : '<p class="kosong">Belum ada SK pembimbing atau penguji TA yang menyebut nama Anda (kategori diisi admin di Surat dan SK).</p>';
+      pasangSalinSk(el);
+    }, () => {});
   gambar();
   if (KOOR) {   // 178
     const D = await fetch('data.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
     INFO = { prodi: D.prodi, institusi: D.institusi };
     await muatArsip(); gambarArsip();
-    if (location.hash === '#arsip-ta') $('arsip-ta').scrollIntoView();
   }
 }
 mulai().catch(e => { $('isi').innerHTML = `<p class="kosong">Gagal memuat: ${esc(e.message)}</p>`; });

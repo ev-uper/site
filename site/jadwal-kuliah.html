@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   /* Jadwal kuliah (instal-lengkap.sql, pemilik 2026-11-22) */
   *{box-sizing:border-box}
@@ -52,6 +52,20 @@
   ul.galat{margin:4px 0;padding-left:18px;font-size:13px;color:var(--merah)}
   @media(max-width:700px){.wrap{padding-left:16px;padding-right:16px}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="evaluasi-pembelajaran.js?v=31901a2f">
+<link rel="modulepreload" href="jadwal-kuliah.js?v=720065d1">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -60,7 +74,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -79,10 +94,10 @@ addEventListener('error', function (e) {
 // di luar situs (unduh masukan di sini, impor hasilnya kembali) atau diisi manual; ruang dari universitas diisi prodi di sini.
 // Admin dan Kaprodi aktif menyusun; hanya Kaprodi mengesahkan; sebelum sah hanya penyusun yang melihat. Logika: jadwal-kuliah.js.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { punya } from './koordinator.js?v=2026-11-25-65047c';
-import { semesterKini } from './evaluasi-pembelajaran.js?v=2026-11-25-65047c';
-import { HARI, LUAR, luarProdi, menit, durasiMenit, masaDariKalender, masukanPenjadwalan, bacaCsvHasil, periksaJadwal, csvJadwal } from './jadwal-kuliah.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { punya } from './koordinator.js?v=297d7de1';
+import { semesterKini } from './evaluasi-pembelajaran.js?v=31901a2f';
+import { HARI, LUAR, luarProdi, menit, durasiMenit, masaDariKalender, masukanPenjadwalan, bacaCsvHasil, periksaJadwal, csvJadwal } from './jadwal-kuliah.js?v=720065d1';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sb = createClient(window.SB_URL, window.SB_KEY);
@@ -104,17 +119,22 @@ function periodeDaftar(){
 }
 
 async function muat(){
-  KELAS = await baca(sb.from('kelas_kuliah').select('*').eq('tahun_akademik', PERIODE.ta).eq('semester', PERIODE.sm));
+  // Percepat (pemilik 2026-12-03): dua gelombang (dulu enam): yang berdiri sendiri bersamaan, lalu yang perlu id kelas.
+  let sah;
+  [KELAS, sah, SLOT, HARI_KULIAH, BERH] = await Promise.all([
+    baca(sb.from('kelas_kuliah').select('*').eq('tahun_akademik', PERIODE.ta).eq('semester', PERIODE.sm)),
+    baca(sb.from('jadwal_kuliah_sah').select('*').eq('tahun_akademik', PERIODE.ta).eq('semester', PERIODE.sm)),
+    baca(sb.from('jadwal_slot').select('id,urutan,label,mulai,selesai,aktif').eq('aktif', true).order('mulai')),
+    baca(sb.from('jadwal_hari').select('hari').order('hari')).then(r => r.map(x => x.hari)),
+    PENGATUR() ? baca(sb.from('dosen_berhalangan').select('dosen_id,hari,slot_id').eq('tahun_akademik', PERIODE.ta).eq('semester', PERIODE.sm)) : []]);
+  SAH = sah[0] || null;
   const ids = KELAS.map(k => k.id);
-  KD = ids.length ? await baca(sb.from('kelas_dosen').select('*').in('kelas_id', ids)) : [];
-  const j = ids.length ? await sb.from('jadwal_kuliah').select('*').in('kelas_id', ids) : await sb.from('jadwal_kuliah').select('kelas_id').limit(1);
+  let j;
+  [KD, j] = await Promise.all([
+    ids.length ? baca(sb.from('kelas_dosen').select('*').in('kelas_id', ids)) : [],
+    ids.length ? sb.from('jadwal_kuliah').select('*').in('kelas_id', ids) : sb.from('jadwal_kuliah').select('kelas_id').limit(1)]);
   ADA = !j.error;
   JADWAL = ids.length && !j.error ? j.data || [] : [];
-  SAH = (await baca(sb.from('jadwal_kuliah_sah').select('*').eq('tahun_akademik', PERIODE.ta).eq('semester', PERIODE.sm)))[0] || null;
-  [SLOT, HARI_KULIAH] = await Promise.all([
-    baca(sb.from('jadwal_slot').select('id,urutan,label,mulai,selesai,aktif').eq('aktif', true).order('mulai')),
-    baca(sb.from('jadwal_hari').select('hari').order('hari')).then(r => r.map(x => x.hari))]);
-  BERH = PENGATUR() ? await baca(sb.from('dosen_berhalangan').select('dosen_id,hari,slot_id').eq('tahun_akademik', PERIODE.ta).eq('semester', PERIODE.sm)) : [];
 }
 
 const hasilPeriksa = () => periksaJadwal({ kelas: KELAS, kd: KD, mk: MK, jadwal: JADWAL, berhalangan: BERH, slot: SLOT, aturan: ATURAN, nama: namaD });
@@ -195,7 +215,7 @@ function htmlAlat(){
       komputer prodi. 2. Jalankan <code>python run_jadwal.py</code>. 3. Impor <code>hasil_jadwal_*.csv</code> di sini. Kelas yang dikunci 🔒 tidak diubah.</p>
     <div class="alat"><b>Masa kuliah</b> ${masa.length ? `<span class="ket">dari Kalender akademik: ${masa.map(r => `${esc(r.mulai)} s.d. ${esc(r.selesai)}`).join('; ')}</span>`
       : `<span class="ket">belum ada di Kalender akademik (kategori perkuliahan, semester "${esc(PERIODE.sm)} ${esc(PERIODE.ta)}"); isi di sini:</span>
-         <input type="date" id="mMulai"> s.d. <input type="date" id="mSelesai">`}</div>
+         <input type="date" id="mMulai" aria-label="Masa kuliah mulai"> s.d. <input type="date" id="mSelesai" aria-label="Masa kuliah selesai">`}</div>
     <p class="ket">Masa kuliah dipakai menghitung pertemuan yang kena berhalangan bertanggal. Tanpa masa kuliah, hanya berhalangan mingguan yang dipakai.</p>
     <div class="alat"><button class="b utama" id="aMasukan"${SAH ? ' disabled title="Jadwal sudah sah"' : ''}>Unduh masukan penjadwalan</button>
       <button class="b" id="aCsv">Unduh jadwal (CSV)</button></div>

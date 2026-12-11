@@ -99,9 +99,15 @@ export function indeksPublik(D, aktif = () => true){
     ['calon-mahasiswa.html', 'Untuk calon mahasiswa', 'bidang, perjalanan kuliah, prestasi, karier, pendaftaran',
      'pendaftaran pmb daftar kuliah calon mahasiswa baru karier'],
     ['layanan-mahasiswa.html', 'Layanan mahasiswa', 'pengumuman, jadwal, berkas, tanya-jawab', 'pengumuman jadwal formulir tanya'],
+    ['karier.html', 'Lowongan kerja dan magang', 'lowongan kerja dan magang dari mitra, alumni, pemangku; usulkan lowongan', 'lowongan kerja magang karier loker alumni perusahaan pekerjaan'],
+    ['pinjam-alat.html', 'Peminjaman alat laboratorium', 'pinjam alat laboratorium, syarat induksi K3, lacak keputusan kepala lab', 'pinjam alat laboratorium lab peminjaman K3 induksi'],
+    ['asisten.html', 'Rekrutmen asisten', 'asisten praktikum laboratorium dan asisten mata kuliah, lamaran, lacak hasil', 'asisten aslab praktikum laboratorium lamaran rekrutmen'],
+    ['peminatan.html', 'Peminatan dan mata kuliah pilihan', 'lima bidang peminatan, MK pilihan, syarat 2 MK sesuai bidang TA', 'peminatan pilihan bidang kelompok keahlian syarat TA elektif'],
     ['ekuivalensi-kurikulum.html', 'Ekuivalensi kurikulum', 'padanan mata kuliah kurikulum lama ke baru', 'konversi padanan transisi'],
-    ['pengajuan.html', 'Pengajuan mahasiswa', 'KP, TA, lomba, luaran, kabar kegiatan, surat, yudisium',
-     'ajukan surat yudisium tugas akhir skripsi lomba'],
+    ['pengajuan.html', 'Pengajuan', 'KP, TA, lomba, luaran, kabar kegiatan, surat',
+     'ajukan surat tugas akhir skripsi lomba'],
+    ['yudisium-mahasiswa.html', 'Pendaftaran yudisium', 'form pendaftaran, berkas syarat yudisium, pemeriksaan admin prodi',
+     'yudisium wisuda lulus berkas syarat form pendaftaran penghapusan mata kuliah draft publikasi'],
     ['peta-situs.html', 'Peta situs', 'daftar seluruh halaman', 'sitemap'],
   ];
   if ((D?.kabar || []).length) umum.push(['kabar.html', 'Kegiatan prodi', 'kegiatan program studi', 'kabar kegiatan']);
@@ -140,8 +146,9 @@ export function indeksPublik(D, aktif = () => true){
     xs.push(entri('dosen', d.nama_gelar || d.nama, d.bidang_keahlian || 'Dosen', `dosen/${encodeURIComponent(d.slug)}.html`,
       [d.nama, ...(d.kata_kunci || [])].join(' ')));
   for (const l of D?.laboratorium || [])
-    xs.push(entri('lab', l.nama, String(l.ringkasan || '').slice(0, 120), `laboratorium.html#lab-${encodeURIComponent(l.id)}`,
-      [...(l.layanan || []), ...(l.alat || []).map(a => a.nama), ...(l.mk || []).map(m => m.nama), ...(l.bidang || []).map(namaKel)].join(' ')));
+    // Halaman per lab (pemilik 2026-12-04); layanan berupa objek {nama, ...} sejak patch 243.
+    xs.push(entri('lab', l.nama, String(l.ringkasan || '').slice(0, 120), l.berkas || `laboratorium.html#lab-${encodeURIComponent(l.id)}`,
+      [...(l.layanan || []).map(s => (s && s.nama) || s), ...(l.alat || []).map(a => a.nama), ...(l.mk || []).map(m => m.nama), ...(l.bidang || []).map(namaKel)].join(' ')));
   for (const p of D?.prestasi || [])
     xs.push(entri('prestasi', [p.capaian, p.kegiatan].filter(Boolean).join(' '), [p.tahun, p.tingkat, p.penyelenggara].filter(Boolean).join(' · '),
       `prestasi.html#prestasi-${encodeURIComponent(p.id)}`, [p.bidang, daftarNama(p.mahasiswa).join(' ')].join(' ')));
@@ -151,7 +158,7 @@ export function indeksPublik(D, aktif = () => true){
       `tugas-akhir.html#ta-${encodeURIComponent(t.id)}`, (t.pembimbing || []).map(o => o.nama).join(' ')));
   for (const k of D?.kabar || [])
     xs.push(entri('kabar', k.judul, [k.tanggal, String(k.ringkasan || '').slice(0, 100)].filter(Boolean).join(' · '),
-      `kabar.html#kabar-${encodeURIComponent(k.id)}`, k.jenis || ''));
+      k.berkas || `kabar.html#kabar-${encodeURIComponent(k.id)}`, k.jenis || ''));
   const mitra = new Map();
   const catatMitra = k => daftarNama(k.mitra).forEach(m => mitra.set(m, (mitra.get(m) || 0) + 1));
   for (const p of D?.publikasi || []) {

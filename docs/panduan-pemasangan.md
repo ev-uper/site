@@ -2,11 +2,11 @@
 
 Situs Kinerja dan Akreditasi Program Studi
 
-Untuk LAM Teknik, APS-AV 2025, Program Sarjana. Versi 9 November 2026.
+Untuk dua instrumen akreditasi: LAM Teknik (APS-AV 2025, Program Sarjana) dan LAMDEPILAR (IAPS DEPILAR 1.0, Magister). Instrumen dipilih di tahap 6. Versi 26 November 2026.
 
 ## Gambaran singkat
 
-Situs ini membuat dosen bisa mengisi karya dan bukti, admin bisa mengisi data prodi, skor LAM dihitung otomatis, dan draf LED serta LKPS bisa diunduh dari situs.
+Situs ini membuat dosen bisa mengisi karya dan bukti, admin bisa mengisi data prodi, skor akreditasi tampil per butir atau elemen (LAM Teknik dihitung otomatis dari data, LAMDEPILAR diisi tim penyusun), dan draf LED serta LKPS bisa diunduh dari situs.
 
 Setiap prodi memasang salinannya sendiri. Pemasangan dikerjakan **sekali**. Setelah selesai, situs berjalan sendiri di GitHub, tanpa komputer yang harus menyala.
 
@@ -650,8 +650,9 @@ Buka `<alamat-situs>/`.
 | 3 | Unggah satu berkas bukti dari situs | berkas muncul di folder bukti Drive |
 | 4 | **Actions › Pemeliharaan basis data › Run workflow**, pilih `cadangkan` | workflow hijau, ada zip baru di folder cadangan Drive |
 | 5 | Bila `LKD_SANDI` sudah dipasang: buka satu berkas privat di jendela Incognito dengan kata sandinya | isi berkas terbuka |
+| 6 | **Akreditasi › Skor & LED**: unduh draf LED dan tabel LKPS, lalu buka di Microsoft Word dan Excel | kartu skor menyebut nama instrumen yang dipilih di tahap 6; LED terbuka dengan sampul berisi nama prodi dan logo; LKPS terbuka tanpa pesan perbaikan |
 
-Kalau nomor 1 sampai 4 berhasil, pemasangan selesai.
+Kalau nomor 1 sampai 4 dan 6 berhasil, pemasangan selesai. Bila nomor 6 menyebut instrumen yang salah, jalankan `python install.py` lagi dan pilih instrumen yang benar (tahap 6), lalu commit dan push. Bila Word atau Excel meminta memperbaiki berkas, kirim berkasnya ke pengelola templat.
 
 ## Tahap 11. Isi data awal
 

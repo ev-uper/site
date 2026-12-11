@@ -151,7 +151,78 @@ def sample():
         "ta_berkas": [{"tahap": "sidang_akhir", "kode": "ta_transkrip", "label": "Transkrip atau KHS", "wajib": True, "urut": 3, "aktif": True}],
         "ta_bimbingan": [{"id": 1, "nim": "104199175", "nama": "Contoh", "tanggal": "2026-11-20", "cara": "daring", "topik": "Bab 3 metode", "status": "dikonfirmasi"}],
         "ta_syarat_bimbingan": [{"tahap": "sidang_akhir", "minimal": 4}],
+        # Patch 228: dispensasi KP (data fiktif).
+        "kp_dispensasi": [{"id": 1, "pengajuan_id": 1, "mulai": "2026-10-01", "selesai": "2026-10-31", "status": "menunggu"}],
+        # Patch 227: seminar KP (data fiktif).
+        "kp_seminar": [{"pengajuan_id": 1, "tanggal": "2026-09-10", "terlaksana": True, "final_status": "menunggu"}],
+        # Patch 226: catatan bimbingan KP (data fiktif).
+        "kp_bimbingan": [{"id": 1, "pengajuan_id": 1, "tanggal": "2026-07-15", "cara": "daring", "topik": "Laporan KP bab 2", "status": "menunggu"}],
         "ta_arsip": [{"nim": "104199178", "nama": "Contoh", "url": "https://drive.google.com/file/d/X/view"}],
+        # Patch 186: perwalian (data fiktif).
+        "mahasiswa": [{"nim": "104199186", "nama": "Contoh", "email": "c@x.id", "angkatan": 2024}],
+        "mahasiswa_semester": [{"nim": "104199186", "ts": 2027, "semester": "Ganjil", "sks_total": 90, "ipk": 3.1, "wali_id": None}],
+        "agenda_tugas": [{"id": 1, "judul": "Survei dosen", "kelompok": "survei", "mulai": "2026-12-01", "status": "terbuka"}],
+        # Patch 194-195: nilai layanan, jadwal ujian, pengawas, validasi soal (data fiktif).
+        "layanan_nilai": [{"pengajuan_id": 1, "jenis": "surat", "skor": 5, "komentar": None, "dinilai": "2026-11-27T00:00:00Z"}],
+        "ujian_jadwal": [{"id": 1, "kelas_id": 1, "jenis": "uas", "tanggal": "2026-12-14", "mulai": "08:00", "selesai": "10:00", "ruang": "R1"}],
+        "ujian_pengawas": [{"ujian_id": 1, "dosen_id": "00000000-0000-0000-0000-000000000001"}],
+        "soal_validasi": [{"id": 1, "tahun_akademik": "2026/2027", "semester": "Ganjil", "kurikulum": "K26", "kode_mk": "SI201",
+                           "asesmen": "UAS", "status": "layak", "cek": {}, "riwayat": []}],
+        # Patch 198: rencana pengembangan SDM (data fiktif).
+        "sdm_rencana": [{"id": 1, "dosen_id": "00000000-0000-0000-0000-000000000001", "tendik_id": None, "jenis": "pelatihan",
+                         "uraian": "Pelatihan BIM", "tahun_target": 2027, "status": "rencana"}],
+        # Patch 199: laboratorium (data fiktif).
+        "lab_alat": [{"id": 1, "laboratorium_id": 1, "nama": "UTM", "jumlah": 1, "kondisi": "baik"}],
+        "lab_perawatan": [{"id": 1, "alat_id": 1, "tanggal": "2026-10-01", "jenis": "kalibrasi", "uraian": "Kalibrasi"}],
+        "lab_induksi_k3": [{"id": 1, "laboratorium_id": 1, "tanggal": "2026-09-05", "materi": "Induksi", "peserta_nim": ["104199199"]}],
+        "lab_pinjam": [{"id": 1, "alat_id": 1, "peminjam": "Contoh", "tanggal_pinjam": "2026-11-10"}],
+        "lab_layanan": [{"id": 1, "laboratorium_id": 1, "nama": "Uji contoh", "tarif": 100000}],
+        # Patch 267: pengalaman/klien dan sertifikat lab (data fiktif).
+        "lab_klien": [{"id": 1, "laboratorium_id": 1, "instansi": "PT Contoh", "pekerjaan": "Uji contoh", "tahun": 2025, "boleh_tampil": False}],
+        "lab_sertifikat": [{"id": 1, "laboratorium_id": 1, "nama": "Akreditasi contoh", "berlaku_sampai": "2027-12-31", "tampil": True}],
+        "lab_permintaan": [{"id": 1, "laboratorium_id": 1, "layanan_nama": "Uji contoh", "nama": "Contoh", "email": "c@contoh.id",
+                            "rincian": "Contoh rincian uji", "status": "baru", "kode": "CONTOH2345"}],
+        # Patch 200: forum pemangku (data fiktif).
+        "pemangku": [{"id": 1, "nama": "Contoh", "organisasi": "PT Contoh", "kategori": "industri", "anggota_forum": True}],
+        "pemangku_masukan": [{"id": 1, "tanggal": "2026-11-20", "pemangku_id": 1, "topik": "kurikulum", "isi": "Masukan contoh", "status": "baru"}],
+        # Patch 201: surat dan SK prodi (data fiktif).
+        "surat_jenis": [{"kode": "sk", "nama": "SK prodi", "pola": "{urut}/{kode}/{bulan_romawi}/{tahun}", "urutan": "sk", "penandatangan": "dekan"}],
+        "surat_nomor_urut": [{"urutan": "sk", "tahun": 2026, "terakhir": 3}],
+        "surat": [{"id": 1, "jenis": "sk", "perihal": "Contoh SK", "status": "draf", "dosen_ids": []}],
+        "surat_jejak": [{"id": 1, "surat_id": 1, "aksi": "ajukan", "waktu": "2026-11-28T08:00:00+07:00"}],
+        # Patch 254: tanda tangan dokumen (data fiktif).
+        "ttd_dokumen": [{"id": 1, "judul": "Surat contoh", "jabatan": "kaprodi", "nama_berkas": "a.pdf",
+                         "url": "https://drive.google.com/file/d/CONTOH/view", "status": "menunggu"}],
+        "ttd_spesimen": [{"dosen_id": "00000000-0000-0000-0000-000000000001", "ttd_url": None, "paraf_url": None}],
+        # Patch 272: tanda tangan QR (data fiktif).
+        "ttd_qr": [{"kode": "00000000-0000-4000-8000-000000000272", "jenis": "dokumen", "ref_id": 1, "nama": "Dr. Contoh",
+                    "peran": "Ketua Program Studi", "judul": "Surat contoh", "ditandatangani": "2026-12-08T09:00:00+07:00"}],
+        # Patch 273: sidik berkas PDF (data fiktif).
+        "sidik_pdf": [{"sidik": "0" * 64, "sumber": "ttd", "kode": "00000000-0000-4000-8000-000000000272", "ket": "dokumen",
+                       "dibuat": "2026-12-08T09:00:00+07:00", "oleh": None}],
+        # Patch 276: formulir ganti pembimbing / ubah judul TA (data fiktif).
+        "ta_ubah": [{"id": 1, "pengajuan_id": 1, "nim": "100000001", "nama": "Mahasiswa Contoh", "jenis": "judul", "alasan": "Fokus berubah",
+                     "judul_lama": "Judul lama", "judul_baru": "Judul baru", "status": "menunggu", "dibuat": "2026-12-08T09:00:00+07:00"}],
+        "ta_ubah_ttd": [{"id": 1, "ubah_id": 1, "urut": 1, "peran": "pembimbing", "ke": 1, "keputusan": None, "terlewati": False}],
+        # Patch 257: periode dan salinan yudisium (data fiktif).
+        "yudisium_periode": [{"id": 1, "nama": "Yudisium Desember 2026", "tutup": "2026-12-20", "aktif": True, "folder_tujuan": None}],
+        "yudisium_salinan": [{"id": 1, "periode_id": 1, "pengajuan_id": 1, "berkas_id": 1, "jenis": "yud_pem", "folder_id": "CONTOH12345",
+                              "salinan_url": "https://drive.google.com/file/d/SALIN/view"}],
+        # Patch 202: karier dan asisten (data fiktif).
+        "lowongan": [{"id": 1, "judul": "Site engineer", "organisasi": "PT Contoh", "jenis": "kerja", "tautan": "https://contoh.id", "status": "tayang"}],
+        "asisten_rekrutmen": [{"id": 1, "judul": "Asisten praktikum", "jenis": "praktikum", "laboratorium_id": 1, "tahun_akademik": "2026/2027",
+                               "semester": "Genap", "buka": "2026-12-01", "tutup": "2026-12-14", "status": "draf"}],
+        # Patch 207: riwayat kapasitas.
+        "pemakaian_harian": [{"tanggal": "2026-11-28", "db_mb": 27.5, "storage_mb": 3.1}],
+        # Patch 206: jurnal perkuliahan.
+        "kelas_pertemuan": [{"id": 1, "kelas_id": 1, "pertemuan_ke": 1, "tanggal": "2026-09-01", "pengajar": "Contoh", "materi": "Pengantar"}],
+        "kelas_batal": [{"id": 1, "kelas_id": 1, "tanggal": "2026-09-08", "alasan": "Dosen dinas", "pengganti": None}],
+        "laporan_semester": [{"id": 1, "tahun_akademik": "2026/2027", "semester": "Ganjil", "isi": {"ta": "2026/2027"}, "status": "diajukan"}],
+        # Patch 205: riwayat koordinator MK per semester.
+        "mk_koordinator_semester": [{"kurikulum": "K26", "kode_mk": "41301", "tahun_akademik": "2026/2027", "semester": "Ganjil", "koordinator_nidn": "0101"}],
+        "asisten_lamaran": [{"id": 1, "rekrutmen_id": 1, "nim": "104199202", "nama": "Contoh", "email": "c@contoh.id", "motivasi": "Motivasi contoh yang cukup panjang."}],
+        "perwalian_catatan": [{"id": 1, "nim": "104199186", "ts": 2027, "semester": "Ganjil", "tanggal": "2026-11-20", "jenis": "awal",
+                               "cara": "tatap_muka", "topik": "Rencana studi", "dosen_id": "00000000-0000-0000-0000-000000000001"}],
         # Patch 122: daftar berkas yudisium.
         "yudisium_berkas": [{"kode": "yud_transkrip", "label": "Transkrip", "wajib": True, "urut": 3, "aktif": True}],
         # Patch 126: peringatan keamanan.

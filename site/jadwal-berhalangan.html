@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   /* Jadwal berhalangan dosen (instal-lengkap.sql, pemilik 2026-11-20) */
   *{box-sizing:border-box}
@@ -32,6 +32,7 @@
   table.ds{border-collapse:collapse;font-size:13.5px;width:100%}
   table.ds th{text-align:left;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
   table.ds td{padding:5px 6px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  table.ds tr.diubah td{background:var(--kuning-soft, #FFF4CC)}   /* baris yang sedang diubah (2026-11-30) */
   table.kisi{border-collapse:collapse;font-size:13px;min-width:100%}
   table.kisi th, table.kisi td{border:1px solid var(--line);padding:4px 6px;text-align:center;vertical-align:middle}
   table.kisi th{background:var(--kertas, transparent);font-weight:600}
@@ -45,6 +46,7 @@
   .tab{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
   .tab button{font:inherit;font-size:14px;padding:6px 12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
   .tab button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 -3px 0 var(--merah)}
+  .b[aria-pressed=true]{background:var(--biru);color:#fff;border-color:var(--biru)}   /* tampilan aktif (pemilik 2026-12-02) */
   .pilih-dosen{max-height:260px;overflow:auto;border:1px solid var(--line);padding:6px 8px;columns:2 260px}
   .pilih-dosen label{display:block;font-size:13.5px;break-inside:avoid}
   /* Kalender bertanggal (pemilik 2026-11-21): seret untuk blok; touch-action none supaya seret jari tidak menggulir. */
@@ -75,6 +77,22 @@
   .status-ok{color:var(--hijau);font-weight:600} .status-sebagian{color:#7A5A00} .status-kosong{color:var(--merah)}
   @media(max-width:700px){.wrap{padding-left:16px;padding-right:16px}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="evaluasi-pembelajaran.js?v=31901a2f">
+<link rel="modulepreload" href="jadwal-berhalangan.js?v=a9670082">
+<link rel="modulepreload" href="nilai-cpl.js?v=d3c56d0a">
+<link rel="modulepreload" href="hari-libur.js?v=8a476f40">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -83,7 +101,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -102,32 +121,61 @@ addEventListener('error', function (e) {
 // bisa (mingguan per semester dan tanggal tertentu, termasuk jadwal di luar prodi); pengatur jadwal (admin, Kaprodi,
 // koordinator TA/KP) melihat semua dan mencari slot kosong; dosen lain hanya jumlah per slot. Logika: jadwal-berhalangan.js.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { punya } from './koordinator.js?v=2026-11-25-65047c';
-import { semesterKini } from './evaluasi-pembelajaran.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { punya } from './koordinator.js?v=297d7de1';
+import { semesterKini } from './evaluasi-pembelajaran.js?v=31901a2f';
 import { HARI, namaHari, JENIS_HALANGAN, namaJenis, labelSlot, cekSlot, perSel, cariSlotKosong, hariISO,
   cekRentang, labelRentang, rentangPadaTanggal, buatSlot, tambahHari, mingguDari, slotAntara, blokBaru, isiKalender, barisEkspor, EKSPOR_MAKS_HARI, ringkasBlok,
-  kelengkapanBerhalangan, LABEL_KELENGKAPAN } from './jadwal-berhalangan.js?v=2026-11-25-65047c';
-import { SHEETJS } from './nilai-cpl.js?v=2026-11-25-65047c';
-import { petaLibur } from './hari-libur.js?v=2026-11-25-65047c';
+  kelengkapanBerhalangan, LABEL_KELENGKAPAN, isiPekanSemua } from './jadwal-berhalangan.js?v=a9670082';
+import { SHEETJS } from './nilai-cpl.js?v=d3c56d0a';
+import { petaLibur } from './hari-libur.js?v=8a476f40';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sb = createClient(window.SB_URL, window.SB_KEY);
 const baca = q => q.then(r => r.error ? [] : (r.data || []), () => []);
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const tgl = s => String(s || '').split('-').reverse().join('/');
-let SAYA = null, SLOT = [], HARI_AKTIF = [], DOSEN = [], MILIK = [], MILIK_TGL = [], SEMUA = [], SEMUA_TGL = [], REKAP = null, ADA = true;
+let SAYA = null, TARGET = null, SLOT = [], HARI_AKTIF = [], DOSEN = [], MILIK = [], MILIK_TGL = [], SEMUA = [], SEMUA_TGL = [], REKAP = null, ADA = true;
 // Rentang tanggal + hari + slot (135, pemilik 2026-11-21); ADA_RENTANG = false sebelum patch 135 dijalankan.
 let MILIK_RENTANG = [], SEMUA_RENTANG = [], ADA_RENTANG = true;
+// Isian yang sedang diubah (pemilik 2026-11-30: tombol Ubah): {sumber: 'rentang' | 'tgl', id} atau null.
+let UBAH_HALANG = null;
 let PERIODE = null, TAB = 'kalender', PILIH_DOSEN = new Set(), TGL_CARI = '', CARI = '';
 // Kalender saya (pemilik 2026-11-21): minggu yang tampil, pilihan seret, blok baru, rincian blok, semua isian mingguan sendiri.
 let MINGGU = '', PILIH_KAL = null, FORM_KAL = null, DETAIL_KAL = null, MILIK_SEMUA_MG = [];
+// Semua dosen per pekan + saring dosen (pemilik 2026-12-02). TAMPIL kosong = semua dosen. SEMUA_MG = isian mingguan semester
+// berjalan dan berikutnya (untuk pekan bertanggal); SEMUA tetap = semester terpilih (pola mingguan, ekspor, kelengkapan).
+let MODE_SEMUA = 'pekan', PEKAN = '', TAMPIL = new Set(), CARI_T = '', SARING_BUKA = false, SEMUA_MG = [], SEMUA_MG_PER = new Set(), AWAL_MUAT = '';
 let LIBUR = new Map();   // hari libur (139): 'YYYY-MM-DD' -> { nama, jenis }; tabel belum ada = kosong
 // Konfirmasi isian lengkap per semester (140); ADA_KONF = false sebelum patch 140 dijalankan.
 let KONF_SAYA = [], SEMUA_KONF = [], ADA_KONF = true;
 const ADMIN = () => SAYA?.peran === 'admin';
 const PENGATUR = () => ADMIN() || ['kaprodi', 'koordinator_ta', 'koordinator_kp'].some(j => punya(SAYA, j));
 const namaDosen = id => { const d = DOSEN.find(x => x.id === id); return d ? (d.nama_gelar || d.nama) : '?'; };
+// Admin mengisi untuk dosen lain (245, pemilik 2026-12-03): TARGET = dosen yang isiannya tampil dan disimpan (bawaan SAYA).
+// Aturan tulis 132/135/140 sudah mengizinkan admin; tanda isian lengkap tetap oleh dosen sendiri (tidak ditawarkan di sini).
+const WAKIL = () => !!(TARGET && SAYA && TARGET.id !== SAYA.id);
+// Keterangan untuk dosen: isian yang disimpan orang lain (kolom diisi_oleh, 245; tanpa patch = tidak ada keterangan).
+function keteranganDiisi(){
+  const xs = [...MILIK_SEMUA_MG, ...MILIK_TGL, ...MILIK_RENTANG].filter(r => r.diisi_oleh);
+  if (!xs.length) return '';
+  const oleh = [...new Set(xs.map(r => r.diisi_oleh))].map(namaDosen).join(', ');
+  const akhir = xs.map(r => String(r.diperbarui || '').slice(0, 10)).sort().pop();
+  return `<p class="pesan peringatan" style="margin:0">${xs.length} isian berhalangan Anda diisi atau diubah oleh ${esc(oleh)}${akhir ? ` (terakhir ${esc(tgl(akhir))})` : ''}.
+    Periksa di Kalender saya dan Mingguan semester; bila Anda mengubah atau menyimpan ulang isian itu, keterangan ini hilang.</p>`;
+}
+function htmlWakil(){
+  if (!ADMIN()) { const k = keteranganDiisi(); return k ? `<div class="kartu">${k}</div>` : ''; }
+  // Hanya dosen DTPS (pemilik 2026-12-03).
+  const lain = DOSEN.filter(d => d.id !== SAYA.id && d.dtps === true);
+  return `<div class="kartu"><div class="alat" style="margin:0"><label>Isi untuk dosen <select id="fTarget">
+      <option value="">Saya sendiri (${esc(SAYA.nama)})</option>
+      ${lain.map(d => `<option value="${esc(d.id)}"${TARGET?.id === d.id ? ' selected' : ''}>${esc(d.nama_gelar || d.nama)}</option>`).join('')}</select></label></div>
+    ${WAKIL() ? `<p class="pesan peringatan" style="margin:8px 0 0">Anda sedang mengisi untuk <b>${esc(namaDosen(TARGET.id))}</b>. Yang Anda simpan di
+        Kalender dan Mingguan semester tercatat atas nama dosen itu, dan dosen itu melihat keterangan "diisi oleh ${esc(SAYA.nama)}".
+        Tanda isian lengkap tetap diberikan dosen sendiri.</p>`
+      : `<p class="ket" style="margin:8px 0 0">Admin dapat membantu mengisi jadwal berhalangan dosen lain: pilih namanya di sini.</p>${keteranganDiisi()}`}</div>`;
+}
 
 function periodeDaftar(){
   const k = semesterKini(), [a] = k.ta.split('/').map(Number);
@@ -136,29 +184,45 @@ function periodeDaftar(){
 }
 
 async function muat(){
-  const s = await sb.from('jadwal_slot').select('*').order('urutan').order('mulai');
+  // Percepat (pemilik 2026-12-03): semua bacaan dikirim BERSAMAAN (dulu ±12 permintaan berurutan). MILIK (semester terpilih)
+  // disaring dari MILIK_SEMUA_MG. Tabel yang belum ada (patch belum dijalankan) tetap terbaca sebagai galat/kosong seperti dulu.
+  const p = PERIODE, dari = iso(new Date(Date.now() - 7 * 864e5)), atur = PENGATUR();
+  // Berhalaman: 18 dosen x puluhan slot x 2 semester bisa melewati batas 1000 baris per permintaan.
+  const bacaSemua = async buat => { const out = []; for (let a = 0; a < 50000; a += 1000) {
+    const r = await buat().range(a, a + 999); if (r.error) return { galat: true, out }; out.push(...(r.data || [])); if ((r.data || []).length < 1000) break; } return { galat: false, out }; };
+  const pers = [...periodeDaftar(), p].filter((q, i, xs) => xs.findIndex(y => y.ta === q.ta && y.sm === q.sm) === i);
+  const [s, hari, dsn, milikSemua, milikTgl, libur, r, kf, semuaKonf, mg, tg, rt, rekap] = await Promise.all([
+    sb.from('jadwal_slot').select('*').order('urutan').order('mulai'),
+    baca(sb.from('jadwal_hari').select('hari')),
+    baca(sb.from('dosen').select('id,nama,nama_gelar,aktif,peran,dtps').order('nama')),
+    baca(sb.from('dosen_berhalangan').select('*').eq('dosen_id', TARGET.id)),
+    baca(sb.from('dosen_berhalangan_tgl').select('*').eq('dosen_id', TARGET.id).gte('tanggal', dari).order('tanggal')),
+    baca(sb.from('hari_libur').select('tanggal,nama,jenis').gte('tanggal', dari)),
+    sb.from('dosen_berhalangan_rentang').select('*').eq('dosen_id', TARGET.id).gte('selesai', dari).order('mulai'),
+    sb.from('berhalangan_konfirmasi').select('*').eq('dosen_id', TARGET.id),
+    atur ? baca(sb.from('berhalangan_konfirmasi').select('*').eq('tahun_akademik', p.ta).eq('semester', p.sm)) : [],
+    atur ? Promise.all(pers.map(q => bacaSemua(() => sb.from('dosen_berhalangan').select('*').eq('tahun_akademik', q.ta).eq('semester', q.sm).order('id')))) : null,
+    atur ? bacaSemua(() => sb.from('dosen_berhalangan_tgl').select('*').gte('tanggal', dari).order('tanggal').order('id')) : null,
+    atur ? bacaSemua(() => sb.from('dosen_berhalangan_rentang').select('*').gte('selesai', dari).order('mulai').order('id')) : null,
+    atur ? null : sb.rpc('jadwal_berhalangan_rekap', { p_ta: p.ta, p_semester: p.sm, p_dari: null, p_sampai: null })]);
   ADA = !s.error;
   if (!ADA) return;
   SLOT = (s.data || []);
-  HARI_AKTIF = (await baca(sb.from('jadwal_hari').select('hari'))).map(h => h.hari).sort((a, b) => a - b);
-  DOSEN = (await baca(sb.from('dosen').select('id,nama,nama_gelar,aktif,peran').order('nama'))).filter(d => d.aktif !== false && d.peran !== 'asesor');
-  const p = PERIODE, dari = iso(new Date(Date.now() - 7 * 864e5));
-  MILIK = await baca(sb.from('dosen_berhalangan').select('*').eq('dosen_id', SAYA.id).eq('tahun_akademik', p.ta).eq('semester', p.sm));
-  MILIK_SEMUA_MG = await baca(sb.from('dosen_berhalangan').select('*').eq('dosen_id', SAYA.id));
-  MILIK_TGL = await baca(sb.from('dosen_berhalangan_tgl').select('*').eq('dosen_id', SAYA.id).gte('tanggal', dari).order('tanggal'));
-  LIBUR = petaLibur(await baca(sb.from('hari_libur').select('tanggal,nama,jenis').gte('tanggal', dari)));
-  const r = await sb.from('dosen_berhalangan_rentang').select('*').eq('dosen_id', SAYA.id).gte('selesai', dari).order('mulai');
+  HARI_AKTIF = hari.map(h => h.hari).sort((a, b) => a - b);
+  DOSEN = dsn.filter(d => d.aktif !== false && d.peran !== 'asesor');
+  MILIK_SEMUA_MG = milikSemua;
+  MILIK = milikSemua.filter(x => x.tahun_akademik === p.ta && x.semester === p.sm);
+  MILIK_TGL = milikTgl;
+  LIBUR = petaLibur(libur);
   ADA_RENTANG = !r.error; MILIK_RENTANG = r.error ? [] : r.data || [];
-  const kf = await sb.from('berhalangan_konfirmasi').select('*').eq('dosen_id', SAYA.id);
   ADA_KONF = !kf.error; KONF_SAYA = kf.error ? [] : kf.data || [];
-  SEMUA_KONF = ADA_KONF && PENGATUR() ? await baca(sb.from('berhalangan_konfirmasi').select('*').eq('tahun_akademik', p.ta).eq('semester', p.sm)) : [];
-  if (PENGATUR()) {
-    SEMUA = await baca(sb.from('dosen_berhalangan').select('*').eq('tahun_akademik', p.ta).eq('semester', p.sm));
-    SEMUA_TGL = await baca(sb.from('dosen_berhalangan_tgl').select('*').gte('tanggal', dari).order('tanggal'));
-    SEMUA_RENTANG = ADA_RENTANG ? await baca(sb.from('dosen_berhalangan_rentang').select('*').gte('selesai', dari).order('mulai')) : [];
+  SEMUA_KONF = ADA_KONF ? semuaKonf : [];
+  if (atur) {
+    SEMUA_MG = mg.flatMap(x => x.out); SEMUA_MG_PER = new Set(pers.map(q => `${q.ta}|${q.sm}`)); AWAL_MUAT = dari;
+    SEMUA = SEMUA_MG.filter(r => r.tahun_akademik === p.ta && r.semester === p.sm);
+    SEMUA_TGL = tg.out; SEMUA_RENTANG = ADA_RENTANG ? rt.out : [];
   } else {
-    const { data } = await sb.rpc('jadwal_berhalangan_rekap', { p_ta: p.ta, p_semester: p.sm, p_dari: null, p_sampai: null });
-    REKAP = data || { mingguan: [] };
+    REKAP = rekap?.data || { mingguan: [] };
   }
 }
 
@@ -174,17 +238,43 @@ function gambar(){
   if (!ADA) { $('isi').innerHTML = '<div class="kartu"><p class="kosong">Tabel jadwal belum ada. Admin menjalankan supabase/instal-lengkap.sql di Supabase.</p></div>'; return; }
   const tabs = [['kalender', 'Kalender saya'], ['saya', 'Mingguan semester'], ['rekap', PENGATUR() ? 'Rekap dan cari slot kosong' : 'Rekap prodi'], ...(ADMIN() ? [['atur', 'Atur slot dan hari']] : [])];
   const per = periodeDaftar();
-  $('isi').innerHTML = `<div class="tab">${tabs.map(([k, l]) => `<button data-tab="${k}" aria-pressed="${TAB === k}">${l}</button>`).join('')}</div>
+  $('isi').innerHTML = `${htmlWakil()}${htmlPetunjuk()}<div class="tab">${tabs.map(([k, l]) => `<button data-tab="${k}" aria-pressed="${TAB === k}">${l}</button>`).join('')}</div>
     ${TAB === 'saya' || TAB === 'rekap' ? `<div class="alat"><label>Semester <select id="fPeriode">${per.map((p, i) => `<option value="${i}"${p.ta === PERIODE.ta && p.sm === PERIODE.sm ? ' selected' : ''}>${p.sm} ${p.ta}</option>`).join('')}</select></label></div>` : ''}
     ${TAB === 'kalender' ? gambarKalender() : TAB === 'saya' ? gambarSaya() : TAB === 'rekap' ? gambarRekap() : gambarAtur()}`;
   pasang();
 }
 
+// Petunjuk pengisian (pemilik 2026-12-01): terbuka sendiri selama semester terpilih belum ditandai lengkap. Isi sama dengan
+// panduan.html#berhalangan.
+const htmlPetunjuk = () => `<details class="kartu"${ADA_KONF && konfSaya(PERIODE) ? '' : ' open'}><summary><b>Petunjuk pengisian</b>
+    <span class="ket">(5 langkah; lengkapnya di <a href="panduan.html#berhalangan">Panduan</a>)</span></summary>
+    <ol>
+      <li><b>Jadwal tetap sepanjang semester</b> (mis. mengajar di prodi lain, tugas rutin fakultas): buka tab <b>Mingguan semester</b>, pilih
+        <b>Semester</b>, pilih <b>Jenis</b>, isi <b>Alasan</b> (opsional), lalu klik sel hari dan jam yang tidak bisa. Sel langsung tersimpan dan
+        bertanda ✕; klik sekali lagi untuk membatalkan.</li>
+      <li><b>Halangan pada tanggal tertentu</b> (dinas luar, konferensi, cuti): buka tab <b>Kalender saya</b>, pindah ke minggunya dengan
+        <b>Minggu berikutnya ›</b>, lalu seret dari jam mulai sampai jam selesai. Isi <b>judul</b> (wajib) dan jenis, lalu <b>Simpan blok</b>.
+        Untuk sepanjang hari: klik nama hari di kepala kolom, atau centang <b>Sepanjang hari</b> di formulir blok.</li>
+      <li><b>Beberapa hari berturut-turut atau rutin dalam rentang tanggal</b>: di formulir blok, ubah <b>Sampai</b> dan centang <b>Hari</b>.
+        Baca ringkasan <i>Akan diblok: …</i> sebelum menyimpan untuk memastikan tanggal dan jamnya benar.</li>
+      <li><b>Mengubah atau menghapus</b>: klik blok di Kalender saya untuk melihat atau menghapusnya. Isian mingguan dibatalkan dengan mengklik
+        selnya lagi di tab Mingguan semester.</li>
+      <li><b>Tandai isian lengkap</b> di tab Mingguan semester setelah semua diisi, <b>juga bila tidak ada halangan sama sekali</b>, supaya
+        penyusun jadwal tahu Anda sudah memeriksa.</li>
+    </ol>
+    <p><b>Contoh.</b> Mengajar di Teknik Lingkungan tiap Senin 08.00–10.00: tab Mingguan semester, jenis <i>Mengajar/tugas di prodi lain</i>,
+      klik sel Senin pada slot-slot 08.00–10.00. Konferensi 10–12 Desember: tab Kalender saya, centang Sepanjang hari, Dari 10 Desember, Sampai
+      12 Desember, judul "Konferensi …".</p>
+    <p>Judul dan alasan Anda hanya terlihat admin, Kaprodi, serta koordinator TA dan KP; dosen lain hanya melihat jumlah dosen yang berhalangan.
+      Isian dipakai untuk menyusun jadwal kuliah, mencari waktu sidang, dan mencari waktu rapat.</p></details>`;
 // Tanda "isian lengkap" (140) untuk semester terpilih, termasuk bila memang tidak ada halangan.
 const konfSaya = ({ ta, sm }) => KONF_SAYA.find(k => k.tahun_akademik === ta && k.semester === sm);
 function htmlKonfirmasi(){
   if (!ADA_KONF) return '';
   const k = konfSaya(PERIODE), sem = `${PERIODE.sm} ${PERIODE.ta}`;
+  if (WAKIL()) return `<div class="kartu konfirmasi${k ? ' ok' : ''}"><h2>Kelengkapan isian ${esc(sem)}</h2>
+    <p>${k ? `Sudah ditandai lengkap oleh ${esc(namaDosen(TARGET.id))} pada ${esc(tgl(String(k.dikonfirmasi_pada).slice(0, 10)))}.`
+      : `Belum ditandai lengkap oleh ${esc(namaDosen(TARGET.id))}.`} Tanda isian lengkap hanya diberikan dosen sendiri.</p></div>`;
   return `<div class="kartu konfirmasi${k ? ' ok' : ''}"><h2>Kelengkapan isian ${esc(sem)}</h2>
     ${k ? `<p>Sudah Anda tandai lengkap pada ${esc(tgl(String(k.dikonfirmasi_pada).slice(0, 10)))}. Bila ada perubahan, ubah isiannya saja; tanda ini tetap.</p>
       <p><button class="b" id="kBatal">Batalkan tanda lengkap</button> <span class="pesan" id="mKonf"></span></p>`
@@ -194,7 +284,7 @@ function htmlKonfirmasi(){
 }
 // Pengingat kecil di Kalender saya bila semester berikutnya belum ditandai lengkap.
 function bannerKonfirmasi(){
-  if (!ADA_KONF) return '';
+  if (!ADA_KONF || WAKIL()) return '';
   const p = periodeDaftar()[1];
   return konfSaya(p) ? '' : `<p class="pesan peringatan" style="margin:0 0 10px">Isian berhalangan ${esc(p.sm)} ${esc(p.ta)} belum Anda tandai lengkap.
     Isi dulu bila ada, lalu tandai di tab <a href="#" id="keKonf">Mingguan semester</a>.</p>`;
@@ -226,25 +316,41 @@ function gambarSaya(){
 }
 
 // Tanggal atau rentang tanggal, hari tertentu, slot tertentu (135, pemilik 2026-11-21). Isian tanggal lama (132) tetap tampil.
+// Isian yang sedang diubah dalam bentuk rentang (isian tanggal lama 132 = rentang satu hari).
+function isianUbah(){
+  if (!UBAH_HALANG) return null;
+  if (UBAH_HALANG.sumber === 'rentang') return MILIK_RENTANG.find(r => r.id === UBAH_HALANG.id) || null;
+  const t = MILIK_TGL.find(x => x.id === UBAH_HALANG.id);
+  return t ? { mulai: t.tanggal, selesai: t.tanggal, hari: null, slot_ids: t.slot_id ? [t.slot_id] : null, jenis: t.jenis, alasan: t.alasan } : null;
+}
+
 function htmlRentangSaya(){
-  const baris = [...MILIK_RENTANG.map(r => ({ urut: r.mulai, label: labelRentang(r, SLOT), jenis: r.jenis, alasan: r.alasan, hapus: `data-hapus-rentang="${r.id}"` })),
+  const baris = [...MILIK_RENTANG.map(r => ({ urut: r.mulai, label: labelRentang(r, SLOT), jenis: r.jenis, alasan: r.alasan, hapus: `data-hapus-rentang="${r.id}"`,
+                                              ubah: `data-ubah-rentang="${r.id}"`, aktif: UBAH_HALANG?.sumber === 'rentang' && UBAH_HALANG.id === r.id })),
                  ...MILIK_TGL.map(t => ({ urut: t.tanggal, label: labelRentang({ mulai: t.tanggal, selesai: t.tanggal, slot_ids: t.slot_id ? [t.slot_id] : null }, SLOT),
-                                          jenis: t.jenis, alasan: t.alasan, hapus: `data-hapus-tgl="${t.id}"` }))].sort((a, b) => a.urut.localeCompare(b.urut));
+                                          jenis: t.jenis, alasan: t.alasan, hapus: `data-hapus-tgl="${t.id}"`, ubah: `data-ubah-tgl="${t.id}"`,
+                                          aktif: UBAH_HALANG?.sumber === 'tgl' && UBAH_HALANG.id === t.id }))].sort((a, b) => a.urut.localeCompare(b.urut));
+  const u = isianUbah();
+  if (!u) UBAH_HALANG = null;
+  const pilih = (xs, v) => (xs || []).map(Number).includes(Number(v));
   return `<div class="kartu"><h2>Tanggal atau rentang tanggal</h2>
     <p class="ket">Untuk halangan di luar jadwal mingguan: satu tanggal (dinas luar, konferensi) atau rentang tanggal, mis. 1 Desember s.d.
       15 Januari setiap Selasa dan Kamis pada Jam 1–2. Kosongkan <b>Sampai</b> untuk satu tanggal; untuk rentang, <b>centang hari yang berlaku</b> (mis. hanya Senin untuk
       jadwal tiap Senin); tanpa jam dicentang = sepanjang hari. Periksa ringkasan sebelum menekan Tambah. Isian yang sudah lewat lebih dari seminggu tidak ditampilkan.</p>
-    <div class="alat"><label>Dari <input type="date" id="rMulai" min="${iso(new Date())}"></label>
-      <label>Sampai <input type="date" id="rSelesai" min="${iso(new Date())}"></label></div>
-    <div class="alat"><span class="ket">Hari:</span>${HARI.map(([h, n]) => `<label><input type="checkbox" data-r-hari="${h}"> ${n}</label>`).join('')}</div>
-    <div class="alat"><span class="ket">Jam:</span>${slotAktif().map(s => `<label><input type="checkbox" data-r-slot="${s.id}"> ${esc(labelSlot(s))}</label>`).join('')
+    ${u ? `<p class="pesan ok" id="rUbahKet"><b>Mengubah isian:</b> ${esc(labelRentang(u, SLOT))}. Ganti isian di bawah, lalu tekan Simpan perubahan.</p>` : ''}
+    <div class="alat"><label>Dari <input type="date" id="rMulai"${u ? ` value="${esc(u.mulai)}"` : ` min="${iso(new Date())}"`}></label>
+      <label>Sampai <input type="date" id="rSelesai"${u ? (u.selesai && u.selesai !== u.mulai ? ` value="${esc(u.selesai)}"` : '') : ` min="${iso(new Date())}"`}></label></div>
+    <div class="alat"><span class="ket">Hari:</span>${HARI.map(([h, n]) => `<label><input type="checkbox" data-r-hari="${h}"${u && pilih(u.hari, h) ? ' checked' : ''}> ${n}</label>`).join('')}</div>
+    <div class="alat"><span class="ket">Jam:</span>${slotAktif().map(s => `<label><input type="checkbox" data-r-slot="${s.id}"${u && pilih(u.slot_ids, s.id) ? ' checked' : ''}> ${esc(labelSlot(s))}</label>`).join('')
       || '<span class="kosong">Slot jam belum diatur admin; isian berlaku sepanjang hari.</span>'}</div>
-    <div class="alat"><select id="rJenis">${JENIS_HALANGAN.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
-      <input type="text" id="rAlasan" maxlength="200" placeholder="Alasan (opsional)" style="min-width:240px">
-      <button class="b utama" id="rTambah">Tambah</button></div><p class="ket" id="rRingkas"></p><p class="pesan" id="mTgl"></p>
+    <div class="alat"><select id="rJenis">${JENIS_HALANGAN.map(([k, l]) => `<option value="${k}"${u && u.jenis === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <input type="text" id="rAlasan" maxlength="200" placeholder="Alasan (opsional)" style="min-width:240px" value="${esc(u?.alasan || '')}">
+      <button class="b utama" id="rTambah">${u ? 'Simpan perubahan' : 'Tambah'}</button>${u ? ' <button class="b" id="rBatal">Batal ubah</button>' : ''}</div>
+    <p class="ket" id="rRingkas"></p><p class="pesan" id="mTgl"></p>
     ${baris.length ? `<table class="ds"><thead><tr><th>Tanggal · hari · jam</th><th>Jenis</th><th>Alasan</th><th></th></tr></thead><tbody>
-      ${baris.map(b => `<tr><td>${esc(b.label)}</td><td>${esc(namaJenis(b.jenis))}</td><td>${esc(b.alasan || '')}</td>
-        <td><button class="b bahaya" ${b.hapus}>Hapus</button></td></tr>`).join('')}</tbody></table>` : '<p class="kosong">Belum ada.</p>'}</div>`;
+      ${baris.map(b => `<tr${b.aktif ? ' class="diubah"' : ''}><td>${esc(b.label)}</td><td>${esc(namaJenis(b.jenis))}</td><td>${esc(b.alasan || '')}</td>
+        <td style="white-space:nowrap"><button class="b" ${b.ubah}>Ubah</button> <button class="b bahaya" ${b.hapus}>Hapus</button></td></tr>`).join('')}</tbody></table>`
+      : '<p class="kosong">Belum ada.</p>'}</div>`;
 }
 
 // Kelengkapan isian per dosen untuk semester terpilih (140), hanya pengatur jadwal.
@@ -270,7 +376,6 @@ function gambarRekap(){
       <p class="ket">Tanpa nama. Rincian nama hanya untuk admin, Kaprodi, serta koordinator TA dan KP.</p>
       ${kisi((h, s) => { const n = m.get(`${h}|${s.id}`) || 0; return `<td class="sel${n ? ' sebagian' : ''}">${n ? `${n} dosen` : ''}</td>`; })}</div>`;
   }
-  const sel = perSel(SEMUA);
   const cari = PILIH_DOSEN.size ? cariSlotKosong({ slot: slotAktif(), hari: HARI_AKTIF, mingguan: SEMUA,
     tanggalan: [...SEMUA_TGL, ...(TGL_CARI ? rentangPadaTanggal(SEMUA_RENTANG, TGL_CARI) : [])], dosen: [...PILIH_DOSEN], tanggal: TGL_CARI || null }) : null;
   const daftar = DOSEN.filter(d => !CARI || (d.nama_gelar || d.nama).toLowerCase().includes(CARI.toLowerCase()));
@@ -296,15 +401,56 @@ function gambarRekap(){
       <div class="alat"><label>Dari <input type="date" id="eDari" value="${iso(new Date())}"></label>
         <label>Sampai <input type="date" id="eSampai" value="${iso(new Date(Date.now() + 120 * 864e5))}"></label>
         <button class="b utama" id="eUnduh">Unduh Excel</button><span class="pesan" id="mEkspor"></span></div></div>
-    <div class="kartu"><h2>Semua dosen berhalangan, ${esc(PERIODE.sm)} ${esc(PERIODE.ta)}</h2>
-      <p class="ket">${new Set(SEMUA.map(r => r.dosen_id)).size} dari ${DOSEN.length} dosen sudah mengisi. Arahkan kursor ke nama untuk jenis dan alasan.</p>
-      ${kisi((h, s) => { const xs = sel.get(`${h}|${s.id}`) || [];
-        return `<td class="sel${xs.length ? ' sebagian' : ''}">${xs.map(x => `<span class="nama" title="${esc(`${namaJenis(x.jenis)}${x.alasan ? ': ' + x.alasan : ''}`)}">${esc(namaDosen(x.dosen_id))}</span>`).join('')}</td>`; })}
-      <h3>Halangan tanggal dan rentang tanggal (${nTgl})</h3>
+    ${gambarSemua(barisTgl)}`;
+}
+
+// Semua dosen berhalangan (pengatur jadwal): per pekan bertanggal atau pola mingguan semester, saring dosen (pemilik 2026-12-02).
+function gambarSemua(barisTgl){
+  const ids = TAMPIL.size ? DOSEN.filter(d => TAMPIL.has(d.id)).map(d => d.id) : DOSEN.map(d => d.id), pakai = new Set(ids);
+  const daftar = DOSEN.filter(d => !CARI_T || (d.nama_gelar || d.nama).toLowerCase().includes(CARI_T.toLowerCase()));
+  const nama = (x, tanda) => `<span class="nama" title="${esc(x.ket)}">${esc(namaDosen(x.dosen_id))}${tanda ? ' <small>(tgl)</small>' : ''}</span>`;
+  const saring = `<details class="saring-dosen"${SARING_BUKA || TAMPIL.size ? ' open' : ''}><summary><b>Saring dosen:</b> ${TAMPIL.size
+      ? `${TAMPIL.size} dosen dipilih` : 'semua dosen'}</summary>
+    <div class="alat" style="margin-top:6px"><input type="search" id="tCari" placeholder="Cari nama dosen" value="${esc(CARI_T)}">
+      <button class="b" id="tSemua"${TAMPIL.size ? '' : ' disabled'}>Tampilkan semua dosen</button></div>
+    <div class="pilih-dosen">${daftar.map(d => `<label><input type="checkbox" data-tampil="${d.id}"${TAMPIL.has(d.id) ? ' checked' : ''}> ${esc(d.nama_gelar || d.nama)}</label>`).join('')
+      || '<span class="kosong">Tidak ada.</span>'}</div></details>`;
+  const mode = `<div class="alat"><span class="ket">Tampilan</span>
+    <button class="b" data-modesemua="pekan" aria-pressed="${MODE_SEMUA === 'pekan'}">Per pekan</button>
+    <button class="b" data-modesemua="pola" aria-pressed="${MODE_SEMUA === 'pola'}">Pola mingguan ${esc(PERIODE.sm)} ${esc(PERIODE.ta)}</button></div>`;
+  const terisi = new Set(SEMUA.map(r => r.dosen_id)).size;
+  let isi;
+  if (MODE_SEMUA === 'pekan') {
+    const minggu = mingguDari(PEKAN || iso(new Date())), tgl = minggu.filter(t => HARI_AKTIF.includes(hariISO(t))), ss = slotAktif();
+    const peta = isiPekanSemua({ tanggal: tgl, slot: ss, dosen: ids, mingguan: SEMUA_MG, tanggalan: SEMUA_TGL, rentang: SEMUA_RENTANG, semesterDari: semesterTgl });
+    const sebelumBoleh = tambahHari(minggu[0], -1) >= AWAL_MUAT;
+    const tanpaMg = [...new Set(tgl.map(semesterTgl).filter(x => x && !SEMUA_MG_PER.has(`${x.ta}|${x.sm}`)).map(x => `${x.sm} ${x.ta}`))];
+    const nav = `<div class="alat"><button class="b" id="pSebelum"${sebelumBoleh ? '' : ' disabled title="Isian tanggal sebelum sepekan lalu tidak dimuat"'}>‹ Pekan sebelumnya</button>
+      <button class="b" id="pIni">Pekan ini</button><button class="b" id="pBerikut">Pekan berikutnya ›</button>
+      <label>Pekan yang memuat <input type="date" id="pTgl" min="${esc(AWAL_MUAT)}" value="${esc(PEKAN || iso(new Date()))}"></label>
+      <b>${esc(tglPendek(minggu[0]))}–${esc(tglPendek(minggu[6]))} ${esc(minggu[6].slice(0, 4))}</b></div>`;
+    isi = nav + (!tgl.length || !ss.length ? '<p class="kosong">Slot jam kuliah dan hari belum diatur.</p>'
+      : `<div class="gulir"><table class="kisi"><thead><tr><th class="slot">Slot</th>${tgl.map(t => { const lb = LIBUR.get(t);
+          return `<th>${esc(namaHari(hariISO(t)))} ${esc(tglPendek(t))}${lb ? `<div class="ket" style="font-weight:400">Libur: ${esc(lb.nama)}</div>` : ''}</th>`; }).join('')}</tr></thead>
+        <tbody>${ss.map(s => `<tr><th class="slot">${esc(labelSlot(s))}</th>${tgl.map(t => { const xs = peta.get(`${t}|${s.id}`) || [];
+          return `<td class="sel${xs.length ? ' sebagian' : ''}">${xs.map(x => nama(x, x.sumber !== 'mingguan')).join('')}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`)
+      + `<p class="ket">Gabungan isian mingguan semester, isian tanggal, dan blok kalender pada tanggal itu. <small>(tgl)</small> = halangan khusus
+        tanggal itu. Arahkan kursor ke nama untuk jenis dan alasan.${tanpaMg.length ? ` Isian mingguan ${esc(tanpaMg.join(', '))} belum dimuat.` : ''}
+        Dosen yang belum mengisi tidak muncul di sini; lihat Kelengkapan isian di atas.</p>`;
+  } else {
+    const sel = perSel(SEMUA.filter(r => pakai.has(r.dosen_id)));
+    const tglS = barisTgl.filter(t => pakai.has(t.dosen_id));
+    isi = kisi((h, s) => { const xs = sel.get(`${h}|${s.id}`) || [];
+        return `<td class="sel${xs.length ? ' sebagian' : ''}">${xs.map(x => nama({ dosen_id: x.dosen_id, ket: `${namaJenis(x.jenis)}${x.alasan ? ': ' + x.alasan : ''}` }, false)).join('')}</td>`; })
+      + `<h3>Halangan tanggal dan rentang tanggal (${tglS.length})</h3>
       <p class="ket">Diperhitungkan di Cari slot kosong bila tanggal diisi.</p>
-      ${nTgl ? `<table class="ds"><thead><tr><th>Tanggal · hari · jam</th><th>Dosen</th><th>Jenis</th><th>Alasan</th></tr></thead><tbody>
-        ${barisTgl.map(t => `<tr><td>${esc(t.label)}</td><td>${esc(namaDosen(t.dosen_id))}</td>
-          <td>${esc(namaJenis(t.jenis))}</td><td>${esc(t.alasan || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="kosong">Belum ada.</p>'}</div>`;
+      ${tglS.length ? `<table class="ds"><thead><tr><th>Tanggal · hari · jam</th><th>Dosen</th><th>Jenis</th><th>Alasan</th></tr></thead><tbody>
+        ${tglS.map(t => `<tr><td>${esc(t.label)}</td><td>${esc(namaDosen(t.dosen_id))}</td>
+          <td>${esc(namaJenis(t.jenis))}</td><td>${esc(t.alasan || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="kosong">Belum ada.</p>'}`;
+  }
+  return `<div class="kartu" id="semuaDosen"><h2>Semua dosen berhalangan</h2>
+    <p class="ket">${terisi} dari ${DOSEN.length} dosen sudah mengisi isian mingguan ${esc(PERIODE.sm)} ${esc(PERIODE.ta)}.</p>
+    ${mode}${saring}${isi}</div>`;
 }
 
 // ---------- Kalender saya (pemilik 2026-11-21): minggu bertanggal x slot; seret untuk blok, judul wajib + jenis, ulangi
@@ -445,7 +591,7 @@ function pasangKalender(){
                          sepanjang: $('bSehari').checked });
     if (h.galat) return tulis('mKal', 'galat', h.galat.join(' '));
     $('bSimpan').disabled = true;
-    const { error } = await sb.from('dosen_berhalangan_rentang').insert({ dosen_id: SAYA.id, ...h.baris });
+    const { error } = await sb.from('dosen_berhalangan_rentang').insert({ dosen_id: TARGET.id, ...h.baris });
     if (error) { $('bSimpan').disabled = false; return tulis('mKal', 'galat', error.message); }
     FORM_KAL = null; await segar(); tulis('mKal', 'ok', 'Blok tersimpan.');
   };
@@ -492,16 +638,22 @@ function pasang(){
   document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { TAB = b.dataset.tab; gambar(); }; });
   pasangKalender();
   if ($('fPeriode')) $('fPeriode').onchange = async e => { PERIODE = periodeDaftar()[+e.target.value]; await segar(); };
+  if ($('fTarget')) $('fTarget').onchange = async e => {
+    TARGET = DOSEN.find(d => d.id === e.target.value) || SAYA;
+    UBAH_HALANG = null; FORM_KAL = null; DETAIL_KAL = null; PILIH_KAL = null;
+    $('hSub').textContent = `Masuk sebagai ${SAYA.nama}` + (WAKIL() ? ` · mengisi untuk ${namaDosen(TARGET.id)}` : '');
+    await segar();
+  };
   // Tanda isian lengkap (140).
   if ($('kTandai')) $('kTandai').onclick = async () => {
     $('kTandai').disabled = true;
-    const { error } = await sb.from('berhalangan_konfirmasi').upsert({ dosen_id: SAYA.id, tahun_akademik: PERIODE.ta, semester: PERIODE.sm,
+    const { error } = await sb.from('berhalangan_konfirmasi').upsert({ dosen_id: TARGET.id, tahun_akademik: PERIODE.ta, semester: PERIODE.sm,
       dikonfirmasi_pada: new Date().toISOString() }, { onConflict: 'dosen_id,tahun_akademik,semester' });
     if (error) { $('kTandai').disabled = false; return tulis('mKonf', 'galat', error.message); }
     await segar();
   };
   if ($('kBatal')) $('kBatal').onclick = async () => {
-    const { error } = await sb.from('berhalangan_konfirmasi').delete().eq('dosen_id', SAYA.id).eq('tahun_akademik', PERIODE.ta).eq('semester', PERIODE.sm);
+    const { error } = await sb.from('berhalangan_konfirmasi').delete().eq('dosen_id', TARGET.id).eq('tahun_akademik', PERIODE.ta).eq('semester', PERIODE.sm);
     if (error) return tulis('mKonf', 'galat', error.message);
     await segar();
   };
@@ -511,7 +663,7 @@ function pasang(){
     const h = +b.dataset.h, s = +b.dataset.s, ada = MILIK.find(r => r.hari === h && r.slot_id === s);
     b.disabled = true;
     const { error } = ada ? await sb.from('dosen_berhalangan').delete().eq('id', ada.id)
-      : await sb.from('dosen_berhalangan').insert({ dosen_id: SAYA.id, tahun_akademik: PERIODE.ta, semester: PERIODE.sm, hari: h, slot_id: s,
+      : await sb.from('dosen_berhalangan').insert({ dosen_id: TARGET.id, tahun_akademik: PERIODE.ta, semester: PERIODE.sm, hari: h, slot_id: s,
           jenis: $('fJenis').value, alasan: $('fAlasan').value.trim() || null });
     if (error) { b.disabled = false; tulis('mSaya', 'galat', error.message); return; }
     const jenis = $('fJenis').value, alasan = $('fAlasan').value;
@@ -520,7 +672,7 @@ function pasang(){
   }; });
   if ($('tTambah')) $('tTambah').onclick = async () => {
     if (!$('tTanggal').value) return tulis('mTgl', 'galat', 'Pilih tanggal.');
-    const { error } = await sb.from('dosen_berhalangan_tgl').insert({ dosen_id: SAYA.id, tanggal: $('tTanggal').value, slot_id: $('tSlot').value ? +$('tSlot').value : null,
+    const { error } = await sb.from('dosen_berhalangan_tgl').insert({ dosen_id: TARGET.id, tanggal: $('tTanggal').value, slot_id: $('tSlot').value ? +$('tSlot').value : null,
       jenis: $('tJenis').value, alasan: $('tAlasan').value.trim() || null });
     if (error) return tulis('mTgl', 'galat', /duplicate/i.test(error.message) ? 'Tanggal dan slot itu sudah ada.' : error.message);
     await segar();
@@ -535,19 +687,34 @@ function pasang(){
     if (selesai > mulai && !hari.length) g.unshift('Centang hari yang berlaku (mis. hanya Senin untuk jadwal tiap Senin).');
     if (g.length) return tulis('mTgl', 'galat', g.join(' '));
     $('rTambah').disabled = true;
-    const { error } = await sb.from('dosen_berhalangan_rentang').insert({ dosen_id: SAYA.id, mulai, selesai, hari: hari.length ? hari : null,
-      slot_ids: slot.length ? slot : null, jenis: $('rJenis').value, alasan: $('rAlasan').value.trim() || null });
+    const isi = { mulai, selesai, hari: hari.length ? hari : null, slot_ids: slot.length ? slot : null, jenis: $('rJenis').value,
+                  alasan: $('rAlasan').value.trim() || null };
+    // Ubah (pemilik 2026-11-30): rentang diperbarui di tempat; isian tanggal lama (132) disimpan sebagai rentang lalu baris lamanya dihapus.
+    const ubah = UBAH_HALANG;
+    let { error } = ubah?.sumber === 'rentang'
+      ? await sb.from('dosen_berhalangan_rentang').update(isi).eq('id', ubah.id)
+      : await sb.from('dosen_berhalangan_rentang').insert({ dosen_id: TARGET.id, ...isi });
+    if (!error && ubah?.sumber === 'tgl') ({ error } = await sb.from('dosen_berhalangan_tgl').delete().eq('id', ubah.id));
     if (error) { $('rTambah').disabled = false; return tulis('mTgl', 'galat', error.message); }
-    await segar(); tulis('mTgl', 'ok', 'Tersimpan.');
+    UBAH_HALANG = null;
+    await segar(); tulis('mTgl', 'ok', ubah ? 'Perubahan tersimpan.' : 'Tersimpan.');
   };
+  document.querySelectorAll('[data-ubah-rentang], [data-ubah-tgl]').forEach(b => { b.onclick = () => {
+    UBAH_HALANG = b.dataset.ubahRentang ? { sumber: 'rentang', id: +b.dataset.ubahRentang } : { sumber: 'tgl', id: +b.dataset.ubahTgl };
+    gambar();
+    $('rMulai')?.scrollIntoView({ block: 'center' });
+  }; });
+  if ($('rBatal')) $('rBatal').onclick = () => { UBAH_HALANG = null; gambar(); };
   document.querySelectorAll('[data-hapus-rentang]').forEach(b => { b.onclick = async () => {
     const { error } = await sb.from('dosen_berhalangan_rentang').delete().eq('id', +b.dataset.hapusRentang);
     if (error) return tulis('mTgl', 'galat', error.message);
+    if (UBAH_HALANG?.sumber === 'rentang' && UBAH_HALANG.id === +b.dataset.hapusRentang) UBAH_HALANG = null;
     await segar();
   }; });
   document.querySelectorAll('[data-hapus-tgl]').forEach(b => { b.onclick = async () => {
     const { error } = await sb.from('dosen_berhalangan_tgl').delete().eq('id', +b.dataset.hapusTgl);
     if (error) return tulis('mTgl', 'galat', error.message);
+    if (UBAH_HALANG?.sumber === 'tgl' && UBAH_HALANG.id === +b.dataset.hapusTgl) UBAH_HALANG = null;
     await segar();
   }; });
   // Rekap pengatur: cari slot kosong.
@@ -555,6 +722,18 @@ function pasang(){
   if ($('cDosen')) $('cDosen').oninput = e => { CARI = e.target.value; const p = e.target.selectionStart; gambar(); $('cDosen').focus(); $('cDosen').setSelectionRange(p, p); };
   if ($('cTanggal')) $('cTanggal').onchange = e => { TGL_CARI = e.target.value; gambar(); };
   if ($('cBersih')) $('cBersih').onclick = () => { PILIH_DOSEN.clear(); gambar(); };
+  // Semua dosen berhalangan: tampilan, pekan, saring dosen (pemilik 2026-12-02). Gambar ulang lalu kembali ke kartu itu.
+  const keSemua = () => { gambar(); $('semuaDosen')?.scrollIntoView({ block: 'start' }); };
+  document.querySelectorAll('[data-modesemua]').forEach(b => { b.onclick = () => { MODE_SEMUA = b.dataset.modesemua; keSemua(); }; });
+  document.querySelectorAll('[data-tampil]').forEach(c => { c.onchange = () => { c.checked ? TAMPIL.add(c.dataset.tampil) : TAMPIL.delete(c.dataset.tampil); SARING_BUKA = true; keSemua(); }; });
+  if ($('tCari')) $('tCari').oninput = e => { CARI_T = e.target.value; SARING_BUKA = true; const p = e.target.selectionStart; keSemua(); $('tCari').focus(); $('tCari').setSelectionRange(p, p); };
+  if ($('tSemua')) $('tSemua').onclick = () => { TAMPIL.clear(); keSemua(); };
+  document.querySelector('details.saring-dosen')?.addEventListener('toggle', e => { SARING_BUKA = e.target.open; });
+  const pekanKe = n => { const m = mingguDari(PEKAN || iso(new Date())); PEKAN = tambahHari(m[0], n); keSemua(); };
+  if ($('pSebelum')) $('pSebelum').onclick = () => pekanKe(-7);
+  if ($('pBerikut')) $('pBerikut').onclick = () => pekanKe(7);
+  if ($('pIni')) $('pIni').onclick = () => { PEKAN = ''; keSemua(); };
+  if ($('pTgl')) $('pTgl').onchange = e => { if (e.target.value) { PEKAN = e.target.value; keSemua(); } };
   if ($('eUnduh')) $('eUnduh').onclick = async () => {
     const e = barisEkspor({ dosen: DOSEN.map(d => ({ id: d.id, nama: d.nama_gelar || d.nama })), slot: slotAktif(), mingguan: SEMUA,
       tanggalan: SEMUA_TGL, rentang: SEMUA_RENTANG, dari: $('eDari').value, sampai: $('eSampai').value, hariAktif: HARI_AKTIF });
@@ -597,6 +776,7 @@ function pasang(){
 async function mulai(){
   SAYA = await gerbang(sb);
   if (!SAYA) return;
+  TARGET = SAYA;
   $('hSub').textContent = `Masuk sebagai ${SAYA.nama}`;
   PERIODE = periodeDaftar()[0];
   await muat();

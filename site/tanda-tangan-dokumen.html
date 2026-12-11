@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Tanda tangan Kaprodi — Ruang kerja</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+  .wrap{max-width:1040px;margin:0 auto;padding:18px 20px 80px}
+  .kosong, .ket{color:var(--muted)}
+  .ket{font-size:13px}
+  .kartu{background:var(--panel);border:1px solid var(--line);padding:14px 18px;margin-bottom:16px}
+  .kartu h2{font-size:17px;margin:0 0 8px;color:var(--biru)}
+  .b{font:12px/1.4 var(--sans);padding:4px 9px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;margin:0 3px 3px 0}
+  .b:hover{border-color:var(--biru);color:var(--biru)}
+  .b.utama{background:var(--biru);color:#fff;border-color:var(--biru)}
+  .b:disabled{opacity:.55;cursor:default}
+  .saring{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13.5px}
+  input[type=text], input[type=number], select, textarea{font:inherit;font-size:14px;padding:5px 7px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+  textarea{width:100%;min-height:54px;resize:vertical}
+  .isian{display:grid;grid-template-columns:150px 1fr;gap:8px 12px;align-items:start;font-size:14px}
+  .isian input[type=text]{width:100%}
+  .tab{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}
+  .tab button{font:13px/1.4 var(--sans);padding:5px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+  .tab button[aria-pressed=true]{background:var(--biru);color:#fff;border-color:var(--biru)}
+  .item{border:1px solid var(--line-soft);border-left:4px solid var(--biru);padding:10px 14px;margin:10px 0;background:var(--bg)}
+  .item.menunggu{border-left-color:var(--merah)}
+  .item.dikembalikan, .item.dibatalkan{border-left-color:var(--line);opacity:.9}
+  .item .kepala{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;font-size:12.5px;color:var(--muted)}
+  .item .judul{font-weight:600;font-size:15px;margin:2px 0}
+  .item dl{display:grid;grid-template-columns:150px 1fr;gap:2px 12px;margin:6px 0;font-size:14px}
+  .item dt{color:var(--muted);font-size:13px}
+  .item dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+  .lencana{font-family:var(--mono);font-size:11px;letter-spacing:.05em;text-transform:uppercase;border:1px solid var(--line);padding:1px 6px}
+  .lencana.menunggu{color:var(--merah);border-color:var(--merah)}
+  .lencana.ditandatangani{color:var(--hijau);border-color:var(--hijau)}
+  .lencana.mendesak{color:#fff;background:var(--merah);border-color:var(--merah)}
+  .desak{font-weight:400;font-size:13.5px;color:var(--muted)}
+  .kembali{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start;margin-top:6px}
+  .msg{font-size:13.5px} .msg.buruk{color:var(--merah)} .msg.ok{color:var(--hijau)}
+  @media(max-width:640px){.item dl, .isian{grid-template-columns:1fr}.kembali{grid-template-columns:1fr}}
+</style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<link rel="modulepreload" href="stempel-pdf.js?v=f9953f94">
+<link rel="modulepreload" href="sidik-pdf.js?v=18055785">
+<link rel="modulepreload" href="tanda-tangan.js?v=b17de87d">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
+</head>
+<body>
+<div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
+  <div class="hero-inst" data-identitas></div>
+  <h1>Tanda tangan Kaprodi</h1>
+  <div class="sub" id="hSub">Memuat…</div>
+</div></div>
+<main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
+<script>
+// Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
+addEventListener('error', function (e) {
+  if (document.getElementById('galat-muat')) return;
+  var d = document.createElement('div');
+  d.id = 'galat-muat';
+  d.style.cssText = 'margin:16px;padding:12px 14px;border:1px solid var(--merah);' +
+    'background:var(--merah-m3);color:var(--ink);font:14px/1.5 system-ui,sans-serif';
+  d.textContent = 'Halaman gagal dimuat: ' + (e.message || 'galat skrip') +
+    '. Tekan Ctrl+Shift+R untuk memuat ulang tanpa cache; bila tetap muncul, kirim pesan ini ke admin.';
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
+<script type="module">
+// Tanda tangan Kaprodi (instal-lengkap.sql, pemilik 2026-12-03; 268 pemilik 2026-12-05: dosen juga mengajukan).
+// Dosen atau admin prodi mengajukan PDF (judul, catatan); dosen melihat ajuannya sendiri, admin semua ajuan;
+// Kaprodi aktif menerima email, membubuhkan tanda tangan di peramban; hasil menimpa PDF ajuan; pengaju menerima email dan
+// mengunduhnya untuk langkah di luar sistem. 272 (pemilik 2026-12-08): tanda tangan = QR (verifikasi-ttd.html) dengan nama dan
+// tanggal di sampingnya; kode verifikasi + nomor halaman di kaki setiap halaman. Spesimen gambar tidak dipakai lagi.
+// Pemilik 2026-12-08: QR tanda tangan 20 mm; paraf = QR 15 mm yang diklik Kaprodi (mis. di samping tanda tangan Dekan).
+// Berkas yang sudah diputuskan dihapus otomatis dari Drive setelah lama simpan (pengaturan ttd_dokumen_simpan_hari).
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { appsScript } from './pengajuan-mhs.js?v=a1351d4d';
+import { bubuhkanGambar, bubuhkanKaki, matriksQR, pngTandaTangan, QR_TTD_MM, QR_PARAF_MM, UKURAN_GAMBAR } from './stempel-pdf.js?v=f9953f94';
+import { catatSidik, b64KeBytes } from './sidik-pdf.js?v=18055785';
+import { STATUS_TTD, SIMPAN_HARI_AWAL, tanggalHapus, periksaAjuan, barisQR, teksKaki, isiQrTtd, ECC_QR_TTD } from './tanda-tangan.js?v=b17de87d';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const sb = createClient(window.SB_URL, window.SB_KEY);
+const sesi = async () => (await sb.auth.getSession()).data.session?.access_token;
+const waktu = iso => (iso ? new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const tgl = iso => (iso ? new Date(String(iso).slice(0, 10) + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+const keB64 = berkas => new Promise((ok, no) => { const r = new FileReader();
+  r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(new Error('Berkas gagal dibaca.')); r.readAsDataURL(berkas); });
+const TAB = [['menunggu', 'Menunggu'], ['ditandatangani', 'Sudah ditandatangani'], ['dikembalikan', 'Dikembalikan'], ['dibatalkan', 'Dibatalkan'], ['', 'Semua']];
+
+let SAYA = null, ADMIN = false, PENANDA = false, PENGAJU = false, DATA = [], ORANG = new Map(), HARI = SIMPAN_HARI_AWAL, KAPRODI = null;
+// #menunggu, #ditandatangani, ... (tautan email dan Tugas saya); #semua = tab Semua (kunci '').
+const hashAwal = location.hash.slice(1) === 'semua' ? '' : location.hash.slice(1);
+let tab = TAB.some(([k]) => k === hashAwal) ? hashAwal : 'menunggu';
+const nama = id => ORANG.get(id) || '—';
+// 268: pengaju (dosen atau admin) mengelola ajuannya sendiri; admin mengelola semua.
+const kelola = r => ADMIN || (SAYA && r.diajukan_oleh === SAYA.id);
+
+function kerangka(){
+  $('isi').innerHTML = `
+    ${PENGAJU ? `<div class="kartu"><h2>Ajukan dokumen untuk ditandatangani</h2>
+      <p class="ket">PDF diunggah ke Drive prodi (privat) dan ${KAPRODI ? `<b>${esc(KAPRODI)}</b> (Kaprodi aktif)` : 'Kaprodi aktif'} melihatnya di Tugas saya.
+        Setelah ditandatangani, unduh PDF-nya di sini. Email kabar dikirim hanya bila penerima belum membuka ruang kerja dalam 4 jam (jam kerja). Berkas dihapus otomatis ${HARI} hari setelah ditandatangani,
+        dikembalikan, atau dibatalkan.</p>
+      <div class="isian">
+        <label for="aJudul">Judul</label><input type="text" id="aJudul" maxlength="200" placeholder="mis. Surat tugas penelitian Dr. X">
+        <label for="aCatatan">Catatan untuk Kaprodi</label><textarea id="aCatatan" maxlength="2000" placeholder="Opsional, mis. tanda tangan di halaman 3 di atas nama Kaprodi"></textarea>
+        <label for="aBerkas">Berkas PDF</label><input type="file" id="aBerkas" accept="application/pdf,.pdf">
+        <span>Mendesak</span><label class="desak"><input type="checkbox" id="aDesak"> Email ke Kaprodi dikirim seketika (juga di luar jam kerja), dan email hasilnya ke Anda juga seketika.
+          Tanpa centang: email hanya bila Kaprodi belum membuka ruang kerja dalam 4 jam (jam kerja).</label>
+        <span></span><span><button class="b utama" type="button" id="aKirim">Ajukan ke Kaprodi</button> <span class="msg" id="aMsg" role="status"></span></span>
+      </div></div>` : ''}
+    ${PENANDA ? `<div class="kartu"><h2>Tanda tangan QR</h2>
+      <p class="ket">Sesuai kesepakatan dosen, tanda tangan dan paraf berupa QR. Tekan <b>Tanda tangani</b> pada dokumen, pilih <b>Tanda tangan</b> atau
+        <b>Paraf</b>, lalu klik tempatnya (boleh lebih dari satu). Paraf dipakai bila dokumen ditandatangani pejabat lain, misalnya di samping tanda tangan Dekan.
+        QR membuka halaman verifikasi berisi nama Anda, jabatan, tanggal dan jam, judul dokumen, dan bentuknya (tanda tangan atau paraf).
+        Kode verifikasi dan nomor halaman dicetak otomatis di kaki setiap halaman. Tidak perlu mengunggah gambar tanda tangan.</p></div>` : ''}
+    <div class="kartu"><h2>${ADMIN || PENANDA ? 'Dokumen' : 'Ajuan saya'}</h2>
+      <div class="tab" role="group" aria-label="Status">${TAB.map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${k === tab}">${l} <span data-n="${k}"></span></button>`).join('')}</div>
+      <div id="daftar"></div></div>
+    ${ADMIN ? `<div class="kartu"><h2>Lama simpan berkas</h2>
+      <p class="ket">Berkas yang sudah ditandatangani, dikembalikan, atau dibatalkan dihapus dari Drive prodi (ke Sampah) setelah sekian hari;
+        judul dan riwayatnya tetap tercatat (hanya di tab <b>Semua</b>). Unduh hasilnya sebelum tanggal itu. Tombol <b>Hapus berkas</b> di tiap dokumen
+        menghapusnya sekarang dengan cara yang sama. Google mengosongkan Sampah Drive sendiri setelah 30 hari.</p>
+      <div class="saring"><label>Hari <input type="number" id="hari" min="7" max="365" value="${HARI}" style="width:90px"></label>
+        <button class="b" type="button" id="hariSimpan">Simpan</button><span class="msg" id="hariMsg" role="status"></span></div></div>` : ''}`;
+  $('isi').querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, '', '#' + (tab || 'semua')); gambar(); }; });
+  $('daftar').addEventListener('click', klik);
+  if (PENGAJU) $('aKirim').onclick = ajukan;
+  if (ADMIN) $('hariSimpan').onclick = aturHari;
+}
+
+function htmlItem(r){
+  const hapus = tanggalHapus(r, HARI);
+  const baris = [['Berkas', esc(r.nama_berkas)], ['Diajukan', `${waktu(r.diajukan)} oleh ${esc(nama(r.diajukan_oleh))}`],
+    r.catatan ? ['Catatan pengaju', esc(r.catatan)] : null,
+    r.diputuskan ? [STATUS_TTD[r.status] || r.status, `${waktu(r.diputuskan)} oleh ${esc(nama(r.diputuskan_oleh))}`
+      + (r.status === 'ditandatangani' ? ` (${r.jumlah_ttd || 0} tanda tangan${r.jumlah_paraf ? `, ${r.jumlah_paraf} paraf` : ''})` : '')] : null,
+    r.catatan_penanda ? ['Alasan dikembalikan', esc(r.catatan_penanda)] : null,
+    r.status === 'ditandatangani' ? ['Diunduh pengaju', r.diunduh ? waktu(r.diunduh) : 'belum'] : null,
+    r.dihapus ? ['Berkas', r.dihapus_oleh ? `dihapus ${waktu(r.dihapus)} oleh ${esc(nama(r.dihapus_oleh))}` : `dihapus otomatis ${waktu(r.dihapus)}`]
+      : hapus ? ['Dihapus otomatis', tgl(hapus)] : null].filter(Boolean);
+  const tanda = PENANDA && r.status === 'menunggu';
+  return `<div class="item ${esc(r.status)}" data-id="${esc(r.id)}"><div class="kepala">
+      <span class="lencana ${esc(r.status)}">${esc(STATUS_TTD[r.status] || r.status)}</span>${r.mendesak ? '<span class="lencana mendesak">Mendesak</span>' : ''}<span>#${esc(r.id)}</span></div>
+    <div class="judul">${esc(r.judul)}</div>
+    <dl>${baris.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    <div>${tanda ? '<button class="b utama" type="button" data-aksi="tanda">Tanda tangani</button>' : ''}
+      ${r.url ? `<button class="b${kelola(r) && r.status === 'ditandatangani' ? ' utama' : ''}" type="button" data-aksi="unduh">${r.status === 'ditandatangani' ? 'Unduh PDF bertanda tangan' : 'Unduh PDF'}</button>` : ''}
+      ${kelola(r) && r.status === 'menunggu' ? '<button class="b" type="button" data-aksi="batal">Batalkan ajuan</button>' : ''}
+      ${kelola(r) && r.url ? '<button class="b" type="button" data-aksi="hapus">Hapus berkas</button>' : ''}</div>
+    ${tanda ? `<div class="kembali"><textarea data-k="catatan" maxlength="2000" aria-label="Alasan dikembalikan"
+        placeholder="Kembalikan tanpa menandatangani: tulis alasannya untuk pengaju (mis. lampiran kurang)"></textarea>
+      <button class="b" type="button" data-aksi="kembali">Kembalikan</button></div>` : ''}
+    <span class="msg" role="status"></span></div>`;
+}
+
+function gambar(){
+  $('isi').querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
+  // Pemilik 2026-12-04 ("kan sudah dihapus?"): dokumen yang berkasnya sudah dihapus keluar dari tab status; tetap tercatat di Semua.
+  const diTab = (r, k) => !k || (r.status === k && !r.dihapus);
+  TAB.forEach(([k]) => { const n = DATA.filter(r => diTab(r, k)).length, el = $('isi').querySelector(`[data-n="${k}"]`); if (el) el.textContent = n ? `(${n})` : ''; });
+  const xs = DATA.filter(r => diTab(r, tab));
+  $('daftar').innerHTML = xs.map(htmlItem).join('') || `<p class="kosong">${DATA.length ? 'Tidak ada dokumen dengan status ini.' : 'Belum ada dokumen yang diajukan.'}</p>`;
+}
+
+function unduhB64(x, nama){
+  const bin = atob(x.data), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([u8], { type: x.mime || 'application/pdf' })); a.download = nama || x.name || 'dokumen.pdf';
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+async function klik(ev){
+  const t = ev.target.closest('[data-aksi]'); if (!t) return;
+  const el = t.closest('.item'), r = DATA.find(x => String(x.id) === el.dataset.id), m = el.querySelector('.msg');
+  const lapor = (k, s) => { m.className = 'msg' + (k ? ' ' + k : ''); m.textContent = s; };
+  t.disabled = true;
+  try {
+    if (t.dataset.aksi === 'unduh') {
+      lapor('', 'Mengunduh…');
+      const x = await appsScript({ kind: 'ttd_buka', token: await sesi(), id: r.id });
+      unduhB64(x, r.nama_berkas);
+      if (kelola(r) && r.status === 'ditandatangani' && !r.diunduh) { await sb.rpc('ttd_dokumen_diunduh', { p_id: r.id }); await muat(); return; }
+      lapor('ok', 'Terunduh.');
+    } else if (t.dataset.aksi === 'batal') {
+      if (!confirm(`Batalkan ajuan "${r.judul}"? Berkasnya dihapus otomatis ${HARI} hari lagi.`)) return;
+      const { error } = await sb.rpc('ttd_dokumen_batalkan', { p_id: r.id });
+      if (error) throw new Error(error.message);
+      await muat();
+    } else if (t.dataset.aksi === 'hapus') {   // 255: sekarang, tanpa menunggu hapus otomatis
+      if (!confirm(`Hapus berkas "${r.nama_berkas}" dari Drive prodi sekarang?${r.status === 'menunggu' ? ' Ajuan ini ikut dibatalkan.' : ''}`
+        + `${r.status === 'ditandatangani' && !r.diunduh ? ' PDF bertanda tangan belum pernah diunduh.' : ''} Judul dan riwayatnya tetap tercatat.`)) return;
+      lapor('', 'Menghapus…');
+      await appsScript({ kind: 'ttd_hapus', token: await sesi(), id: r.id });
+      await muat();
+    } else if (t.dataset.aksi === 'kembali') {
+      const catatan = el.querySelector('[data-k=catatan]').value.trim();
+      if (catatan.length < 5) throw new Error('Tulis alasan dikembalikan untuk pengaju (paling sedikit 5 huruf).');
+      lapor('', 'Mengembalikan…');
+      await appsScript({ kind: 'ttd_kembalikan', token: await sesi(), id: r.id, catatan });
+      await muat();
+    } else if (t.dataset.aksi === 'tanda') {
+      // 272: kode disiapkan dulu (QR memuat alamat verifikasinya); sah saat ttd_simpan -> ttd_dokumen_tandai.
+      lapor('', 'Menyiapkan tanda tangan QR…');
+      const { data: q, error } = await sb.rpc('ttd_dokumen_kode', { p_id: r.id });
+      if (error) throw new Error(/ttd_dokumen_kode|schema cache/.test(error.message) ? 'Patch 272 (tanda tangan QR) belum dijalankan di Supabase.' : error.message);
+      const mq = await matriksQR(isiQrTtd(q.kode, location.href), ECC_QR_TTD);
+      const kini = new Date().toISOString();
+      const ttd = pngTandaTangan(mq, barisQR(q.nama, kini)), paraf = pngTandaTangan(mq, ['Paraf', q.nama]);
+      // Lebar awal = QR tepat QR_TTD_MM / QR_PARAF_MM (uji cetak pemilik 2026-12-08); tidak bisa dikecilkan di bawahnya.
+      const ukur = (mm, g, maks) => { const awal = Math.round(mm / 10 / g.porsiQR * 10) / 10; return { min: awal, max: Math.max(awal * 2, maks), awal }; };
+      const ukuran = { ttd: ukur(QR_TTD_MM, ttd, UKURAN_GAMBAR.ttd.max), paraf: ukur(QR_PARAF_MM, paraf, UKURAN_GAMBAR.paraf.max) };
+      const token = await sesi();
+      lapor('', '');
+      const ok = await bubuhkanGambar({ judul: `Tanda tangani: ${r.judul}`, ket: r.catatan ? `Catatan pengaju: ${r.catatan}.` : '',
+        spesimen: { ttd, paraf }, ukuran, tombol: 'Simpan dokumen bertanda tangan QR',
+        olah: (pdf, L) => bubuhkanKaki(pdf, L, (i, n) => teksKaki(q.kode, i, n)),   // kode verifikasi + nomor halaman
+        ambil: () => appsScript({ kind: 'ttd_buka', token, id: r.id }),
+        simpan: async (data, n) => { await catatSidik(sb, 'ttd', q.kode, b64KeBytes(data));   // 273
+          await appsScript({ kind: 'ttd_simpan', token, id: r.id, data, ttd: n.ttd, paraf: n.paraf }); } });
+      if (ok) { tab = 'ditandatangani'; await muat(); }
+    }
+  } catch (e) { lapor('buruk', e.message || String(e)); }
+  finally { if (t.isConnected) t.disabled = false; }
+}
+
+async function ajukan(){
+  const lapor = (k, s) => { $('aMsg').className = 'msg' + (k ? ' ' + k : ''); $('aMsg').textContent = s; };
+  const judul = $('aJudul').value.trim(), catatan = $('aCatatan').value.trim(), berkas = $('aBerkas').files[0], mendesak = $('aDesak').checked;
+  const g = periksaAjuan({ judul, berkas });
+  if (g) return lapor('buruk', g);
+  $('aKirim').disabled = true; lapor('', 'Mengunggah…');
+  try {
+    const x = await appsScript({ kind: 'ttd_ajukan', token: await sesi(), judul, catatan, mendesak, filename: berkas.name, data: await keB64(berkas) });
+    $('aJudul').value = ''; $('aCatatan').value = ''; $('aBerkas').value = ''; $('aDesak').checked = false;
+    tab = 'menunggu'; await muat();
+    // 261 (hemat kuota email): email ke Kaprodi ditunda 4 jam dan dilewati bila Kaprodi sudah membuka ruang kerja.
+    // 262: Mendesak = email seketika; gagal (kuota habis) -> dikirim pada putaran per jam berikutnya.
+    lapor('ok', x.kabar === 'seketika' ? 'Diajukan sebagai MENDESAK; email sudah terkirim ke Kaprodi.'
+      : mendesak ? 'Diajukan sebagai MENDESAK, tetapi email belum terkirim (kuota email habis); dicoba lagi dalam satu jam. Kabari Kaprodi langsung bila perlu.'
+      : 'Diajukan. Dokumen tampil di Tugas saya Kaprodi; email dikirim bila dalam 4 jam (jam kerja) Kaprodi belum membuka ruang kerja.');
+  } catch (e) { lapor('buruk', e.message || String(e)); }
+  finally { $('aKirim').disabled = false; }
+}
+
+async function aturHari(){
+  const m = $('hariMsg'), v = +$('hari').value;
+  const { error } = await sb.rpc('ttd_atur_simpan', { p_hari: v });
+  m.className = 'msg ' + (error ? 'buruk' : 'ok'); m.textContent = error ? error.message : 'Tersimpan.';
+  if (!error) { HARI = v; gambar(); }
+}
+
+async function muat(){
+  const { data, error } = await sb.from('ttd_dokumen').select('*').order('diajukan', { ascending: false });
+  if (error) throw new Error(/ttd_dokumen/.test(error.message) ? 'Tabel belum ada: jalankan supabase/instal-lengkap.sql.' : error.message);
+  DATA = data || [];
+  const ids = [...new Set(DATA.flatMap(r => [r.diajukan_oleh, r.diputuskan_oleh]).filter(Boolean))].filter(id => !ORANG.has(id));
+  if (ids.length) {
+    const { data: ds } = await sb.from('dosen').select('id,nama,nama_gelar').in('id', ids);
+    for (const d of ds || []) ORANG.set(d.id, d.nama_gelar || d.nama);
+  }
+  gambar();
+}
+
+async function mulai(){
+  SAYA = await gerbang(sb);
+  if (!SAYA) return;
+  $('hSub').textContent = `Masuk sebagai ${SAYA.nama}`;
+  ADMIN = SAYA.peran === 'admin';
+  PENANDA = (SAYA.koordinator || []).includes('kaprodi');
+  PENGAJU = ADMIN || PENANDA || SAYA.peran === 'dosen';   // 268: dosen juga mengajukan (pemilik 2026-12-05)
+  const [h, k] = await Promise.all([sb.rpc('ttd_simpan_hari'), PENGAJU ? sb.rpc('pejabat_aktif', { p_jabatan: 'kaprodi' }) : null]);
+  if (!h.error && h.data) HARI = +h.data;
+  if (k?.data) { const { data: d } = await sb.from('dosen').select('nama,nama_gelar').eq('id', k.data); KAPRODI = d?.[0] ? d[0].nama_gelar || d[0].nama : null; }
+  kerangka();
+  await muat();
+}
+mulai().catch(e => { $('isi').innerHTML = `<p class="kosong">Gagal memuat: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

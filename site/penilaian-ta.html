@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
@@ -51,12 +51,31 @@
   .ubah-komp{border:1px solid var(--line);background:var(--panel);padding:10px 12px;margin:8px 0}
   .ubah-komp .atas{display:grid;grid-template-columns:1fr 110px auto;gap:8px;align-items:end}
   .ubah-komp label{font-size:12.5px;color:var(--muted);display:block}
+  .cpl-pilih{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:8px 0 4px}
+  .ubah-komp .cpl-pilih label{display:inline-flex;align-items:center;gap:4px;font-size:13.5px;color:inherit}
   .ubah-komp input{width:100%}
   .ubah-komp .ur{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 10px;margin-top:6px}
   .angka-atur{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
   .angka-atur label{font-size:12.5px;color:var(--muted)} .angka-atur input{width:90px;display:block;font-family:var(--mono)}
   @media(max-width:760px){.lebar-tabel{overflow-x:auto} .komp{grid-template-columns:1fr} .ubah-komp .atas,.ubah-komp .ur{grid-template-columns:1fr}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="tab-seksi.js?v=d07b7105">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="penilaian-ta.js?v=6f731839">
+<link rel="modulepreload" href="nilai-cpl.js?v=d3c56d0a">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="bimbingan-ta.js?v=bd122bd8">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -65,7 +84,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -89,11 +109,14 @@ addEventListener('error', function (e) {
 //   * form penilaian diubah koordinator TA/admin; tiap simpan = versi baru, jadwal yang sudah dinilai tetap memakai versinya.
 // Hitungan di layar dari penilaian-ta.js; yang berlaku saat menetapkan dihitung ulang di Supabase (ta_nilai_hitung).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { punya } from './koordinator.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { pasangTab } from './tab-seksi.js?v=d07b7105';   // susunan bertab (pemilik 2026-11-25)
+import { punya } from './koordinator.js?v=297d7de1';
 import { TAHAP_NILAI, labelTahap, PERAN_NILAI, HASIL_LABEL, TINGKAT_AWAL, angka, bulat, bobotBagian, cekNilai, totalNilai, rekapNilai,
-         cekRubrik, tingkatDari, labelTingkat, htmlBA, lembarSiup, lembarKomponenSiup, lembarSiupPeran, csvSiup } from './penilaian-ta.js?v=2026-11-25-65047c';
-import { SHEETJS } from './nilai-cpl.js?v=2026-11-25-65047c';
+         cekRubrik, tingkatDari, labelTingkat, htmlBA, lembarSiup, lembarKomponenSiup, lembarSiupPeran, csvSiup,
+         capaianCPL, capaianHtml, TAHAP_CPL } from './penilaian-ta.js?v=6f731839';
+import { SHEETJS } from './nilai-cpl.js?v=d3c56d0a';
+import { appsScript, teksKabarMhs } from './pengajuan-mhs.js?v=a1351d4d';   // 251: kabar hasil ke mahasiswa
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -107,6 +130,7 @@ const persen = x => String(bulat(x)).replace('.', ',');
 let SAYA = null, KOOR = false, JADWAL = [], NILAI_SAYA = new Map(), ADA_NILAI = new Set(), RUBRIK = [], INFO = {};
 let SARING = 'perlu', BUKA = 0, REKAP = null, PENILAI = '';   // PENILAI: '' = saya; 'nidn:<x>' / 'luar' = atas nama (koordinator)
 let TAHAP_FORM = 'seminar_proposal', UBAH = null;                // UBAH: salinan form yang sedang disunting
+let CPL = [], CPL_TA = new Set();   // 181: CPL kurikulum MK Tugas Akhir yang aktif; CPL_TA = CPL yang dipikul MK itu (peta MK-CPL)
 
 const diPanel = j => SAYA.nidn && ((j.pembimbing || []).includes(SAYA.nidn) || (j.penguji || []).includes(SAYA.nidn));
 const peranSaya = j => (j.pembimbing || []).includes(SAYA.nidn) ? 'pembimbing' : (j.penguji || []).includes(SAYA.nidn) ? 'penguji' : null;
@@ -151,7 +175,7 @@ async function muatDaftar(){
     sb.from('ta_nilai').select('jadwal_id,penilai_nidn,bagian,total')]);
   if (jq.error) throw new Error(jq.error.message);
   if (nq.error) throw new Error(/ta_nilai/.test(nq.error.message) ? 'Penilaian belum dipasang: jalankan supabase/instal-lengkap.sql.' : nq.error.message);
-  JADWAL = jq.data || [];
+  JADWAL = (jq.data || []).filter(j => !j.riwayat);   // 187: riwayat daftar yudisium tidak dinilai di situs
   NILAI_SAYA = new Map();
   for (const n of nq.data || []) if (SAYA.nidn && n.penilai_nidn === SAYA.nidn)
     NILAI_SAYA.set(n.jadwal_id, { ...(NILAI_SAYA.get(n.jadwal_id) || {}), [n.bagian || 'seminar']: n.total });
@@ -247,7 +271,10 @@ function htmlRekap(r){
       ${kotak(h.rata_bimbingan ?? layar.rataBimbingan, 'rata-rata proses bimbingan', w.bimbingan)}
       <div><b>${angka(akhir)}</b><span>nilai akhir (batas lulus ${angka(r.batas_lulus)})</span></div></div>
     ${kurang.length && !j.ba_ditetapkan ? `<p class="ket">Belum menilai: ${kurang.map(k => esc(k.nama) + ' ('
-      + (k.bagian === 'bimbingan' ? 'proses bimbingan' : esc(PERAN_NILAI[k.peran].toLowerCase())) + ')').join(', ')}.</p>` : ''}`;
+      + (k.bagian === 'bimbingan' ? 'proses bimbingan' : esc(PERAN_NILAI[k.peran].toLowerCase())) + ')').join(', ')}.</p>` : ''}
+    ${j.tahap === TAHAP_CPL ? capaianHtml(capaianCPL({ rubrik: r, panel: REKAP.panel || [], nilai: nilai.filter(n => n.di_panel !== false),
+      penguji_luar: j.penguji_luar }), INFO.cpl, '').replace('<h2>', '<h3>').replace('</h2>', '</h3>')
+      .replace('<table class="">', '<div class="lebar-tabel"><table>').replace('</table>', '</table></div><p class="ket">Capaian CPL = rata-rata berbobot nilai komponen bertanda CPL itu (bobot bagian × bobot komponen). Tanda CPL diatur di Form penilaian.</p>') : ''}`;
 }
 
 function htmlTetapkan(r){
@@ -352,7 +379,14 @@ function pasangDetail(r, kunci){
       p_catatan_revisi: h === 'lulus_revisi' ? $('tCatatan').value : null });
     tetap.disabled = false;
     if (error) return tulis('mTetap', 'err', error.message);
+    // 251: mahasiswa dikabari hasil seminar/sidang (pengajuan dari jadwal ini; jadwal tanpa pengajuan dilewati).
+    let kabar = '';
+    try { const r = await appsScript({ kind: 'mhs_kabari', token: (await sb.auth.getSession()).data.session?.access_token, jadwal_id: BUKA,
+            peristiwa: 'hasil', catatan: '' });
+          kabar = teksKabarMhs(r) ? 'Berita acara ditetapkan.' + teksKabarMhs(r) : ''; }
+    catch (e) { kabar = 'Berita acara ditetapkan; email ke mahasiswa gagal (' + e.message + ').'; }
     await muatDaftar(); await buka(BUKA, false);
+    if (kabar) tulis('mTetap', 'ok', kabar);
   };
   const bk = $('tBuka');
   if (bk) bk.onclick = async () => {
@@ -365,7 +399,7 @@ function pasangDetail(r, kunci){
 // ---------- Form penilaian (koordinator TA/admin menyunting; staf lain membaca) ----------
 // Dua daftar komponen: 'komponen' (nilai seminar/sidang, penguji dan pembimbing) dan 'komponen_bimbingan' (proses bimbingan).
 const GRUP = [['komponen', 'Komponen nilai seminar/sidang (penguji dan pembimbing)'], ['komponen_bimbingan', 'Komponen nilai proses bimbingan (pembimbing)']];
-const salinK = xs => (xs || []).map(k => ({ ...k, uraian: [...(k.uraian || ['', '', '', ''])] }));
+const salinK = xs => (xs || []).map(k => ({ ...k, uraian: [...(k.uraian || ['', '', '', ''])], ...(k.cpl ? { cpl: [...k.cpl] } : {}) }));
 const salin = r => ({ komponen: salinK(r?.komponen), komponen_bimbingan: salinK(r?.komponen_bimbingan),
   bobot_penguji: +(r?.bobot_penguji ?? 40), bobot_bimbingan: +(r?.bobot_bimbingan ?? 0), batas_lulus: +(r?.batas_lulus ?? 55),
   tingkat: (r?.tingkat || TINGKAT_AWAL).map(Number), catatan: '' });
@@ -375,9 +409,14 @@ function kodeBaru(label, ada){
   while (ada.has(k)) k = `${dasar.slice(0, 16)}_${i++}`;
   return k;
 }
-const tabelForm = (xs, lt) => `<div class="lebar-tabel"><table><thead><tr><th>Komponen</th><th class="n">Bobot</th>${lt.map(l => `<th>${esc(l)}</th>`).join('')}</tr></thead>
-  <tbody>${xs.map(k => `<tr><td><b>${esc(k.label)}</b></td><td class="n">${persen(k.bobot)} %</td>
-    ${(k.uraian || []).map(u => `<td class="ket">${esc(u)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const tabelForm = (xs, lt) => { const cpl = xs.some(k => (k.cpl || []).length);   // 181: kolom CPL bila ada tanda
+  return `<div class="lebar-tabel"><table><thead><tr><th>Komponen</th><th class="n">Bobot</th>${cpl ? '<th>CPL</th>' : ''}${lt.map(l => `<th>${esc(l)}</th>`).join('')}</tr></thead>
+  <tbody>${xs.map(k => `<tr><td><b>${esc(k.label)}</b></td><td class="n">${persen(k.bobot)} %</td>${cpl ? `<td>${esc((k.cpl || []).join(', ') || '–')}</td>` : ''}
+    ${(k.uraian || []).map(u => `<td class="ket">${esc(u)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; };
+// 181: kotak centang CPL per komponen (hanya form sidang akhir; capaian CPL dihitung dari sidang akhir). * = bukan CPL MK Tugas Akhir.
+const pilihCpl = k => TAHAP_FORM !== TAHAP_CPL || !CPL.length ? '' : `<div class="cpl-pilih"><span class="ket">CPL:</span>${CPL.map(c =>
+  `<label title="${esc(c.rumusan)}"><input type="checkbox" data-cpl="${esc(c.kode)}"${(k.cpl || []).includes(c.kode) ? ' checked' : ''}> ${esc(c.kode)}${
+    CPL_TA.size && !CPL_TA.has(c.kode) ? '<sup>*</sup>' : ''}</label>`).join('')}</div>`;
 
 function gambarForm(){
   const r = terbaru(TAHAP_FORM), riwayat = RUBRIK.filter(x => x.tahap === TAHAP_FORM).sort((a, b) => b.versi - a.versi);
@@ -417,7 +456,9 @@ function gambarForm(){
           <label>Bobot (%)<input type="number" data-f="bobot" min="0.01" max="100" step="0.01" value="${k.bobot}"></label>
           <span><button type="button" class="b kecil dua" data-naik="${g}:${i}"${i ? '' : ' disabled'} aria-label="Naikkan">↑</button>
             <button type="button" class="b kecil bahaya" data-buang="${g}:${i}">Hapus</button></span></div>
+        ${pilihCpl(k)}
         <div class="ur">${[0, 1, 2, 3].map(n => `<label>${esc(lt[n])}<textarea data-u="${n}" maxlength="600">${esc(k.uraian[n] || '')}</textarea></label>`).join('')}</div></div>`).join('')}
+      ${g === 'komponen_bimbingan' && TAHAP_FORM === TAHAP_CPL && CPL_TA.size ? `<p class="ket">* bukan CPL yang dipikul MK Tugas Akhir di peta MK-CPL (${esc([...CPL_TA].join(', '))}).</p>` : ''}
       <div class="baris-tombol"><button type="button" class="b dua kecil" data-tambah="${g}">Tambah komponen</button>
         <span class="ket">Jumlah bobot: <b id="uJumlah_${g}">${jumlah(g)}</b> % (harus 100${g === 'komponen_bimbingan' ? ' bila bobot proses bimbingan lebih dari 0' : ''})</span></div>`).join('')}
     <label class="ket" for="uCatatan">Catatan perubahan <span>(opsional; tampil di riwayat versi)</span></label>
@@ -435,6 +476,7 @@ function bacaUbah(){
       k.label = el.querySelector('[data-f=label]').value;
       k.bobot = el.querySelector('[data-f=bobot]').value === '' ? NaN : +el.querySelector('[data-f=bobot]').value;
       k.uraian = [0, 1, 2, 3].map(n => el.querySelector(`[data-u="${n}"]`).value.trim());
+      if (el.querySelector('[data-cpl]')) k.cpl = [...el.querySelectorAll('[data-cpl]:checked')].map(x => x.dataset.cpl);   // 181
       if (!k.kode) { k.kode = kodeBaru(k.label, ada); ada.add(k.kode); }
     });
   }
@@ -465,7 +507,7 @@ function pasangUbah(){
     bacaUbah();
     const g = cekRubrik(UBAH);
     if (g.length) return tulis('mForm', 'err', g[0]);
-    const bersih = xs => xs.map(({ kode, label, bobot, uraian }) => ({ kode, label: label.trim(), bobot, uraian }));
+    const bersih = xs => xs.map(({ kode, label, bobot, uraian, cpl }) => ({ kode, label: label.trim(), bobot, uraian, ...((cpl || []).length ? { cpl } : {}) }));
     $('uSimpan').disabled = true;
     const { data, error } = await sb.rpc('ta_rubrik_simpan', { p_tahap: TAHAP_FORM, p_komponen: bersih(UBAH.komponen),
       p_bobot_penguji: UBAH.bobot_penguji, p_batas_lulus: UBAH.batas_lulus, p_tingkat: UBAH.tingkat, p_catatan: UBAH.catatan,
@@ -476,6 +518,24 @@ function pasangUbah(){
     tulis('mForm', 'ok', `Tersimpan sebagai versi ${data}.`);
     if (BUKA) await buka(BUKA, false);
   };
+}
+
+// 181: daftar CPL untuk tanda komponen form dan rumusan di rekap/berita acara. MK Tugas Akhir = MK aktif bernama "Tugas Akhir".
+async function muatCpl(){
+  try {
+    const m = await sb.from('ref_mata_kuliah').select('kurikulum,kode,nama').eq('aktif', true).ilike('nama', 'tugas akhir');
+    let ta = (m.data || []).find(x => /^tugas akhir$/i.test(String(x.nama).trim())) || (m.data || [])[0];
+    if (!ta) {   // tanpa MK Tugas Akhir: CPL kurikulum MK aktif, tanpa penanda CPL MK
+      const a = await sb.from('ref_mata_kuliah').select('kurikulum').eq('aktif', true).limit(1);
+      if (!(a.data || []).length) return;
+      ta = { kurikulum: a.data[0].kurikulum, kode: null };
+    }
+    const [c, p] = await Promise.all([sb.from('ref_cpl').select('kode,rumusan,urutan').eq('kurikulum', ta.kurikulum),
+      ta.kode ? sb.from('ref_mk_cpl').select('cpl').eq('kurikulum', ta.kurikulum).eq('kode_mk', ta.kode) : Promise.resolve({ data: [] })]);
+    CPL = (c.data || []).sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0) || String(a.kode).localeCompare(String(b.kode)));
+    CPL_TA = new Set((p.data || []).map(x => x.cpl));
+    INFO.cpl = Object.fromEntries(CPL.map(x => [x.kode, x.rumusan]));
+  } catch (e) { CPL = []; }
 }
 
 async function muatRubrik(){
@@ -588,10 +648,12 @@ async function mulai(){
   if (!SAYA) return;
   KOOR = SAYA.peran === 'admin' || punya(SAYA, 'koordinator_ta');
   $('hSub').textContent = `Masuk sebagai ${SAYA.nama}${KOOR ? ' · koordinator TA/admin' : ''}`;
-  const D = await fetch('data.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
-  INFO = { prodi: D.prodi, institusi: D.institusi };
-  await muatRubrik();
-  await muatDaftar();
+  // Kecepatan (2026-12-03, tahap 2): data.json, rubrik, CPL, daftar, dan nama dosen (SIUP) dimuat bersamaan (dulu berurutan).
+  INFO = {};
+  const pDosen = sb.from('dosen').select('nidn,nama');
+  const [D] = await Promise.all([fetch('data.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({})),
+    muatRubrik(), muatCpl(), muatDaftar()]);
+  Object.assign(INFO, { prodi: D.prodi, institusi: D.institusi });
   BOLEH_SIUP = KOOR || JADWAL.some(j => SAYA.nidn && (j.pembimbing || []).includes(SAYA.nidn));   // 179
   $('isi').innerHTML = `
     <p class="ket">Pembimbing dan penguji mengisi nilai seminar proposal, seminar kemajuan, dan sidang akhir menurut form penilaian tahapnya.
@@ -607,14 +669,14 @@ async function mulai(){
       : 'Komponen, bobot, dan uraian rubrik per tahap; diubah koordinator TA.'}</p>
     <div id="form"></div>
     ${BOLEH_SIUP ? '<h2 id="nilai-siup">Nilai untuk SIUP</h2><div id="siup"></div>' : ''}`;
+  pasangTab($('isi'));
   $('sSaring').onchange = e => { SARING = e.target.value; gambarDaftar(); };
   gambarDaftar();
   gambarForm();
   if (BOLEH_SIUP) {   // 177, 179: koordinator TA/admin atau pembimbing
-    const dq = await sb.from('dosen').select('nidn,nama');
+    const dq = await pDosen;
     DOSEN_NIDN = Object.fromEntries((dq.data || []).filter(d => d.nidn).map(d => [d.nidn, d.nama]));
     gambarSiup();
-    if (location.hash === '#nilai-siup') $('nilai-siup').scrollIntoView();
   }
   const awal = +(new URLSearchParams(location.hash.slice(1)).get('j') || 0);
   if (awal && JADWAL.some(j => j.id === awal)) await buka(awal);

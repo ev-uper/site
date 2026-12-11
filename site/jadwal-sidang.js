@@ -88,3 +88,17 @@ export function periksaWaktu({ tanggal, mulai, selesai, slot = [], sibukRapat = 
   return { bentrok: [...per].map(([id, s]) => ({ id, nama: nama(id), sebab: [...s] })).sort((a, b) => String(a.nama).localeCompare(String(b.nama))),
     tanpaNama, tidakTerbaca };
 }
+
+/**
+ * Dosen yang belum mengisi jadwal berhalangan untuk semester tanggal sidang (pemilik 2026-12-02: "ada dosen yang tidak mengisi
+ * jadwal berhalangan ... diberikan peringatan saja"). Belum = tidak ada isian mingguan semester itu, tidak ada isian tanggal atau
+ * blok kalender yang mencakup tanggal itu, dan belum menandai isiannya lengkap (berhalangan_konfirmasi). Hasil: id dosen.
+ */
+export function belumIsiBerhalangan({ peserta = [], tanggal, ta, sm, mingguan = [], tanggalan = [], rentang = [], konfirmasi = [] } = {}){
+  const ada = new Set([
+    ...mingguan.filter(r => r.tahun_akademik === ta && r.semester === sm).map(r => r.dosen_id),
+    ...tanggalan.filter(r => String(r.tanggal).slice(0, 10) === tanggal).map(r => r.dosen_id),
+    ...rentang.filter(r => String(r.mulai).slice(0, 10) <= tanggal && tanggal <= String(r.selesai || r.mulai).slice(0, 10)).map(r => r.dosen_id),
+    ...konfirmasi.filter(r => r.tahun_akademik === ta && r.semester === sm).map(r => r.dosen_id)]);
+  return [...new Set(peserta)].filter(id => !ada.has(id));
+}

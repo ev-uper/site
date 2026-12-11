@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
 <style>
   *{box-sizing:border-box}
   [hidden]{display:none !important}
@@ -36,6 +36,25 @@
   .msg{font-size:13.5px;margin-left:8px} .msg.buruk{color:var(--merah)} .msg.ok{color:var(--hijau)}
   @media(max-width:760px){.lebar-tabel{overflow-x:auto}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="pustaka-dokumen.js?v=e123ad65">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="tautan-privat.js?v=33709f7b">
+<link rel="modulepreload" href="sidik-berkas.js?v=d46cd1c6">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -44,7 +63,8 @@
   <div class="sub" id="hSub">Memuat…</div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -62,9 +82,9 @@ addEventListener('error', function (e) {
 // Penugasan koordinator (instal-lengkap.sql, pemilik 2026-11-17): admin menetapkan dosen, jabatan, periode, dan SK.
 // SK diunggah ke pustaka dokumen (jenis "sk") sehingga sekaligus menjadi bukti tata pamong. Wewenang berlaku selama periode.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { gerbang } from './menu.js?v=2026-11-25-65047c';
-import { JABATAN, labelJabatan, aktifPada } from './koordinator.js?v=2026-11-25-65047c';
-import { unggahKePustaka } from './pustaka-dokumen.js?v=2026-11-25-65047c';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { JABATAN, labelJabatan, aktifPada } from './koordinator.js?v=297d7de1';
+import { unggahKePustaka } from './pustaka-dokumen.js?v=e123ad65';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
@@ -86,7 +106,7 @@ const WEWENANG = {
 };
 // 117 (pemilik 2026-11-19): sebutan di dokumen untuk Kaprodi/Dekan, mis. "Pjs. Dekan Fakultas Perencanaan Infrastruktur".
 const BERSEBUTAN = ['kaprodi', 'dekan'];
-let SAYA = null, BARIS = [], DOSEN = [], LAB = [], SUNTING = null;
+let SAYA = null, BARIS = [], DOSEN = [], DOSEN_SEMUA = [], LAB = [], SUNTING = null;
 
 const tulis = (k, t) => { $('msg').className = 'msg ' + k; $('msg').textContent = t; };
 const opsi = (xs, v) => xs.map(([k, l]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
@@ -98,7 +118,9 @@ async function muat(){
     sb.from('laboratorium').select('id,nama').order('nama')]);
   if (k.error) throw new Error(/koordinator/.test(k.error.message) ? 'Tabel belum ada: jalankan supabase/instal-lengkap.sql.' : k.error.message);
   BARIS = k.data || [];
-  DOSEN = (d.data || []).filter(x => x.aktif && (x.dtps || ['dosen', 'pimpinan', 'admin'].includes(x.peran)));
+  // Pemilik 2026-12-02: yang bisa ditetapkan hanya dosen DTPS dan pimpinan (bukan admin/tendik atau dosen non-DTPS).
+  DOSEN_SEMUA = (d.data || []).filter(x => x.aktif);
+  DOSEN = DOSEN_SEMUA.filter(x => x.dtps === true || x.peran === 'pimpinan');
   LAB = l.data || [];
 }
 
@@ -116,7 +138,16 @@ function gambar(){
 
 function isiForm(r){
   SUNTING = r?.id || null;
-  $('f_dosen').value = r?.dosen_id || ''; $('f_jab').value = r?.jabatan || 'koordinator_ta'; $('f_lab').value = r?.laboratorium_id || '';
+  // Penugasan lama dengan dosen di luar daftar (bukan DTPS/pimpinan): tetap bisa diubah, namanya ditandai.
+  const sel = $('f_dosen');
+  sel.querySelectorAll('option[data-lama]').forEach(o => o.remove());
+  if (r?.dosen_id && !DOSEN.some(x => x.id === r.dosen_id)) {
+    const o = document.createElement('option');
+    o.value = r.dosen_id; o.dataset.lama = '1';
+    o.textContent = (DOSEN_SEMUA.find(x => x.id === r.dosen_id)?.nama || r.dosen?.nama || 'dosen lama') + ' (bukan DTPS)';
+    sel.appendChild(o);
+  }
+  sel.value = r?.dosen_id || ''; $('f_jab').value = r?.jabatan || 'koordinator_ta'; $('f_lab').value = r?.laboratorium_id || '';
   $('f_mulai').value = r?.mulai || new Date().toISOString().slice(0, 10); $('f_selesai').value = r?.selesai || '';
   $('f_sk').value = r?.nomor_sk || ''; $('f_berkas').value = ''; $('f_sebutan').value = r?.sebutan || '';
   $('judulForm').textContent = r ? 'Ubah penugasan' : 'Tetapkan koordinator';
@@ -137,7 +168,7 @@ async function simpan(akhiri = false){
     const f = [...$('f_berkas').files];
     if (f.length) {
       if (!UNGGAH) throw new Error('Layanan unggah belum disiapkan.');
-      const nama = DOSEN.find(x => x.id === isi.dosen_id)?.nama || '';
+      const nama = DOSEN_SEMUA.find(x => x.id === isi.dosen_id)?.nama || '';
       const d = await unggahKePustaka(sb, UNGGAH, { jenis: 'sk', tahun: isi.mulai.slice(0, 4), judul: `SK ${labelJabatan(isi.jabatan)} ${nama}`.slice(0, 120),
         berkas: f, oleh: SAYA.email, nomor: isi.nomor_sk, progres: s => tulis('', s) });
       isi.dokumen_id = d.id;
@@ -157,7 +188,8 @@ async function mulai(){
   await muat();
   $('isi').innerHTML = `
     <p class="ket">Koordinator membantu Kaprodi dan menggantikan admin di bidangnya; admin tetap bisa semuanya. Wewenang berlaku selama
-      periode penugasan (selesai kosong = sampai diakhiri). SK diunggah ke pustaka dokumen sebagai bukti tata pamong.</p>
+      periode penugasan (selesai kosong = sampai diakhiri). SK diunggah ke pustaka dokumen sebagai bukti tata pamong.
+      Pilihan dosen: dosen DTPS dan pimpinan.</p>
     <div id="daftar"></div>
     <div class="kotak"><b id="judulForm">Tetapkan koordinator</b>
       <div class="grid" style="margin-top:8px">

@@ -67,7 +67,7 @@ test('TAB_DATA sama dengan tab yang ada di data-prodi.html', () => {
   // patch 141; kalender akademik patch 148) bukan data LKPS/LED: tidak masuk Kelengkapan.
   const tanpa = new Set([...html.matchAll(/\{ id: '(\w+)',[^\n]*\n[^\n]*tanpaBukti: true/g)].map(m => m[1]));
   const tab = [...html.matchAll(/^  \{ id: '(\w+)', tabel: '(\w+)'/gm)].filter(m => !tanpa.has(m[1])).map(m => `${m[1]}|${m[2]}`).sort();
-  assert.deepEqual([...tanpa].sort(), ['bidang_keahlian', 'cpl', 'kalender_akademik', 'korelasi_cpl', 'mk_cpl', 'profil_lulusan', 'testimoni', 'topik_keahlian']);
+  assert.deepEqual([...tanpa].sort(), ['agenda', 'bidang_keahlian', 'cpl', 'kalender_akademik', 'korelasi_cpl', 'mk_cpl', 'profil_lulusan', 'testimoni', 'topik_keahlian']);
   assert.deepEqual(TAB_DATA.map(([id, t]) => `${id}|${t}`).sort(), tab);
 });
 

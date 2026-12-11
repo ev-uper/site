@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Daftar mahasiswa TA — Ruang kerja</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+  .wrap{max-width:1240px;margin:0 auto;padding:18px 20px 80px}
+  .kosong, .ket{color:var(--muted)} .ket{font-size:13px}
+  .saring{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:4px 0 12px;font-size:13.5px}
+  .saring select, .saring input{font:inherit;font-size:14px;padding:5px 7px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+  .saring input[type=search]{min-width:220px}
+  .ringkas{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 14px}
+  .ringkas button{font:inherit;text-align:left;background:var(--panel);border:1px solid var(--line);padding:8px 14px;cursor:pointer;color:var(--ink)}
+  .ringkas button[aria-pressed="true"]{border-color:var(--biru);box-shadow:inset 0 0 0 1px var(--biru)}
+  .ringkas b{font-family:var(--mono);font-size:20px;display:block}
+  .ringkas span{font-size:12.5px;color:var(--muted)}
+  .lebar-tabel{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);font-size:13.5px}
+  th{text-align:left;font-size:12px;color:var(--muted);font-weight:500;border-bottom:1px solid var(--line);padding:7px 9px;background:var(--bg);white-space:nowrap}
+  td{border-bottom:1px solid var(--line-soft);padding:7px 9px;vertical-align:top}
+  td.n{font-family:var(--mono);color:var(--muted)}
+  .nim{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
+  .judul{max-width:300px} .judul .ket{display:block}
+  .tag{display:inline-block;font-size:12px;padding:1px 7px;border:1px solid var(--line);background:var(--bg);line-height:1.5}
+  .tag.selesai{border-color:var(--hijau);color:var(--hijau)}
+  .tag.tunggu{border-color:var(--biru);color:var(--biru);font-weight:600}
+  .tag.mhs{color:var(--muted)}
+  .tag.buruk{border-color:var(--merah);color:var(--merah)}
+  .tahap{min-width:150px}
+  .tahap .ket{display:block;margin-top:2px}
+  button.b{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--biru);background:var(--panel);color:var(--biru);cursor:pointer;margin:0 4px 4px 0}
+  button.b.utama{background:var(--biru);color:#fff}
+  button.b:disabled{opacity:.5;cursor:default}
+  tr.isi > td{background:var(--bg);padding:10px 12px}
+  .jadwal-form{border:1px solid var(--line);background:var(--panel);padding:8px 10px;margin-bottom:8px}
+  .jadwal-form label{font-size:13.5px}
+  .jadwal-form input, .jadwal-form select{font:inherit;font-size:13.5px;padding:3px 6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+  .baris{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
+  .usulan ol{margin:2px 0 6px;padding-left:20px;font-size:13.5px}
+  .msg{font-size:13px} .msg.ok{color:var(--hijau)} .msg.buruk{color:var(--merah)}
+  .pesan{padding:6px 10px;margin:6px 0;font-size:13.5px} .pesan.ok{border-left:3px solid var(--hijau)} .pesan.buruk{border-left:3px solid var(--merah)}
+  .buruk{color:var(--merah)}
+  #mAtas{min-height:1.4em;font-size:13.5px;color:var(--hijau);margin:0 0 6px}
+</style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="pengajuan-mhs.js?v=a1351d4d">
+<link rel="modulepreload" href="ta-daftar.js?v=a877d8ea">
+<link rel="modulepreload" href="ta-jadwal-isi.js?v=63ba9a04">
+<link rel="modulepreload" href="dosen-hitung.js?v=e9557bcc">
+<link rel="modulepreload" href="pembimbing.js?v=b21b8053">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="usulan-penguji.js?v=2227a6e6">
+<link rel="modulepreload" href="cari-waktu.js?v=35fd65b4">
+<link rel="modulepreload" href="jadwal-sidang.js?v=9df2969a">
+<link rel="modulepreload" href="evaluasi-pembelajaran.js?v=31901a2f">
+<link rel="modulepreload" href="ta-koordinasi.js?v=3356cee3">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<!-- /muat-awal -->
+</head>
+<body>
+<div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
+  <div class="hero-inst" data-identitas></div>
+  <h1>Daftar mahasiswa TA</h1>
+  <div class="sub" id="hSub">Memuat…</div>
+</div></div>
+<main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
+<script>
+// Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
+addEventListener('error', function (e) {
+  if (document.getElementById('galat-muat')) return;
+  var d = document.createElement('div');
+  d.id = 'galat-muat';
+  d.style.cssText = 'margin:16px;padding:12px 14px;border:1px solid var(--merah);' +
+    'background:var(--merah-m3);color:var(--ink);font:14px/1.5 system-ui,sans-serif';
+  d.textContent = 'Halaman gagal dimuat: ' + (e.message || 'galat skrip') +
+    '. Tekan Ctrl+Shift+R untuk memuat ulang tanpa cache; bila tetap muncul, kirim pesan ini ke admin.';
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
+<script type="module">
+// Daftar mahasiswa TA (pemilik 2026-12-03): mahasiswa yang pembimbing TA-nya sudah disahkan, per semester (ganjil/genap), dengan
+// tahapan seminar/sidang. Admin prodi (juga yang bukan dosen) melihat tahapan semua mahasiswa dan mengisi jadwal serta ruang setelah
+// pembimbing menyatakan layak maju dan Koordinator TA menetapkan penguji (249). Baca: RLS pengajuan (admin, Koordinator TA,
+// pembimbing untuk mahasiswanya sendiri) dan jadwal_ta.
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { punya } from './koordinator.js?v=297d7de1';
+import { semesterTA, teksPb2Luar, judulPengajuan, appsScript, teksKabarMhs, daftarPenguji, perluCekKemiripan } from './pengajuan-mhs.js?v=a1351d4d';
+import { TAHAP_UJI, daftarTA, aktifDi, opsiSemester, ringkasTunggu, urutSemester } from './ta-daftar.js?v=a877d8ea';
+import { isiTA } from './ta-jadwal-isi.js?v=63ba9a04';
+import { calonTA } from './dosen-hitung.js?v=e9557bcc';
+import { siapkan } from './pembimbing.js?v=b21b8053';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const sb = createClient(window.SB_URL, window.SB_KEY);
+const tgl = s => s ? new Date(String(s).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+const teksSmt = s => `${s.sm} ${s.ts - 1}/${s.ts}`;
+let SAYA = null, ADMIN = false, KOOR = false, PENGAJUAN = [], JADWAL = [], DOSEN = [], CALON = [], MODEL = null, BARIS = [];
+let SARING = { smt: null, keadaan: '', cari: '' }, BUKA = null;   // BUKA = { id pengajuan, jenis: 'penguji' | 'jadwal' }
+
+// Supabase membatasi 1000 baris per permintaan: ambil bertahap.
+async function ambilSemua(buat){
+  const out = [];
+  for (let dari = 0; ; dari += 1000) {
+    const { data, error } = await buat().range(dari, dari + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if (!data || data.length < 1000) return out;
+  }
+}
+
+async function muat(){
+  const kolom = k => () => sb.from('pengajuan_mahasiswa').select(`id,jenis,nim,nama,email,status,data,pembimbing_id,dibuat,diperbarui,${k}pengajuan_riwayat(status,waktu)`)
+    .eq('jenis', 'ta').order('id');
+  const [p, j, d] = await Promise.all([
+    ambilSemua(kolom('ta_penguji,ta_penguji_luar,')).catch(e => /ta_penguji/.test(e.message) ? ambilSemua(kolom('')) : Promise.reject(e)),
+    ambilSemua(() => sb.from('jadwal_ta').select('id,pengajuan_id,nim,tahap,tanggal,jam,ruang,tautan_daring,status,hasil,pembimbing,penguji,penguji_luar').order('id')),
+    sb.from('dosen').select('id,nidn,nama,aktif,peran,dtps,tugas_belajar,tugas_belajar_mulai,tugas_belajar_selesai').order('nama')]);
+  PENGAJUAN = p; JADWAL = j;
+  DOSEN = (d.data || []).filter(x => x.aktif && x.nidn);
+  CALON = DOSEN.filter(x => calonTA(x));
+  BARIS = daftarTA(PENGAJUAN, JADWAL);
+}
+
+const nmDosen = id => DOSEN.find(x => x.id === id)?.nama || '';
+const nmNidn = n => DOSEN.find(x => x.nidn === n)?.nama || n;
+const pengajuanDari = id => PENGAJUAN.find(x => x.id === id);
+const jadwalDari = id => JADWAL.find(x => x.pengajuan_id === id) || null;
+
+const ISI = isiTA({ sb, cari: pengajuanDari, jadwalDari, dosen: () => DOSEN, calon: () => CALON, semuaJadwal: () => JADWAL, model: () => MODEL,
+  kabari: async id => {
+    try { return teksKabarMhs(await appsScript({ kind: 'mhs_kabari', token: (await sb.auth.getSession()).data.session?.access_token, pengajuan_id: id, catatan: '' })); }
+    catch (e) { return ' Email ke mahasiswa gagal (' + e.message + '); jadwal tetap terlihat di tautannya.'; }
+  },
+  selesai: async (id, teks) => {
+    const p = pengajuanDari(id);
+    BUKA = null;
+    await muat(); gambar();
+    $('mAtas').textContent = `${p ? p.nama + ' — ' + judulPengajuan(p) + ': ' : ''}${teks}`;
+  } });
+
+// Tindakan yang tersedia untuk saya pada satu tahap: [{jenis, label}].
+function tindakan(t){
+  const { p, j, keadaan: k } = t, out = [];
+  if (!p) return out;
+  const buka = p.status === 'disetujui' && j && ['terjadwal', 'ditunda'].includes(j.status);
+  if (k.kode === 'penguji' && KOOR) out.push({ jenis: 'penguji', label: 'Tetapkan penguji', utama: true });
+  if (k.kode === 'jadwal' && (ADMIN || KOOR)) out.push({ jenis: 'jadwal', label: 'Isi jadwal dan ruang', utama: ADMIN });
+  if ((k.kode === 'jadwal' || buka) && KOOR && p.status !== 'draf') out.push({ jenis: 'penguji', label: 'Ubah penguji' });
+  if (buka && (ADMIN || KOOR)) out.push({ jenis: 'jadwal', label: 'Ubah jadwal' });
+  // 251 (pemilik 2026-12-03): email koordinasi jadwal ke mahasiswa langsung dari daftar, untuk Koordinator TA dan admin.
+  if ((k.kode === 'jadwal' || buka) && (ADMIN || KOOR)) out.push({ jenis: 'koordinasi', label: 'Email koordinasi' });
+  return out;
+}
+
+const kelasTag = k => k.kode === 'selesai' ? 'selesai' : ['penguji', 'jadwal', 'pembimbing'].includes(k.kode) ? 'tunggu'
+  : ['mengulang', 'ditolak', 'batal'].includes(k.kode) ? 'buruk' : ['belum', 'draf', 'dikembalikan'].includes(k.kode) ? 'mhs' : '';
+
+function selTahap(b, kode){
+  const t = b.tahap[kode], k = t.keadaan;
+  if (k.kode === 'belum') return '<td class="tahap"><span class="ket">—</span></td>';
+  const uji = t.p && (t.p.ta_penguji?.length || t.p.ta_penguji_luar) ? daftarPenguji(kode, t.p.ta_penguji, t.p.ta_penguji_luar, nmNidn)
+    : t.j ? daftarPenguji(kode, t.j.penguji, t.j.penguji_luar, nmNidn) : [];
+  const xs = tindakan(t);
+  return `<td class="tahap"><span class="tag ${kelasTag(k)}">${esc(k.label)}</span>
+    ${uji.length ? `<span class="ket">${uji.map(x => `${esc(x.label.replace(' (ketua sidang)', ' (ketua)'))}: ${esc(x.nama)}`).join('<br>')}</span>` : ''}
+    ${xs.length ? `<div style="margin-top:4px">${xs.map(x => `<button type="button" class="b${x.utama ? ' utama' : ''}" data-buka="${t.p.id}" data-jenis="${x.jenis}">${esc(x.label)}</button>`).join('')}</div>` : ''}</td>`;
+}
+
+function saring(){
+  const s = SARING.smt, cari = SARING.cari.trim().toLowerCase();
+  return BARIS.filter(b => aktifDi(b, s)
+    && (!SARING.keadaan || TAHAP_UJI.some(([t]) => SARING.keadaan === 'lulus' ? !!b.lulus : b.tahap[t].keadaan.kode === SARING.keadaan))
+    && (!cari || `${b.nama} ${b.nim} ${b.judul} ${nmDosen(b.pembimbing_id)}`.toLowerCase().includes(cari)));
+}
+
+function gambar(){
+  const xs = saring(), semua = BARIS.filter(b => aktifDi(b, SARING.smt)), n = ringkasTunggu(semua);
+  const kotak = [['', semua.length, 'Mahasiswa TA aktif'], ['pembimbing', n.pembimbing, 'Menunggu pembimbing (layak maju)'],
+    ['penguji', n.koordinator_ta, 'Menunggu penguji (Koordinator TA)'], ['jadwal', n.admin, 'Menunggu jadwal (admin)'],
+    ['terjadwal', n.terjadwal, 'Terjadwal'], ['lulus', n.lulus, 'Lulus sidang akhir']];
+  $('ringkas').innerHTML = kotak.map(([k, v, l]) => `<button type="button" data-keadaan="${k}" aria-pressed="${SARING.keadaan === k}"><b>${v}</b><span>${esc(l)}</span></button>`).join('');
+  $('ringkas').querySelectorAll('[data-keadaan]').forEach(b => { b.onclick = () => { SARING.keadaan = b.dataset.keadaan; $('fKeadaan').value = SARING.keadaan; gambar(); }; });
+  $('tabel').innerHTML = !xs.length ? `<p class="kosong">Tidak ada mahasiswa TA untuk saringan ini.</p>`
+    : `<div class="lebar-tabel"><table><thead><tr><th>No</th><th>Mahasiswa</th><th>Judul dan pembimbing</th><th>Disahkan</th>
+        ${TAHAP_UJI.map(([, l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${xs.map((b, i) => {
+      const pb = [nmDosen(b.pembimbing_id), nmDosen(b.pembimbing_2) || teksPb2Luar(b.penetapan.data || {})].filter(Boolean);
+      const buka = BUKA && TAHAP_UJI.some(([t]) => b.tahap[t].p?.id === BUKA.id);
+      return `<tr><td class="n">${i + 1}</td><td><b>${esc(b.nama)}</b><div class="nim">${esc(b.nim)}</div></td>
+        <td class="judul">${esc(b.judul)}<span class="ket">${esc(pb.map((x, k) => `Pembimbing ${k + 1}: ${x}`).join(' · '))}</span></td>
+        <td>${esc(tgl(b.disahkan))}</td>${TAHAP_UJI.map(([t]) => selTahap(b, t)).join('')}</tr>`
+        + (buka ? `<tr class="isi"><td colspan="${4 + TAHAP_UJI.length}">${formulir()}</td></tr>` : '');
+    }).join('')}</tbody></table></div>`;
+  $('tabel').querySelectorAll('[data-buka]').forEach(b => { b.onclick = () => {
+    const id = +b.dataset.buka, jenis = b.dataset.jenis;
+    BUKA = BUKA && BUKA.id === id && BUKA.jenis === jenis ? null : { id, jenis };
+    gambar();
+    if (BUKA) document.querySelector('tr.isi')?.scrollIntoView({ block: 'nearest' });
+    if (BUKA?.jenis === 'koordinasi') document.querySelector('tr.isi [data-jd-koor]')?.click();   // pratinjau langsung dihitung
+  }; });
+  ISI.pasang($('tabel'));
+  $('jumlah').textContent = `${xs.length} dari ${semua.length} mahasiswa TA aktif pada ${teksSmt(SARING.smt)}`;
+}
+
+function formulir(){
+  const p = pengajuanDari(BUKA.id);
+  if (!p) return '';
+  if (BUKA.jenis === 'koordinasi') return ISI.htmlKoordinasi(p);
+  if (BUKA.jenis !== 'penguji' && perluCekKemiripan(p))   // 185: sidang akhir dijadwalkan sesudah cek kemiripan (dijaga trigger)
+    return `<div class="jadwal-form"><b>Cek kemiripan belum diperiksa — ${esc(p.nama)}</b>
+      <p class="ket">Sidang akhir baru bisa dijadwalkan setelah persen cek kemiripan diisi dan laporannya dicentang sudah dibuka.
+      Lakukan di <a href="pengajuan-mahasiswa.html">Pengajuan mahasiswa</a> (laporannya ada di kolom Berkas), lalu jadwalkan di sana atau di sini.</p></div>`;
+  return BUKA.jenis === 'penguji' ? ISI.htmlPenguji(p, { judul: `${p.ta_penguji?.length ? 'Ubah penguji' : 'Penguji'} — ${p.nama}, ${judulPengajuan(p)}` })
+    : ISI.htmlJadwal(p, { judul: `${jadwalDari(p.id) ? 'Ubah jadwal' : 'Jadwal dan ruang'} — ${p.nama}, ${(p.data?.tahap_ta || '').replace('_', ' ')}` })
+      + `<p class="ket">Catatan untuk mahasiswa dan pengembalian ada di <a href="pengajuan-mahasiswa.html">Pengajuan mahasiswa</a>.</p>`;
+}
+
+async function mulai(){
+  SAYA = await gerbang(sb);
+  if (!SAYA) return;
+  ADMIN = SAYA.peran === 'admin';
+  KOOR = punya(SAYA, 'koordinator_ta');
+  $('hSub').textContent = `Masuk sebagai ${SAYA.nama}`;
+  await muat();
+  const kini = semesterTA(new Date().toISOString());
+  const opsi = opsiSemester(BARIS, kini);
+  SARING.smt = kini;
+  $('isi').innerHTML = `
+    <p class="ket">Mahasiswa yang pembimbing TA-nya sudah disahkan Koordinator TA. Seorang mahasiswa tampil di tiap semester sejak disahkan
+      sampai lulus sidang akhir. Alur seminar/sidang: pembimbing menyatakan layak maju → Koordinator TA menetapkan dua penguji
+      (penguji 1 menjadi ketua sidang pada sidang akhir) → admin prodi mengisi jadwal dan ruang.
+      ${ADMIN || KOOR ? '' : 'Anda melihat mahasiswa bimbingan Anda saja.'}</p>
+    <div class="saring">
+      <label>Semester <select id="fSmt">${opsi.map(s => `<option value="${urutSemester(s)}"${urutSemester(s) === urutSemester(kini) ? ' selected' : ''}>${esc(teksSmt(s))}</option>`).join('')}</select></label>
+      <label>Keadaan <select id="fKeadaan"><option value="">Semua</option><option value="pembimbing">Menunggu pembimbing</option>
+        <option value="penguji">Menunggu penguji</option><option value="jadwal">Menunggu jadwal</option><option value="terjadwal">Terjadwal</option>
+        <option value="lulus">Lulus sidang akhir</option></select></label>
+      <input type="search" id="fCari" placeholder="Cari nama, NIM, judul, pembimbing" aria-label="Cari mahasiswa TA">
+      <span class="ket" id="jumlah"></span></div>
+    <div class="ringkas" id="ringkas"></div>
+    <p id="mAtas" role="status"></p>
+    <div id="tabel"></div>`;
+  $('fSmt').onchange = e => { const n = +e.target.value; SARING.smt = { ts: Math.floor(n / 2), sm: n % 2 ? 'Genap' : 'Ganjil' }; gambar(); };
+  $('fKeadaan').onchange = e => { SARING.keadaan = e.target.value; gambar(); };
+  $('fCari').oninput = e => { SARING.cari = e.target.value; gambar(); };
+  gambar();
+  // Usulan penguji (mesin Cari calon pembimbing TA) dimuat belakangan; hanya untuk Koordinator TA.
+  if (KOOR) fetch('data.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(d => { MODEL = d ? siapkan(d) : null; if (BUKA) gambar(); }).catch(() => {});
+}
+mulai().catch(e => { $('isi').innerHTML = `<p class="kosong">Gagal memuat: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

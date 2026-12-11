@@ -40,6 +40,11 @@ test('rencanaImpor: new code used as-is, pending code matched by name, universit
   assert.deepEqual(r.sudahAda, ['41319']);
   assert.deepEqual(r.tanpaMk, [{ kode: '', nama: 'Kimia Dasar 1' }, { kode: '99999', nama: 'Tidak ada' }]);
   assert.throws(() => rencanaImpor({ silabus: [] }, MK), /kurikulum/);
+  // Berkas silabus resmi universitas (pemilik 2026-11-26): hanya MK universitas yang diisi, MK prodi dilewati.
+  const u = rencanaImpor({ ...berkas, universitas: true }, MK, new Map());
+  assert.deepEqual(u.baris.map(b => b.kode), ['01301']);
+  assert.deepEqual(u.prodi.sort(), ['41301', '41319']);
+  assert.deepEqual(u.universitas, []);
 });
 
 test('lampiranSilabus uses the approved version, groups by semester, lists missing syllabi; draft option marks drafts', () => {

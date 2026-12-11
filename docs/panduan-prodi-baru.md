@@ -155,7 +155,7 @@ Setelah situs jalan, admin mengisi lewat situs:
    dokumen.
 4. **Daftar mata kuliah**: Data prodi, tab Mata kuliah.
 5. Dosen mengisi karya masing-masing; admin memverifikasi. Panduan pengguna
-   ada di situs: menu **Bantuan › Panduan pengguna**.
+   ada di situs: tautan **Panduan pengguna** di kanan atas bilah menu.
 
 ## 9. Pemeriksaan
 

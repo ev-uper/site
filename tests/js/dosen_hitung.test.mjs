@@ -1,7 +1,7 @@
 // Pengelompokan dosen dan hitungan akreditasi per TS (patch 154, pemilik 2026-11-22).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kelompokDosen, ampuPerTA, statusTS, hitungTS, sedangTB, batasTA, tbLewat } from '../../site/dosen-hitung.js';
+import { kelompokDosen, ampuPerTA, statusTS, hitungTS, sedangTB, batasTA, tbLewat, calonTA } from '../../site/dosen-hitung.js';
 
 const DOSEN = [
   { id: 'a', nama: 'DTPS Mengajar', kategori: 'tetap', dtps: true, peran: 'dosen', aktif: true },
@@ -93,4 +93,17 @@ test('dosenTS: DT not teaching on TS and study leave are out of 4.a; staff never
   assert.deepEqual(dosenTS(ds, '2024/2025', ampuPerTA(ampu)).hitung.map(d => d.id), ['a', 'r']);
   const L = petaDaftar({ ts: 2026, prodi: 'Uji', D: { akreditasi: {} }, daftar: { dosen: ds, ampu } });
   assert.deepEqual([L['4a'].B14, L['4a'].B15], ['Adi', undefined]);
+});
+
+test('calonTA: DTPS atau berperan dosen, tanpa pimpinan non-DTPS dan tanpa yang sedang tugas belajar (pemilik 2026-11-26)', () => {
+  const h = '2026-11-26';
+  assert.equal(calonTA({ nidn: '1', peran: 'dosen', dtps: true }, h), true);
+  assert.equal(calonTA({ nidn: '1', peran: 'admin', dtps: true }, h), true);           // admin yang DTPS (Kaprodi)
+  assert.equal(calonTA({ nidn: '1', peran: 'pimpinan', dtps: false }, h), false);      // Dekan bukan DTPS
+  assert.equal(calonTA({ nidn: '1', peran: 'admin', dtps: false }, h), false);         // staf
+  assert.equal(calonTA({ nidn: '', peran: 'dosen', dtps: true }, h), false);
+  const tb = { nidn: '1', peran: 'dosen', dtps: false, tugas_belajar: 'S3', tugas_belajar_mulai: '2024-01-01' };
+  assert.equal(calonTA(tb, h), false);
+  assert.equal(calonTA({ ...tb, tugas_belajar_selesai: '2026-10-01' }, h), true);       // sudah kembali
+  assert.equal(calonTA({ ...tb, tugas_belajar_mulai: '2027-01-01' }, h), true);         // belum berangkat
 });

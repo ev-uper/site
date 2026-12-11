@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<title>Surat dan SK — Ruang kerja</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
+<style>
+  /* Surat dan SK prodi (instal-lengkap.sql, pemilik 2026-11-28) */
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+  .wrap{max-width:1200px;margin:0 auto;padding:18px 20px 80px}
+  .kosong, .ket{color:var(--muted)}
+  .ket{font-size:13px}
+  .kartu{background:var(--panel);border:1px solid var(--line);padding:14px 18px;margin-bottom:16px}
+  .kartu h2{font-size:17px;margin:0 0 6px;color:var(--biru)}
+  .kartu h3{font-size:15px;margin:14px 0 4px}
+  .alat{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
+  select, input[type=text], input[type=number], input[type=date], input[type=url], input[type=search], textarea{font:inherit;font-size:14px;padding:5px 7px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+  textarea{width:100%}
+  .form{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px 14px;margin:8px 0}
+  .form label{display:flex;flex-direction:column;font-size:13px;color:var(--muted);gap:3px}
+  .form .lebar{grid-column:1/-1}
+  .pilih-dosen{max-height:210px;overflow:auto;border:1px solid var(--line);padding:6px 8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:2px 12px}
+  .pilih-dosen label{flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13.5px}
+  .b{font:inherit;font-size:14px;padding:5px 12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+  .b.utama{background:var(--biru);border-color:var(--biru);color:#fff}
+  .b.bahaya{color:var(--merah);border-color:var(--merah)}
+  .b.kecil{font-size:12.5px;padding:2px 8px}
+  .b:disabled{opacity:.6;cursor:default}
+  .pesan{font-size:13.5px;margin:6px 0} .pesan.galat{color:var(--merah)} .pesan.ok{color:var(--hijau)}
+  .gulir{overflow-x:auto}
+  table.ds{width:100%;border-collapse:collapse;font-size:13.5px}
+  table.ds th{text-align:left;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line);padding:5px 6px}
+  table.ds td{padding:5px 6px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  table.ds td.aksi{white-space:nowrap}
+  .st{font-size:12px;font-weight:600;padding:1px 7px;border:1px solid var(--line);white-space:nowrap}
+  .st.disahkan{color:var(--hijau);border-color:var(--hijau)} .st.diajukan{color:var(--biru);border-color:var(--biru)}
+  .st.dikembalikan{color:#8A5A00;border-color:#8A5A00} .st.dibatalkan{color:var(--merah);border-color:var(--merah)} .st.draf, .st.arsip{color:var(--muted)}
+  .tanda{border:1px solid var(--line);padding:10px 12px;margin:8px 0}
+  .tanda .isi{white-space:pre-wrap;font-size:13.5px;background:var(--bg);padding:8px;margin:6px 0;max-height:260px;overflow:auto}
+  code{font-family:var(--mono);font-size:12.5px}
+  @media(max-width:700px){.wrap{padding-left:16px;padding-right:16px}}
+</style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="pustaka-dokumen.js?v=e123ad65">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="surat.js?v=93f3901e">
+<link rel="modulepreload" href="rps-word.js?v=d3aef53d">
+<link rel="modulepreload" href="karier.js?v=06b6183d">
+<link rel="modulepreload" href="kelas.js?v=07728ca2">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="tautan-privat.js?v=33709f7b">
+<link rel="modulepreload" href="sidik-berkas.js?v=d46cd1c6">
+<link rel="modulepreload" href="docx-dasar.js?v=d9254d42">
+<link rel="modulepreload" href="rps-peta.js?v=ee0d0f80">
+<link rel="modulepreload" href="rps.js?v=02f2b859">
+<link rel="modulepreload" href="cpmk.js?v=46c553e5">
+<link rel="modulepreload" href="rps-docx.js?v=f45fba62">
+<link rel="modulepreload" href="dosen-hitung.js?v=e9557bcc">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<!-- /muat-awal -->
+</head>
+<body>
+<div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
+  <div class="hero-inst" data-identitas></div>
+  <h1>Surat dan SK</h1>
+  <div class="sub" id="hSub">Memuat…</div>
+</div></div>
+<main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
+<script>
+// Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
+addEventListener('error', function (e) {
+  if (document.getElementById('galat-muat')) return;
+  var d = document.createElement('div');
+  d.id = 'galat-muat';
+  d.style.cssText = 'margin:16px;padding:12px 14px;border:1px solid var(--merah);' +
+    'background:var(--merah-m3);color:var(--ink);font:14px/1.5 system-ui,sans-serif';
+  d.textContent = 'Halaman gagal dimuat: ' + (e.message || 'galat skrip') +
+    '. Tekan Ctrl+Shift+R untuk memuat ulang tanpa cache; bila tetap muncul, kirim pesan ini ke admin.';
+  document.body.insertBefore(d, document.body.firstChild);
+});
+</script>
+<script type="module">
+// Surat dan SK prodi (201, pemilik 2026-11-28): admin dan Kaprodi menyusun; SK prodi disahkan Dekan, jenis lain Kaprodi,
+// sendiri (tanpa a.n.); nomor dari pola per jenis diberikan saat disahkan; Word ber-QR ke verifikasi-surat.html.
+// Dosen melihat surat yang menyebut dirinya. Logika murni: surat.js.
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
+import { gerbang } from './menu.js?v=58d7d84a';
+import { unggahKePustaka } from './pustaka-dokumen.js?v=e123ad65';
+import { punya } from './koordinator.js?v=297d7de1';
+import { STATUS_SURAT, PENANDATANGAN, PENANDA_POLA, galatPola, nomorBerikut, hariIniWIB, buatSurat, namaBerkasSurat, urlVerifikasi, rekapSurat, tglPanjang,
+  skDosen, saringSk, tautanSister, tahunAkademikSurat, KATEGORI_SK, ringkasRincian, cariSkSemua }
+  from './surat.js?v=93f3901e';
+import { pngQr } from './rps-word.js?v=d3aef53d';
+import { drafSkAsisten } from './karier.js?v=06b6183d';
+import { drafSkPengajaran } from './kelas.js?v=07728ca2';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sb = createClient(window.SB_URL, window.SB_KEY);
+const TH = +hariIniWIB().slice(0, 4);
+
+let SAYA = null, JENIS = [], SURAT = [], URUT = [], DOSEN = [], PRODI = {}, ADA = true, UBAH = null, PENGAJUAN = null;
+let RINCIAN = null;   // lampiran tabel surat di formulir (209)
+let SARING = { tahun: String(TH), jenis: '', status: '', cari: '' }, SARING_SAYA = { ta: '', jenis: '', cari: '', kategori: '', semester: '' }, SARING_CARI = { ta: '', semester: '', kategori: '', cari: '' };
+const ADMIN = () => SAYA?.peran === 'admin';
+const KELOLA = () => ADMIN() || punya(SAYA, 'kaprodi');
+const TANDA = () => ({ kaprodi: punya(SAYA, 'kaprodi'), dekan: punya(SAYA, 'dekan') });
+const BACA_SEMUA = () => KELOLA() || punya(SAYA, 'dekan') || SAYA?.peran === 'pimpinan';
+const jenisDari = k => JENIS.find(j => j.kode === k) || { kode: k, nama: k, penandatangan: 'kaprodi' };
+const namaDosen = id => { const d = DOSEN.find(x => x.id === id); return d ? (d.nama_gelar || d.nama) : '?'; };
+function tulis(id, k, t){ const m = $(id); if (m) { m.className = 'pesan ' + k; m.textContent = t; } }
+// Unggah berkas SK (pemilik 2026-11-28): pustaka dokumen prodi lewat Apps Script; Apps Script menerima admin (dan koordinator
+// bidangnya), jadi tombol unggah hanya untuk admin. Konfigurasi sama dengan halaman lain (config.js UPLOAD_*).
+const UNGGAH = (() => {
+  const url = String(window.UPLOAD_URL || '').trim();
+  if (!url) return null;
+  const ext = String(window.UPLOAD_EXT || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+  return { url, ext, maxMb: Number(window.UPLOAD_MAX_MB) || 0, accept: ext.map(x => '.' + x).join(',') };
+})();
+const BOLEH_UNGGAH = () => !!UNGGAH && ADMIN();
+/** Unggah PDF SK ke pustaka (jenis sk, tahun surat, judul = nomor); mengembalikan tautan berkas. */
+async function unggahSk(s, berkas, progres){
+  if (!s.nomor || !s.tanggal) throw new Error('Isi nomor dan tanggal surat dulu.');
+  const d = await unggahKePustaka(sb, UNGGAH, { jenis: 'sk', tahun: String(s.tanggal).slice(0, 4), judul: String(s.nomor).slice(0, 120),
+    berkas, oleh: SAYA.email, nomor: s.nomor, tanggal: String(s.tanggal).slice(0, 10), progres });
+  if (!d?.url) throw new Error('Tautan berkas tidak diterima dari pustaka.');
+  return d.url;
+}
+// Kategori dan semester SK (203). p = awalan id elemen.
+const htmlMeta = (x, p) => `<label>Kategori SK <select id="${p}Kat"><option value="">(belum dikategorikan)</option>${Object.entries(KATEGORI_SK)
+    .map(([k, l]) => `<option value="${k}"${k === x.kategori ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+  <label>Tahun akademik (SK per semester) <input type="text" id="${p}Ta" maxlength="9" placeholder="2026/2027" value="${esc(x.tahun_akademik || '')}"></label>
+  <label>Semester <select id="${p}Sem"><option value="">—</option>${['Ganjil', 'Genap', 'Pendek'].map(k => `<option${k === x.semester ? ' selected' : ''}>${k}</option>`).join('')}</select></label>`;
+function bacaMeta(p){
+  const isi = { kategori: $(`${p}Kat`).value || null, tahun_akademik: $(`${p}Ta`).value.trim() || null, semester: $(`${p}Sem`).value || null };
+  if (isi.tahun_akademik && !/^\d{4}\/\d{4}$/.test(isi.tahun_akademik)) return { galat: 'Tahun akademik, mis. 2026/2027.' };
+  if (isi.semester && !isi.tahun_akademik) return { galat: 'Isi tahun akademik untuk semester SK.' };
+  return { isi };
+}
+const opsiJenis = (v, semua = false) => JENIS.filter(j => semua || j.aktif || j.kode === v)
+  .map(j => `<option value="${esc(j.kode)}"${j.kode === v ? ' selected' : ''}>${esc(j.nama)}</option>`).join('');
+
+async function muat(){
+  const [j, s, u] = await Promise.all([
+    sb.from('surat_jenis').select('*').order('urut_tampil').order('nama'),
+    sb.from('surat').select('*').order('id', { ascending: false }),
+    sb.from('surat_nomor_urut').select('*'),
+  ]);
+  ADA = !j.error && !s.error; JENIS = j.data || []; SURAT = s.data || []; URUT = u.error ? [] : (u.data || []);
+}
+
+// ---------- Word ----------
+const konsepDari = s => ({ jenis: s.jenis, jenis_nama: jenisDari(s.jenis).nama, perihal: s.perihal, tujuan: s.tujuan, isi: s.isi, rincian: s.rincian || null,
+  dosen: (s.dosen_ids || []).map(id => { const d = DOSEN.find(x => x.id === id); return { nama: d ? (d.nama_gelar || d.nama) : '?', nidn: d?.nidn || '' }; }) });
+async function unduhWord(s){
+  const o = { prodi: PRODI.prodi, institusi: PRODI.institusi };
+  let S, qr = null;
+  if (s.status === 'disahkan' && s.sah && s.kode_verifikasi) {
+    S = s.sah; o.url = urlVerifikasi(s.kode_verifikasi, location.href);
+    qr = await pngQr(o.url).catch(() => null);
+  } else {
+    S = konsepDari(s); o.konsep = true; o.penandatangan = { jabatan: jenisDari(s.jenis).penandatangan };
+  }
+  const blob = await buatSurat(S, o, qr);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = namaBerkasSurat(S); a.click(); URL.revokeObjectURL(a.href);
+}
+
+// ---------- Bagian halaman ----------
+function htmlTanda(){
+  const t = TANDA(), xs = SURAT.filter(s => s.status === 'diajukan' && t[s.penandatangan || jenisDari(s.jenis).penandatangan]);
+  if (!t.kaprodi && !t.dekan) return '';
+  return `<section class="kartu" id="tanda"><h2>Menunggu tanda tangan Anda</h2>
+    <p class="ket">${t.dekan ? 'SK prodi' : ''}${t.dekan && t.kaprodi ? ' dan ' : ''}${t.kaprodi ? 'surat prodi' : ''} yang diajukan admin atau Kaprodi.
+      <b>Sahkan</b> memberi nomor otomatis, tanggal hari ini, dan kode QR verifikasi; isi tidak bisa diubah lagi (bila keliru: batalkan, lalu buat surat baru).
+      Pengesahan tidak bisa diwakilkan.</p>
+    ${xs.length ? xs.map(s => `<div class="tanda">
+      <div><b>${esc(s.perihal)}</b> <span class="ket">· ${esc(jenisDari(s.jenis).nama)}</span></div>
+      ${s.tujuan ? `<div class="ket">Kepada: ${esc(s.tujuan)}</div>` : ''}
+      ${s.isi ? `<div class="isi">${esc(s.isi)}</div>` : ''}
+      ${(s.dosen_ids || []).length ? `<div class="ket">Nama disebut: ${esc(s.dosen_ids.map(namaDosen).join(', '))}</div>` : ''}
+      ${s.lampiran_url ? `<div class="ket"><a href="${esc(s.lampiran_url)}" target="_blank" rel="noopener">Buka lampiran/konsep</a></div>` : ''}
+      <div class="alat"><button type="button" class="b" data-word="${s.id}">Unduh konsep Word</button>
+        <button type="button" class="b utama" data-sahkan="${s.id}">Sahkan</button>
+        <input type="text" id="kc_${s.id}" maxlength="2000" placeholder="Catatan bila dikembalikan" style="flex:1;min-width:200px">
+        <button type="button" class="b" data-kembalikan="${s.id}">Kembalikan</button>
+        <span class="pesan" id="mt_${s.id}" role="status"></span></div></div>`).join('')
+      : '<p class="kosong">Tidak ada surat yang menunggu.</p>'}</section>`;
+}
+
+function htmlForm(){
+  if (!KELOLA()) return '';
+  const x = UBAH || { jenis: PENGAJUAN ? 'surat_mahasiswa' : (JENIS.find(j => j.aktif)?.kode || ''), dosen_ids: [], status: 'draf', ...(PENGAJUAN?.isi || {}) };
+  const arsip = x.status === 'arsip';
+  RINCIAN = x.rincian || null;
+  return `<section class="kartu" id="form"><h2>${UBAH ? 'Ubah surat' : 'Tulis surat'}</h2>
+    <p class="ket">Susun isi surat, simpan sebagai draf, lalu <b>ajukan</b> ke penandatangan (SK prodi: Dekan; jenis lain: Kaprodi).
+      Nomor dan tanggal diberikan otomatis saat disahkan. Sampai templat per jenis tersedia, Word memakai bentuk umum: kop, nomor, perihal,
+      kepada, isi, daftar nama, tanda tangan ber-QR.${PENGAJUAN ? ` <b>${esc(PENGAJUAN.label || `Dari permohonan mahasiswa #${PENGAJUAN.id}.`)}</b>` : ''}</p>
+    <div class="form">
+      <label>Jenis <select id="fJenis">${opsiJenis(x.jenis)}</select></label>
+      <label class="lebar">Perihal (tampil di halaman verifikasi publik; jangan memuat data pribadi)
+        <input type="text" id="fPerihal" maxlength="300" value="${esc(x.perihal || '')}" placeholder="mis. Pembimbing tugas akhir semester Genap 2026/2027"></label>
+      <label class="lebar">Kepada (satu baris per baris surat; kosongkan untuk SK)
+        <textarea id="fTujuan" rows="2" maxlength="500">${esc(x.tujuan || '')}</textarea></label>
+      <label class="lebar">Isi surat (paragraf dipisah baris baru; untuk SK tulis Menimbang, Mengingat, Memutuskan)
+        <textarea id="fIsi" rows="9" maxlength="20000">${esc(x.isi || '')}</textarea></label>
+      <div class="lebar"><div class="ket">Dosen yang disebut (SK, surat tugas): tampil di lampiran Word dan di halaman Surat dan SK dosen itu.</div>
+        <input type="search" id="fCariDosen" placeholder="Saring nama dosen" style="margin:4px 0">
+        <div class="pilih-dosen" id="fDosen">${DOSEN.map(d => `<label data-nama="${esc((d.nama_gelar || d.nama).toLowerCase())}"><input type="checkbox" value="${d.id}"${
+          (x.dosen_ids || []).includes(d.id) ? ' checked' : ''}> ${esc(d.nama_gelar || d.nama)}</label>`).join('')}</div></div>
+      <div class="lebar" id="fRincian">${htmlRincian()}</div>
+      <label class="lebar">Lampiran atau konsep (tautan https, mis. Google Drive; opsional)
+        <input type="url" id="fLampiran" value="${esc(x.lampiran_url || '')}"></label>
+      ${htmlMeta(x, 'f')}
+      <label class="lebar" style="flex-direction:row;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="fArsip"${arsip ? ' checked' : ''}${UBAH && !arsip ? ' disabled' : ''}>
+        Surat lama atau sudah ditandatangani di luar situs (dicatat sebagai arsip dengan nomor yang tertulis di surat; tanpa QR)</label>
+      <div class="lebar form" id="fArsipIsi" style="${arsip ? '' : 'display:none'}">
+        <label>Nomor surat <input type="text" id="fNomor" maxlength="120" value="${esc(x.nomor || '')}"></label>
+        <label>Tanggal surat <input type="date" id="fTanggal" value="${esc(x.tanggal || '')}"></label>
+        <label class="lebar">Berkas bertanda tangan (tautan https) <input type="url" id="fBerkas" value="${esc(x.arsip_url || '')}"></label>
+        ${BOLEH_UNGGAH() ? `<label class="lebar">atau unggah PDF-nya (disimpan di pustaka dokumen prodi, jenis SK; tautan terisi otomatis)
+          <input type="file" id="fBerkasUnggah" accept="${esc(UNGGAH.accept)}"></label>` : ''}
+      </div></div>
+    <div class="alat"><button type="button" class="b utama" id="bSimpan">${UBAH ? 'Simpan perubahan' : 'Simpan draf'}</button>
+      ${!arsip ? `<button type="button" class="b" id="bSimpanAjukan">Simpan dan ajukan</button>` : ''}
+      ${UBAH || PENGAJUAN ? '<button type="button" class="b" id="bBatal">Batal</button>' : ''}<span class="pesan" id="mForm" role="status"></span></div></section>`;
+}
+
+// Lampiran tabel (209): SK pengajaran dari Penyusunan kelas; dibekukan bersama isi saat disahkan.
+function htmlRincian(){
+  const r = RINCIAN?.length ? ringkasRincian(RINCIAN) : null;
+  return `<div class="ket">${r ? `<b>Lampiran tabel:</b> ${r.dosen} dosen, ${r.kelas} kelas (nama, NIDN/NIDK, status DTPS/DT/DTT, mata kuliah,
+      kelas, sks); tampil sebagai halaman Lampiran di Word.` : 'SK pengajaran: lampiran tabel dosen dan mata kuliah dibuat dari Penyusunan kelas.'}</div>
+    <div class="alat"><button type="button" class="b kecil" id="bRincian" title="Pakai kategori SK pengajaran, tahun akademik, dan semester di bawah">${
+      r ? 'Perbarui lampiran dari Penyusunan kelas' : 'Buat lampiran dari Penyusunan kelas'}</button>${
+      r ? '<button type="button" class="b kecil" id="bRincianHapus">Hapus lampiran tabel</button>' : ''}<span class="pesan" id="mRincian" role="status"></span></div>`;
+}
+function pasangRincian(){
+  $('bRincian').onclick = async () => {
+    const m = bacaMeta('f');
+    if (m.galat) return tulis('mRincian', 'galat', m.galat);
+    const { kategori, tahun_akademik: ta, semester: sm } = m.isi;
+    if (kategori !== 'pengajaran' || !ta || !['Ganjil', 'Genap'].includes(sm))
+      return tulis('mRincian', 'galat', 'Pilih kategori SK pengajaran, tahun akademik, dan semester Ganjil atau Genap dulu.');
+    $('bRincian').disabled = true;
+    const d = await ambilDrafKelas(ta, sm).catch(e => ({ galat: e.message }));
+    if (d.galat) { $('bRincian').disabled = false; return tulis('mRincian', 'galat', d.galat); }
+    RINCIAN = d.rincian;
+    document.querySelectorAll('#fDosen input').forEach(c => { c.checked = d.dosen_ids.includes(c.value); });
+    $('fRincian').innerHTML = htmlRincian(); pasangRincian();
+    tulis('mRincian', 'ok', `Lampiran diperbarui: ${d.nDosen} dosen, ${d.nKelas} kelas; daftar dosen disesuaikan. Klik Simpan.`
+      + (d.tanpaDosen.length ? ` ${d.tanpaDosen.length} kelas belum punya dosen: ${d.tanpaDosen.join(', ')}.` : ''));
+  };
+  if ($('bRincianHapus')) $('bRincianHapus').onclick = () => { RINCIAN = null; $('fRincian').innerHTML = htmlRincian(); pasangRincian(); };
+}
+
+const tersaring = () => SURAT.filter(s => {
+  const th = s.tanggal ? String(s.tanggal).slice(0, 4) : String(TH);   // draf/diajukan dihitung tahun berjalan
+  const q = SARING.cari.toLowerCase();
+  return (!SARING.tahun || th === SARING.tahun) && (!SARING.jenis || s.jenis === SARING.jenis) && (!SARING.status || s.status === SARING.status)
+    && (!q || `${s.nomor || ''} ${s.perihal} ${s.tujuan || ''}`.toLowerCase().includes(q));
+});
+function aksiAgenda(s){
+  const k = KELOLA(), b = [];
+  if (['draf', 'dikembalikan'].includes(s.status) && k) b.push(`<button type="button" class="b kecil" data-ubah="${s.id}">Ubah</button>`,
+    `<button type="button" class="b kecil utama" data-ajukan="${s.id}">Ajukan</button>`, `<button type="button" class="b kecil bahaya" data-hapus="${s.id}">Hapus</button>`);
+  if (s.status === 'diajukan' && k) b.push(`<button type="button" class="b kecil" data-tarik="${s.id}">Tarik</button>`);
+  if (['draf', 'dikembalikan', 'diajukan', 'disahkan'].includes(s.status)) b.push(`<button type="button" class="b kecil" data-word="${s.id}">Word</button>`);
+  if (s.status === 'disahkan') {
+    b.push(`<a class="b kecil" href="verifikasi-surat.html?k=${esc(s.kode_verifikasi)}" target="_blank" rel="noopener">Verifikasi</a>`);
+    if (k) b.push(`<button type="button" class="b kecil" data-berkas="${s.id}">Berkas akhir</button>`);
+    if (k) b.push(`<button type="button" class="b kecil" data-meta="${s.id}">Kategori</button>`);
+    if (k || TANDA()[s.penandatangan]) b.push(`<button type="button" class="b kecil bahaya" data-batal="${s.id}">Batalkan</button>`);
+  }
+  if (s.status === 'arsip' && k) b.push(`<button type="button" class="b kecil" data-ubah="${s.id}">Ubah</button>`, `<button type="button" class="b kecil bahaya" data-hapus="${s.id}">Hapus</button>`);
+  b.push(`<button type="button" class="b kecil" data-jejak="${s.id}">Riwayat</button>`);
+  return b.join(' ');
+}
+function htmlAgenda(){
+  if (!BACA_SEMUA()) return '';
+  const tahun = [...new Set([String(TH), ...SURAT.map(s => s.tanggal ? String(s.tanggal).slice(0, 4) : String(TH))])].sort().reverse();
+  const xs = tersaring(), rek = rekapSurat(SURAT, JENIS);
+  return `<section class="kartu" id="agenda"><h2>Agenda surat</h2>
+    <div class="alat"><label>Tahun <select id="sTahun"><option value="">Semua</option>${tahun.map(t => `<option${t === SARING.tahun ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>Jenis <select id="sJenis"><option value="">Semua</option>${opsiJenis(SARING.jenis, true)}</select></label>
+      <label>Status <select id="sStatus"><option value="">Semua</option>${Object.entries(STATUS_SURAT).map(([k, l]) => `<option value="${k}"${k === SARING.status ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <input type="search" id="sCari" placeholder="Cari nomor atau perihal" value="${esc(SARING.cari)}">
+      <button type="button" class="b" id="bCsv">Unduh CSV</button></div>
+    ${xs.length ? `<div class="gulir"><table class="ds"><thead><tr><th>Nomor</th><th>Tanggal</th><th>Jenis</th><th>Perihal</th><th>Status</th><th>Penanda tangan</th><th></th></tr></thead>
+      <tbody>${xs.map(s => `<tr><td>${s.nomor ? `<code>${esc(s.nomor)}</code>` : '<span class="ket">—</span>'}</td><td>${esc(s.tanggal ? tglPanjang(s.tanggal) : '')}</td>
+        <td>${esc(jenisDari(s.jenis).nama)}</td>
+        <td>${esc(s.perihal)}${s.kategori ? `<div class="ket">${esc(KATEGORI_SK[s.kategori])}${s.semester ? ` · ${esc(s.semester)} ${esc(s.tahun_akademik)}` : ''}</div>` : ''}
+          ${s.tujuan ? `<div class="ket">${esc(s.tujuan.split('\n')[0])}</div>` : ''}${s.status === 'dikembalikan' && s.catatan ? `<div class="ket">Catatan: ${esc(s.catatan)}</div>` : ''}
+          ${s.status === 'dibatalkan' && s.alasan_batal ? `<div class="ket">Dibatalkan: ${esc(s.alasan_batal)}</div>` : ''}
+          ${s.arsip_url ? `<div class="ket"><a href="${esc(s.arsip_url)}" target="_blank" rel="noopener">berkas bertanda tangan</a></div>` : ''}
+          <div id="jj_${s.id}"></div></td>
+        <td><span class="st ${esc(s.status)}">${esc(STATUS_SURAT[s.status] || s.status)}</span></td>
+        <td>${esc(PENANDATANGAN[s.penandatangan || jenisDari(s.jenis).penandatangan] || '')}</td>
+        <td class="aksi">${aksiAgenda(s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="kosong">Tidak ada surat untuk saringan ini.</p>'}
+    <h3>Rekap per tahun</h3>
+    ${rek.length ? `<div class="gulir"><table class="ds"><thead><tr><th>Tahun</th><th>Jenis</th><th>Terbit</th><th>Dibatalkan</th></tr></thead>
+      <tbody>${rek.map(r => `<tr><td>${r.tahun}</td><td>${esc(r.nama)}</td><td>${r.terbit}</td><td>${r.batal}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="kosong">Belum ada surat terbit.</p>'}</section>`;
+}
+
+// SK sebagai berkas dosen (pemilik 2026-11-28): saring per tahun akademik/jenis, salin tautan untuk BKD/SISTER.
+function htmlSaya(){
+  const semua = skDosen(SURAT, SAYA.id, { batal: true }), xs = saringSk(semua, SARING_SAYA);
+  const tas = [...new Set(semua.filter(s => s.tanggal).map(s => tahunAkademikSurat(s.tanggal)))].sort().reverse();
+  return `<section class="kartu" id="saya"><h2>Surat dan SK untuk saya</h2>
+    <p class="ket">SK prodi, SK fakultas yang dicatat prodi, dan surat tugas yang menyebut nama Anda. <b>Salin tautan</b> memberi tautan berkas
+      bertanda tangan (atau halaman verifikasi QR) untuk ditempel di BKD/SISTER tanpa mengunggah ulang; <b>Word</b> mengunduh surat bertanda
+      tangan elektronik.</p>
+    ${semua.length ? `<div class="alat"><label>Tahun akademik <select id="ssTa"><option value="">Semua</option>${tas.map(t => `<option${t === SARING_SAYA.ta ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>Jenis <select id="ssJenis"><option value="">Semua</option>${opsiJenis(SARING_SAYA.jenis, true)}</select></label>
+      <label>Kategori <select id="ssKat"><option value="">Semua</option>${Object.entries(KATEGORI_SK).map(([k, l]) =>
+        `<option value="${k}"${k === SARING_SAYA.kategori ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <label>Semester <select id="ssSm"><option value="">Semua</option>${[...new Set(semua.map(s => s.semester).filter(Boolean))].sort().map(x =>
+        `<option${x === SARING_SAYA.semester ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+      <input type="search" id="ssCari" placeholder="Cari nomor atau perihal" value="${esc(SARING_SAYA.cari)}"></div>` : ''}
+    ${xs.length ? `<div class="gulir"><table class="ds"><thead><tr><th>Nomor</th><th>Tanggal</th><th>Jenis</th><th>Perihal</th><th>Status</th><th></th></tr></thead>
+      <tbody>${xs.map(s => `<tr><td><code>${esc(s.nomor)}</code></td><td>${esc(tglPanjang(s.tanggal))}</td><td>${esc(jenisDari(s.jenis).nama)}</td><td>${esc(s.perihal)}</td>
+        <td><span class="st ${esc(s.status)}">${esc(STATUS_SURAT[s.status])}</span></td>
+        <td class="aksi">${tautanSister(s, location.href) ? `<button type="button" class="b kecil utama" data-salin-sk="${s.id}">Salin tautan</button>` : ''}
+          ${s.status === 'disahkan' ? `<button type="button" class="b kecil" data-word="${s.id}">Word</button>` : ''}
+          ${s.arsip_url ? `<a class="b kecil" href="${esc(s.arsip_url)}" target="_blank" rel="noopener">Berkas</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+      : `<p class="kosong">${semua.length ? 'Tidak ada surat untuk saringan ini.' : 'Belum ada surat atau SK yang menyebut nama Anda.'}</p>`}</section>`;
+}
+
+// Cari SK lintas dosen (pemilik 2026-11-29: semua dosen; patch 219). Asesor tidak.
+function htmlCariSk(){
+  if (!SAYA || SAYA.peran === 'asesor') return '';
+  const jenisSk = new Set(JENIS.filter(j => j.urutan === 'sk').map(j => j.kode));
+  const nama = id => { const d = DOSEN.find(x => x.id === id); return d ? d.nama_gelar || d.nama : ''; };
+  const semua = cariSkSemua(SURAT, jenisSk, {}, nama), xs = cariSkSemua(SURAT, jenisSk, SARING_CARI, nama);
+  const tas = [...new Set(semua.map(s => s.tahun_akademik || (s.tanggal ? tahunAkademikSurat(s.tanggal) : '')).filter(Boolean))].sort().reverse();
+  const sms = [...new Set(semua.map(s => s.semester).filter(Boolean))].sort();
+  const pilih = (id, v, xs) => `<select id="${id}"><option value="">Semua</option>${xs.map(([k, l]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  return `<section class="kartu" id="cari-sk"><h2>Cari SK</h2>
+    <p class="ket">Semua SK prodi yang sudah disahkan atau diarsipkan, untuk semua dosen. Cari dengan nomor, perihal, atau nama dosen
+      yang disebut; <b>Salin tautan</b> memberi tautan berkas bertanda tangan (atau halaman verifikasi QR).</p>
+    ${semua.length ? `<div class="alat"><label>Tahun akademik ${pilih('csTa', SARING_CARI.ta, tas.map(t => [t, t]))}</label>
+      <label>Semester ${pilih('csSm', SARING_CARI.semester, sms.map(x => [x, x]))}</label>
+      <label>Kategori ${pilih('csKat', SARING_CARI.kategori, Object.entries(KATEGORI_SK))}</label>
+      <input type="search" id="csCari" placeholder="Nomor, perihal, atau nama dosen" value="${esc(SARING_CARI.cari)}"></div>` : ''}
+    ${xs.length ? `<div class="gulir"><table class="ds"><thead><tr><th>Nomor</th><th>Tanggal</th><th>Perihal</th><th>Kategori</th><th>Dosen</th><th></th></tr></thead>
+      <tbody>${xs.map(s => `<tr><td><code>${esc(s.nomor)}</code></td><td>${esc(tglPanjang(s.tanggal))}</td><td>${esc(s.perihal)}
+          ${s.semester ? `<div class="ket">${esc(s.semester)} ${esc(s.tahun_akademik || '')}</div>` : ''}</td>
+        <td>${esc(KATEGORI_SK[s.kategori] || '—')}</td>
+        <td>${(s.dosen_ids || []).length ? esc((s.dosen_ids || []).map(nama).filter(Boolean).slice(0, 3).join(', ')) + ((s.dosen_ids || []).length > 3 ? ` <span class="ket">+${s.dosen_ids.length - 3}</span>` : '') : '—'}</td>
+        <td class="aksi">${tautanSister(s, location.href) ? `<button type="button" class="b kecil utama" data-salin-sk="${s.id}">Salin tautan</button>` : ''}
+          ${s.arsip_url ? `<a class="b kecil" href="${esc(s.arsip_url)}" target="_blank" rel="noopener">Berkas</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+      : `<p class="kosong">${semua.length ? 'Tidak ada SK untuk saringan ini.' : 'Belum ada SK yang disahkan atau diarsipkan.'}</p>`}</section>`;
+}
+
+function htmlPengaturan(){
+  if (!ADMIN()) return '';
+  const urutan = [...new Set(JENIS.map(j => j.urutan))].sort();
+  const terakhir = u => URUT.find(x => x.urutan === u && x.tahun === TH)?.terakhir || 0;
+  return `<section class="kartu" id="pengaturan"><h2>Pengaturan nomor</h2>
+    <p class="ket">Pola memakai penanda ${PENANDA_POLA.map(p => `<code>${p}</code>`).join(' ')} (wajib <code>{urut}</code>). Jenis dengan <b>urutan</b> sama berbagi satu
+      nomor urut per tahun; nomor urut mulai dari 1 tiap tahun. Surat belum bisa disahkan sebelum <b>kode nomor</b> jenisnya diisi.
+      Jenis baru (format dari pemilik) ditambahkan di baris terakhir.</p>
+    <div class="gulir"><table class="ds"><thead><tr><th>Kode</th><th>Nama</th><th>Kode nomor</th><th>Pola</th><th>Urutan</th><th>Lebar</th><th>Penanda tangan</th><th>Aktif</th><th>Nomor berikutnya</th><th></th></tr></thead>
+      <tbody>${JENIS.map(j => `<tr data-jenis="${esc(j.kode)}"><td><code>${esc(j.kode)}</code></td>
+        <td><input type="text" data-k="nama" value="${esc(j.nama)}" maxlength="120"></td>
+        <td><input type="text" data-k="kode_nomor" value="${esc(j.kode_nomor || '')}" maxlength="60" placeholder="mis. TS-UPER" size="12"></td>
+        <td><input type="text" data-k="pola" value="${esc(j.pola)}" maxlength="120" size="30"></td>
+        <td><input type="text" data-k="urutan" value="${esc(j.urutan)}" maxlength="30" size="8"></td>
+        <td><input type="number" data-k="lebar_urut" value="${esc(j.lebar_urut)}" min="1" max="6" style="width:56px"></td>
+        <td><select data-k="penandatangan">${Object.entries(PENANDATANGAN).map(([k, l]) => `<option value="${k}"${k === j.penandatangan ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+        <td><input type="checkbox" data-k="aktif"${j.aktif ? ' checked' : ''}></td>
+        <td><code>${esc(nomorBerikut(j, terakhir(j.urutan)))}</code></td>
+        <td><button type="button" class="b kecil" data-simpan-jenis="${esc(j.kode)}">Simpan</button></td></tr>`).join('')}
+        <tr data-jenis=""><td><input type="text" id="jBaruKode" maxlength="30" size="10" placeholder="kode_baru"></td>
+          <td><input type="text" id="jBaruNama" maxlength="120" placeholder="Nama jenis"></td>
+          <td colspan="7" class="ket">Pola dan penanda tangan diatur setelah ditambahkan.</td>
+          <td><button type="button" class="b kecil" id="bJenisBaru">Tambah</button></td></tr></tbody></table></div>
+    <span class="pesan" id="mJenis" role="status"></span>
+    <h3>Nomor urut terakhir tahun ${TH}</h3>
+    <p class="ket">Bila tahun ini sudah ada surat bernomor sebelum situs dipakai, isi nomor urut terakhir yang sudah terpakai; surat berikutnya melanjutkan dari sana.
+      Jangan menurunkan angka yang sudah dipakai situs.</p>
+    <div class="alat">${urutan.map(u => `<label>${esc(u)} <input type="number" min="0" max="99999" data-urutan="${esc(u)}" value="${terakhir(u)}" style="width:90px"></label>`).join('')}
+      <button type="button" class="b" id="bSimpanUrut">Simpan nomor urut</button><span class="pesan" id="mUrut" role="status"></span></div></section>`;
+}
+
+function gambar(){
+  if (!ADA) { $('isi').innerHTML = '<p class="kosong">Tabel belum ada: jalankan supabase/instal-lengkap.sql.</p>'; return; }
+  $('isi').innerHTML = htmlTanda() + htmlForm() + htmlAgenda() + htmlSaya() + htmlCariSk() + htmlPengaturan();
+  pasang();
+}
+
+// ---------- Aksi ----------
+const cari = id => SURAT.find(s => s.id === +id);
+async function rpc(nama, arg, pesan){
+  const { data, error } = await sb.rpc(nama, arg);
+  if (error) { alert(`${pesan}: ${error.message}`); return null; }
+  return data ?? true;
+}
+function pasang(){
+  const on = (sel, f) => document.querySelectorAll(sel).forEach(b => { b.onclick = () => f(b); });
+  on('[data-salin-sk]', async b => {
+    const u = tautanSister(cari(b.dataset.salinSk), location.href);
+    try { await navigator.clipboard.writeText(u); b.textContent = 'Tersalin'; } catch { prompt('Salin tautan ini:', u); }
+  });
+  if ($('csTa')) {   // Cari SK
+    const ulang = () => { gambar(); $('cari-sk').scrollIntoView(); };
+    $('csTa').onchange = e => { SARING_CARI.ta = e.target.value; ulang(); };
+    $('csSm').onchange = e => { SARING_CARI.semester = e.target.value; ulang(); };
+    $('csKat').onchange = e => { SARING_CARI.kategori = e.target.value; ulang(); };
+    $('csCari').onchange = e => { SARING_CARI.cari = e.target.value.trim(); ulang(); };
+  }
+  if ($('ssTa')) {
+    $('ssTa').onchange = e => { SARING_SAYA.ta = e.target.value; gambar(); $('saya').scrollIntoView(); };
+    $('ssJenis').onchange = e => { SARING_SAYA.jenis = e.target.value; gambar(); $('saya').scrollIntoView(); };
+    $('ssKat').onchange = e => { SARING_SAYA.kategori = e.target.value; gambar(); $('saya').scrollIntoView(); };
+    $('ssSm').onchange = e => { SARING_SAYA.semester = e.target.value; gambar(); $('saya').scrollIntoView(); };
+    $('ssCari').onchange = e => { SARING_SAYA.cari = e.target.value.trim(); gambar(); $('saya').scrollIntoView(); };
+  }
+  on('[data-word]', async b => { b.disabled = true; try { await unduhWord(cari(b.dataset.word)); } catch (e) { alert('Gagal membuat Word: ' + e.message); } b.disabled = false; });
+  on('[data-sahkan]', async b => {
+    const s = cari(b.dataset.sahkan);
+    if (!confirm(`Sahkan "${s.perihal}"? Nomor dan tanggal hari ini diberikan otomatis; isi tidak bisa diubah lagi.`)) return;
+    b.disabled = true;
+    const v = await rpc('surat_putuskan', { p_id: s.id, p_aksi: 'sahkan' }, 'Gagal mengesahkan');
+    if (v) { await muat(); gambar(); tulis('mForm', 'ok', `Disahkan dengan nomor ${v}.`); } else b.disabled = false;
+  });
+  on('[data-kembalikan]', async b => {
+    const id = +b.dataset.kembalikan, c = $(`kc_${id}`).value.trim();
+    if (!c) return tulis(`mt_${id}`, 'galat', 'Tulis catatan untuk penyusun.');
+    if (await rpc('surat_putuskan', { p_id: id, p_aksi: 'kembalikan', p_catatan: c }, 'Gagal mengembalikan')) { await muat(); gambar(); }
+  });
+  on('[data-ajukan]', async b => { if (await rpc('surat_ajukan', { p_id: +b.dataset.ajukan }, 'Gagal mengajukan')) { await muat(); gambar(); } });
+  on('[data-tarik]', async b => {
+    if (!confirm('Tarik surat ini kembali menjadi draf?')) return;
+    if (await rpc('surat_ajukan', { p_id: +b.dataset.tarik, p_tarik: true }, 'Gagal menarik')) { await muat(); gambar(); }
+  });
+  on('[data-batal]', async b => {
+    const a = prompt('Alasan pembatalan (tampil di agenda; halaman verifikasi menyatakan surat tidak berlaku):');
+    if (a == null) return;
+    if (await rpc('surat_batalkan', { p_id: +b.dataset.batal, p_alasan: a }, 'Gagal membatalkan')) { await muat(); gambar(); }
+  });
+  // Berkas akhir: unggah PDF ke pustaka dokumen prodi (jenis sk, judul = nomor; admin) atau tempel tautan (pemilik 2026-11-28).
+  on('[data-berkas]', async b => {
+    const s = cari(b.dataset.berkas);
+    const simpanUrl = async u => { const { error } = await sb.from('surat').update({ arsip_url: u || null }).eq('id', s.id);
+      if (error) return alert('Gagal menyimpan: ' + error.message); await muat(); gambar(); };
+    if (BOLEH_UNGGAH() && confirm('Unggah PDF bertanda tangan dari komputer?\n(Batal = tempel tautan yang sudah ada)')) {
+      const inp = Object.assign(document.createElement('input'), { type: 'file', accept: UNGGAH.accept });
+      inp.onchange = async () => {
+        if (!inp.files.length) return;
+        b.disabled = true; b.textContent = 'Mengunggah…';
+        try { await simpanUrl(await unggahSk(s, [...inp.files], t => { b.textContent = t.slice(0, 30); })); }
+        catch (e) { alert('Berkas gagal diunggah: ' + (e.message || e)); b.disabled = false; b.textContent = 'Berkas akhir'; }
+      };
+      inp.click();
+      return;
+    }
+    const u = prompt('Tautan berkas akhir bertanda tangan (https, mis. PDF di Google Drive):', s.arsip_url || '');
+    if (u == null) return;
+    if (u.trim() && !/^https:\/\/\S+$/i.test(u.trim())) return alert('Tautan harus diawali https://');
+    await simpanUrl(u.trim());
+  });
+  // Kategori dan semester (203): bisa diubah walau surat sudah diajukan/disahkan.
+  on('[data-meta]', b => {
+    const s = cari(b.dataset.meta), el = $(`jj_${s.id}`);
+    if (el.dataset.meta) { el.innerHTML = ''; delete el.dataset.meta; return; }
+    el.dataset.meta = '1';
+    el.innerHTML = `<div class="form" style="margin:6px 0">${htmlMeta(s, `m${s.id}`)}</div>
+      <button type="button" class="b kecil utama" id="m${s.id}Simpan">Simpan kategori</button> <span class="pesan" id="m${s.id}Pesan"></span>`;
+    $(`m${s.id}Simpan`).onclick = async () => {
+      const m = bacaMeta(`m${s.id}`);
+      if (m.galat) return tulis(`m${s.id}Pesan`, 'galat', m.galat);
+      const { error } = await sb.from('surat').update(m.isi).eq('id', s.id);
+      if (error) return tulis(`m${s.id}Pesan`, 'galat', 'Gagal menyimpan: ' + error.message);
+      await muat(); gambar();
+    };
+  });
+  on('[data-hapus]', async b => {
+    if (!confirm('Hapus surat ini? Surat yang sudah disahkan tidak bisa dihapus (gunakan Batalkan).')) return;
+    const { error } = await sb.from('surat').delete().eq('id', +b.dataset.hapus);
+    if (error) return alert('Gagal menghapus: ' + error.message);
+    await muat(); gambar();
+  });
+  on('[data-ubah]', b => { UBAH = cari(b.dataset.ubah); PENGAJUAN = null; gambar(); $('form').scrollIntoView(); });
+  on('[data-jejak]', async b => {
+    const el = $(`jj_${b.dataset.jejak}`);
+    if (el.innerHTML) { el.innerHTML = ''; return; }
+    const { data, error } = await sb.from('surat_jejak').select('aksi,oleh_nama,catatan,waktu').eq('surat_id', +b.dataset.jejak).order('id');
+    el.innerHTML = error ? `<div class="ket">${esc(error.message)}</div>` : (data || []).length ? `<ul class="ket" style="margin:4px 0;padding-left:18px">${data.map(x =>
+      `<li>${esc(new Date(x.waktu).toLocaleString('id-ID'))}: ${esc(x.aksi)} oleh ${esc(x.oleh_nama || '?')}${x.catatan ? ` — ${esc(x.catatan)}` : ''}</li>`).join('')}</ul>`
+      : '<div class="ket">Belum ada riwayat.</div>';
+  });
+  if ($('bSimpan')) {
+    $('bSimpan').onclick = () => simpan(false);
+    pasangRincian();
+    if ($('bSimpanAjukan')) $('bSimpanAjukan').onclick = () => simpan(true);
+    if ($('bBatal')) $('bBatal').onclick = () => { UBAH = null; PENGAJUAN = null; history.replaceState(null, '', location.pathname); gambar(); };
+    $('fArsip').onchange = e => { $('fArsipIsi').style.display = e.target.checked ? '' : 'none'; if ($('bSimpanAjukan')) $('bSimpanAjukan').style.display = e.target.checked ? 'none' : ''; };
+    $('fCariDosen').oninput = e => { const q = e.target.value.toLowerCase(); document.querySelectorAll('#fDosen label').forEach(l => { l.style.display = l.dataset.nama.includes(q) ? '' : 'none'; }); };
+  }
+  if ($('sTahun')) {
+    $('sTahun').onchange = e => { SARING.tahun = e.target.value; gambar(); };
+    $('sJenis').onchange = e => { SARING.jenis = e.target.value; gambar(); };
+    $('sStatus').onchange = e => { SARING.status = e.target.value; gambar(); };
+    $('sCari').onchange = e => { SARING.cari = e.target.value.trim(); gambar(); };
+    $('bCsv').onclick = unduhCsv;
+  }
+  on('[data-simpan-jenis]', simpanJenis);
+  if ($('bJenisBaru')) $('bJenisBaru').onclick = tambahJenis;
+  if ($('bSimpanUrut')) $('bSimpanUrut').onclick = simpanUrut;
+}
+
+async function simpan(ajukan){
+  const v = id => $(id)?.value?.trim() ?? '';
+  const arsip = $('fArsip').checked;
+  const isi = { jenis: v('fJenis'), perihal: v('fPerihal'), tujuan: v('fTujuan') || null, isi: $('fIsi').value.replace(/\s+$/, '') || null,
+    dosen_ids: [...document.querySelectorAll('#fDosen input:checked')].map(c => c.value), lampiran_url: v('fLampiran') || null };
+  if (!isi.jenis) return tulis('mForm', 'galat', 'Pilih jenis surat.');
+  if (isi.perihal.length < 3) return tulis('mForm', 'galat', 'Tulis perihal surat.');
+  if (isi.lampiran_url && !/^https:\/\/\S+$/i.test(isi.lampiran_url)) return tulis('mForm', 'galat', 'Lampiran harus tautan https://');
+  const meta = bacaMeta('f');
+  if (meta.galat) return tulis('mForm', 'galat', meta.galat);
+  Object.assign(isi, meta.isi);
+  if (arsip) {
+    Object.assign(isi, { status: 'arsip', nomor: v('fNomor'), tanggal: v('fTanggal') || null, arsip_url: v('fBerkas') || null });
+    if (!isi.nomor || !isi.tanggal) return tulis('mForm', 'galat', 'Surat arsip perlu nomor dan tanggal surat.');
+    if (isi.arsip_url && !/^https:\/\/\S+$/i.test(isi.arsip_url)) return tulis('mForm', 'galat', 'Berkas harus tautan https://');
+    const f = [...($('fBerkasUnggah')?.files || [])];
+    if (f.length) {
+      try { isi.arsip_url = await unggahSk(isi, f, t => tulis('mForm', '', t)); }
+      catch (e) { return tulis('mForm', 'galat', 'Berkas gagal diunggah: ' + (e.message || e)); }
+    }
+  }
+  if (!UBAH && PENGAJUAN && !PENGAJUAN.asisten && !PENGAJUAN.kelas) isi.pengajuan_id = PENGAJUAN.id;
+  if (RINCIAN?.length || (UBAH && 'rincian' in UBAH)) isi.rincian = RINCIAN?.length ? RINCIAN : null;
+  const q = UBAH ? sb.from('surat').update(isi).eq('id', UBAH.id).select('id') : sb.from('surat').insert(isi).select('id');
+  const { data, error } = await q;
+  if (error) return tulis('mForm', 'galat', 'Gagal menyimpan: ' + error.message);
+  const sid = data?.[0]?.id;
+  // SK asisten (202): tautkan surat ke rekrutmennya.
+  if (!UBAH && PENGAJUAN?.asisten && sid) {
+    const t = await sb.from('asisten_rekrutmen').update({ sk_surat_id: sid }).eq('id', PENGAJUAN.asisten);
+    if (t.error) alert('Surat tersimpan, tetapi gagal ditautkan ke rekrutmen asisten: ' + t.error.message);
+  }
+  if (ajukan && sid && !(await rpc('surat_ajukan', { p_id: sid }, 'Tersimpan sebagai draf, tetapi gagal diajukan'))) { UBAH = null; await muat(); return gambar(); }
+  UBAH = null; PENGAJUAN = null; history.replaceState(null, '', location.pathname);
+  await muat(); gambar();
+  tulis('mForm', 'ok', ajukan ? 'Tersimpan dan diajukan ke penanda tangan.' : 'Tersimpan.');
+}
+
+function unduhCsv(){
+  const k = x => `"${String(x ?? '').replace(/"/g, '""')}"`;
+  const baris = [['Nomor', 'Tanggal', 'Jenis', 'Perihal', 'Kepada', 'Status', 'Penanda tangan', 'Nama disebut', 'Berkas'],
+    ...tersaring().map(s => [s.nomor, s.tanggal, jenisDari(s.jenis).nama, s.perihal, s.tujuan, STATUS_SURAT[s.status], PENANDATANGAN[s.penandatangan] || '',
+      (s.dosen_ids || []).map(namaDosen).join('; '), s.arsip_url])];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + baris.map(r => r.map(k).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = `agenda-surat-${SARING.tahun || 'semua'}.csv`; a.click(); URL.revokeObjectURL(a.href);
+}
+
+async function simpanJenis(b){
+  const tr = b.closest('tr'), g = k => tr.querySelector(`[data-k="${k}"]`);
+  const isi = { nama: g('nama').value.trim(), kode_nomor: g('kode_nomor').value.trim() || null, pola: g('pola').value.trim(),
+    urutan: g('urutan').value.trim().toLowerCase(), lebar_urut: +g('lebar_urut').value, penandatangan: g('penandatangan').value, aktif: g('aktif').checked };
+  const gp = galatPola(isi.pola);
+  if (gp) return tulis('mJenis', 'galat', gp);
+  if (!/^[a-z][a-z0-9_]{1,30}$/.test(isi.urutan)) return tulis('mJenis', 'galat', 'Urutan: huruf kecil, angka, garis bawah (mis. surat, sk).');
+  const { error } = await sb.from('surat_jenis').update(isi).eq('kode', b.dataset.simpanJenis);
+  if (error) return tulis('mJenis', 'galat', 'Gagal menyimpan: ' + error.message);
+  await muat(); gambar(); tulis('mJenis', 'ok', `Jenis "${isi.nama}" tersimpan.`);
+}
+async function tambahJenis(){
+  const kode = $('jBaruKode').value.trim().toLowerCase(), nama = $('jBaruNama').value.trim();
+  if (!/^[a-z][a-z0-9_]{1,30}$/.test(kode)) return tulis('mJenis', 'galat', 'Kode: huruf kecil, angka, garis bawah (mis. surat_undangan).');
+  if (nama.length < 2) return tulis('mJenis', 'galat', 'Tulis nama jenis.');
+  const { error } = await sb.from('surat_jenis').insert({ kode, nama, urutan: 'surat', penandatangan: 'kaprodi' });
+  if (error) return tulis('mJenis', 'galat', 'Gagal menambah: ' + error.message);
+  await muat(); gambar(); tulis('mJenis', 'ok', `Jenis "${nama}" ditambahkan; isi kode nomor dan polanya.`);
+}
+async function simpanUrut(){
+  const xs = [...document.querySelectorAll('[data-urutan]')].map(i => ({ urutan: i.dataset.urutan, tahun: TH, terakhir: Math.max(0, Math.floor(+i.value || 0)) }));
+  const { error } = await sb.from('surat_nomor_urut').upsert(xs, { onConflict: 'urutan,tahun' });
+  if (error) return tulis('mUrut', 'galat', 'Gagal menyimpan: ' + error.message);
+  await muat(); gambar(); tulis('mUrut', 'ok', 'Nomor urut tersimpan.');
+}
+
+// Surat mahasiswa dari permohonan (pengajuan-mahasiswa.html): ?pengajuan=<id> mengisi jenis, perihal, kepada, dan isi awal.
+async function dariPengajuan(){
+  const pid = +new URLSearchParams(location.search).get('pengajuan');
+  if (!pid || !KELOLA()) return;
+  const { data } = await sb.from('pengajuan_mahasiswa').select('id,jenis,nim,nama,data').eq('id', pid).maybeSingle();
+  if (!data || data.jenis !== 'surat') return;
+  const d = data.data || {}, judul = { aktif_kuliah: 'Surat keterangan aktif kuliah', izin_penelitian: 'Surat izin penelitian/survei', rekomendasi: 'Surat rekomendasi' }[d.jenis_surat] || 'Surat mahasiswa';
+  const ada = SURAT.find(s => s.pengajuan_id === pid && s.status !== 'dibatalkan');
+  if (ada) { UBAH = ['draf', 'dikembalikan'].includes(ada.status) ? ada : null; if (!UBAH) alert(`Permohonan ini sudah punya surat (${STATUS_SURAT[ada.status]}${ada.nomor ? ', ' + ada.nomor : ''}).`); return; }
+  PENGAJUAN = { id: pid, isi: { jenis: 'surat_mahasiswa', perihal: judul, tujuan: [d.tujuan_surat, d.alamat_tujuan].filter(Boolean).join('\n') || null,
+    isi: [`Nama: ${data.nama}`, `NIM: ${data.nim}`, d.keperluan ? `Keperluan: ${d.keperluan}` : '', d.judul_penelitian ? `Judul penelitian: ${d.judul_penelitian}` : '',
+      d.lokasi ? `Lokasi: ${d.lokasi}` : '', d.waktu_pelaksanaan ? `Waktu: ${d.waktu_pelaksanaan}` : ''].filter(Boolean).join('\n') } };
+}
+
+// SK asisten dari rekrutmen (kelola-karier.html, 202): ?asisten=<id> mengisi SK dengan pelamar yang diterima.
+async function dariAsisten(){
+  const rid = +new URLSearchParams(location.search).get('asisten');
+  if (!rid || !KELOLA()) return;
+  const [r, l] = await Promise.all([sb.from('asisten_rekrutmen').select('*').eq('id', rid).maybeSingle(),
+    sb.from('asisten_lamaran').select('nim,nama,status').eq('rekrutmen_id', rid).eq('status', 'diterima')]);
+  if (!r.data) return;
+  if (r.data.sk_surat_id) { const s = SURAT.find(x => x.id === r.data.sk_surat_id);
+    if (s && ['draf', 'dikembalikan'].includes(s.status)) { UBAH = s; return; }
+    if (s && s.status !== 'dibatalkan') { alert(`Rekrutmen ini sudah punya SK (${STATUS_SURAT[s.status]}${s.nomor ? ', ' + s.nomor : ''}).`); return; } }
+  const lab = r.data.laboratorium_id ? (await sb.from('laboratorium').select('nama').eq('id', r.data.laboratorium_id).maybeSingle()).data?.nama : '';
+  const mk = r.data.kode_mk ? (await sb.from('ref_mata_kuliah').select('nama').eq('kurikulum', r.data.kurikulum).eq('kode', r.data.kode_mk).maybeSingle()).data?.nama : '';
+  PENGAJUAN = { id: rid, asisten: rid, label: `SK asisten dari rekrutmen "${r.data.judul}" (${(l.data || []).length} diterima).`,
+    isi: drafSkAsisten(r.data, l.data || [], { labNama: lab, mkNama: mk }) };
+}
+
+// SK pengajaran dari Penyusunan kelas (kelas.html, 208): ?kelas=<TA>&semester=<Ganjil|Genap> mengisi SK dengan semua dosen
+// kelas semester itu (semua kurikulum), termasuk dosen luar DTPS. SK pengajaran semester yang sama yang masih draf dibuka.
+// Draf SK pengajaran dari kelas semester itu (semua kurikulum): { perihal, isi, dosen_ids, rincian, ... } atau { galat }.
+async function ambilDrafKelas(ta, sm){
+  const k = await sb.from('kelas_kuliah').select('id,kurikulum,kode_mk,kelas').eq('tahun_akademik', ta).eq('semester', sm);
+  if (k.error) return { galat: k.error.message };
+  const kelas = k.data || [];
+  if (!kelas.length) return { galat: `Belum ada kelas ${sm} ${ta} di Penyusunan kelas.` };
+  const [kd, mk, ds] = await Promise.all([sb.from('kelas_dosen').select('kelas_id,dosen_id,peran,pertemuan,urutan').in('kelas_id', kelas.map(x => x.id)),
+    sb.from('ref_mata_kuliah').select('kurikulum,kode,nama,sks'), sb.from('dosen').select('id,nidn,nama,nama_gelar,dtps,kategori,tugas_belajar')]);
+  const e = kd.error || mk.error || ds.error;
+  if (e) return { galat: e.message };
+  return drafSkPengajaran({ ta, semester: sm, kelas, kd: kd.data || [], mk: mk.data || [], dosen: ds.data || [] });
+}
+async function dariKelas(){
+  const q = new URLSearchParams(location.search), ta = q.get('kelas'), sm = q.get('semester');
+  if (!ta || !/^\d{4}\/\d{4}$/.test(ta) || !['Ganjil', 'Genap'].includes(sm) || !KELOLA()) return;
+  const ada = SURAT.find(s => s.kategori === 'pengajaran' && s.tahun_akademik === ta && s.semester === sm && s.status !== 'dibatalkan');
+  if (ada) { UBAH = ['draf', 'dikembalikan'].includes(ada.status) ? ada : null;
+    if (!UBAH) alert(`Semester ini sudah punya SK pengajaran (${STATUS_SURAT[ada.status]}${ada.nomor ? ', ' + ada.nomor : ''}).`); return; }
+  const d = await ambilDrafKelas(ta, sm).catch(e => ({ galat: e.message }));
+  if (d.galat) { alert(d.galat); return; }
+  const { nDosen, nKelas, tanpaDosen, ...isi } = d;
+  PENGAJUAN = { id: null, kelas: true, isi, label: `SK pengajaran dari Penyusunan kelas ${sm} ${ta}: ${nDosen} dosen, ${nKelas} kelas`
+    + (tanpaDosen.length ? `; ${tanpaDosen.length} kelas belum punya dosen (${tanpaDosen.join(', ')}), lengkapi di Penyusunan kelas bila perlu.` : '.') };
+}
+
+async function mulai(){
+  SAYA = await gerbang(sb);
+  if (!SAYA) return;
+  $('hSub').textContent = `Masuk sebagai ${SAYA.nama}`;
+  const [ds, dj] = await Promise.all([sb.from('dosen').select('id,nama,nama_gelar,nidn,aktif,peran').order('nama'),
+    fetch('data.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).catch(() => ({}))]);
+  DOSEN = (ds.data || []).filter(d => d.aktif !== false && !['asesor'].includes(d.peran));
+  PRODI = { prodi: dj.prodi || '', institusi: dj.institusi || '' };
+  await muat();
+  await dariPengajuan();
+  await dariAsisten();
+  await dariKelas();
+  gambar();
+  if (location.hash && $(location.hash.slice(1))) $(location.hash.slice(1)).scrollIntoView();
+}
+mulai().catch(e => { $('isi').innerHTML = `<p class="kosong">Gagal memuat: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

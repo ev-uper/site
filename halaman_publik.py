@@ -7,11 +7,13 @@ is written. Only files carrying GENERATOR are ever replaced or removed in dosen/
 """
 from __future__ import annotations
 
+import calendar
 import html
 import json
 import posixpath
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 GENERATOR = "bangun.py halaman_publik"
 SINTA = "https://sinta.kemdiktisaintek.go.id/authors/profile/"
@@ -21,8 +23,8 @@ ORCID = "https://orcid.org/"
 HALAMAN = [("", None), ("profil-prodi.html", None), ("kurikulum.html", None), ("layanan-mahasiswa.html", None), ("kinerja.html", None), ("prestasi.html", None), ("kabar.html", None), ("galeri.html", None), ("biaya-beasiswa.html", None), ("tugas-akhir.html", None), ("kontak.html", None), ("laboratorium.html", None),
            ("daftar.html?jenis=dosen", None), ("daftar.html?jenis=publikasi", None),
            ("daftar.html?jenis=penelitian", None), ("daftar.html?jenis=pkm", None),
-           ("kerja-sama.html", None), ("alumni.html", None), ("calon-mahasiswa.html", None), ("ekuivalensi-kurikulum.html", None), ("keahlian.html", "kepakaran"), ("sdgs.html", "sdgs"),
-           ("kerja-praktik.html", None), ("pengajuan.html", None), ("hasil-survei.html", None),
+           ("kerja-sama.html", None), ("alumni.html", None), ("calon-mahasiswa.html", None), ("ekuivalensi-kurikulum.html", None), ("peminatan.html", None), ("keahlian.html", "kepakaran"), ("sdgs.html", "sdgs"),
+           ("kerja-praktik.html", None), ("karier.html", None), ("asisten.html", None), ("pinjam-alat.html", None), ("permintaan-uji.html", None), ("pengajuan.html", None), ("hasil-survei.html", None), ("laporan-tahunan.html", None),
            ("privasi.html", None), ("peta-situs.html", None), ("english.html", None)]
 LOGO = [("logo-up.webp", "Universitas", 271, 200), ("logo-dekade.webp", "1 Dekade", 271, 200),
         ("logo-diktisaintek.webp", "Diktisaintek Berdampak", 397, 136)]
@@ -76,6 +78,33 @@ def _rinci_terbitan(p: dict) -> str:
 def _topik(dosen: dict, baku: dict | None) -> list[str]:
     nama = {t["kode"]: t["nama"] for t in (baku or {}).get("topik", [])}
     return [nama[k] for k in dosen.get("topik_keahlian") or [] if k in nama]
+
+
+# Warna resmi 17 SDGs PBB (sama dengan sdgs.html; instal-lengkap.sql, pemilik 2026-11-11).
+WARNA_SDG = ["#E5243B", "#DDA63A", "#4C9F38", "#C5192D", "#FF3A21", "#26BDE2", "#FCC30B", "#A21942", "#FD6925",
+             "#DD1367", "#FD9D24", "#BF8B2E", "#3F7E44", "#0A97D9", "#56C02B", "#00689D", "#19486A"]
+
+
+def _no_sdg(xs) -> list[int]:
+    return [int(n) for n in xs or [] if str(n).isdigit() and 1 <= int(n) <= 17]
+
+
+def _sdg(xs, mati) -> str:
+    """SDG badges; link to the SDGs recap unless that module is switched off (config.js FITUR_MATI)."""
+    out = []
+    for n in _no_sdg(xs):
+        gaya = f'style="background:{WARNA_SDG[n - 1]}" title="SDG {n}"'
+        out.append(f'<a class="sdg" href="../sdgs.html" {gaya}>SDG {n}</a>' if "sdgs" not in mati
+                   else f'<span class="sdg" {gaya}>SDG {n}</span>')
+    return "".join(out)
+
+
+def _tanda_peran(daftar, slug: str) -> str:
+    """Role badges of this lecturer on one work: first author, PI (ketua), corresponding (from the former dosen.html)."""
+    a = next((x for x in daftar or [] if isinstance(x, dict) and x.get("slug") == slug), {})
+    t = [l for k, l in (("penulis_pertama", "Penulis pertama"), ("ketua", "Ketua")) if a.get("peran") == k]
+    t += ["Korespondensi"] if a.get("korespondensi") else []
+    return "".join(f'<span class="peran-k">{l}</span>' for l in t)
 
 
 def nama_dosen(D: dict, o: dict) -> str:
@@ -161,13 +190,52 @@ ol.karya .meta a{color:var(--muted)}
 footer{background:var(--biru);color:var(--biru-m4);font-size:13.5px}
 footer div{max-width:1080px;margin:0 auto;padding:26px 20px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 footer a{color:#fff;margin-right:14px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.alat{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.97);border-bottom:1px solid var(--line)}
+.alat-in{max-width:1080px;margin:0 auto;padding:8px 20px;display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.lompat{display:flex;gap:2px;flex-wrap:wrap;margin-left:-10px}
+.lompat a{font-size:13.5px;font-weight:600;color:var(--biru);text-decoration:none;padding:5px 10px;border-radius:2px}
+.lompat a:hover{background:var(--biru-m8)}
+.lompat small{font-family:var(--mono);font-weight:400;color:var(--muted)}
+.cari{display:flex;align-items:center;gap:10px;flex:1 1 240px;max-width:400px}
+.cari input{flex:1;min-width:0;font:inherit;font-size:14px;padding:6px 10px;border:1px solid var(--line);border-radius:2px;background:#fff;color:var(--ink)}
+.cari input:focus{outline:2px solid var(--biru-3);outline-offset:0}
+.cari output{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
+section[id]{scroll-margin-top:70px}
+a.chip{text-decoration:none}a.chip:hover{text-decoration:underline}
+.peran-k{display:inline-block;font-size:11px;font-weight:600;padding:0 6px;margin-left:8px;border:1px solid var(--biru-3);color:var(--biru);border-radius:2px;vertical-align:1px;white-space:nowrap}
+.sdgs{margin-top:6px}
+.sdg{display:inline-block;font-family:var(--mono);font-size:10.5px;color:#fff;padding:1px 6px;margin:0 4px 4px 0;border-radius:2px;text-decoration:none}
+.sdg-ring{margin:12px 0 0;font-size:14px}.sdg-ring b{margin-right:6px}
+p.sub{margin:-4px 0 6px;font-size:13.5px;color:var(--muted)}
+.tak-ada{color:var(--muted);font-size:14px;margin:24px 0}
 @media (max-width:760px){.angka-in{grid-template-columns:repeat(3,1fr)}.angka div:nth-child(3){border-right:0}.avatar{width:84px;height:84px;font-size:30px}}
 @media (max-width:420px){.angka-in{grid-template-columns:repeat(2,1fr)}.angka div{border-right:0}}
 """
 
 
-def halaman_dosen(D: dict, dosen: dict, base_url: str, versi: str, logo: list | None = None) -> str:
-    """Full HTML of one lecturer page; text is in the HTML, no script needed to read it."""
+# Kotak cari karya muncul bila karya dosen ini >= sekian (lebih sedikit: cukup digulir). Pemilik 2026-12-09.
+CARI_MIN_KARYA = 6
+# Saring daftar karya tanpa memuat ulang; tanpa skrip halaman tetap lengkap (kotak cari tersembunyi).
+CARI_JS = """(()=>{const k=document.querySelector('.cari');if(!k)return;k.hidden=false;
+const i=k.querySelector('input'),o=k.querySelector('output'),m=document.getElementById('isi');
+const nb=t=>t.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');
+const li=[...m.querySelectorAll('ol.karya li')].map(x=>[x,nb(x.textContent)]);
+let kos=m.querySelector('.tak-ada');if(!kos){kos=document.createElement('p');kos.className='tak-ada';kos.hidden=true;m.appendChild(kos);}
+i.addEventListener('input',()=>{const q=nb(i.value).split(/\\s+/).filter(Boolean);let n=0;
+for(const[x,t]of li){const ya=q.every(w=>t.includes(w));x.hidden=!ya;if(ya)n++;}
+m.querySelectorAll('ol.karya').forEach(l=>{const ada=[...l.children].some(c=>!c.hidden);l.hidden=!ada;
+const h=l.previousElementSibling;if(h&&h.matches('h3.tahun'))h.hidden=!ada;});
+m.querySelectorAll('section[id]').forEach(s=>{s.hidden=q.length>0&&!s.querySelector('ol.karya li:not([hidden])');});
+o.textContent=q.length?n+' cocok':'';kos.hidden=!(q.length&&!n);kos.textContent='Tidak ada karya yang cocok dengan \u201c'+i.value.trim()+'\u201d.';});})();"""
+
+
+def halaman_dosen(D: dict, dosen: dict, base_url: str, versi: str, logo: list | None = None,
+                  mati: set | frozenset = frozenset()) -> str:
+    """Full HTML of one lecturer page; text is in the HTML, no script needed to read it.
+    The only lecturer profile (owner 2026-12-09): the former JS page dosen.html redirects here; the small
+    script adds search over the works list only. mati = switched-off modules (config.js FITUR_MATI)."""
     slug, nama = dosen["slug"], dosen["nama"]
     tampil = dosen.get("nama_gelar") or nama   # nama dengan gelar bila diisi (pemilik 2026-11-19)
     prodi, inst = D.get("prodi") or "Program Studi", D.get("institusi") or ""
@@ -186,6 +254,13 @@ def halaman_dosen(D: dict, dosen: dict, base_url: str, versi: str, logo: list | 
     lua = [l for l in D.get("luaran_dosen", []) if nama in (l.get("dosen") or [])]
     pen = [k for k in keg if k.get("kategori") == "penelitian"]
     pkm = [k for k in keg if k.get("kategori") == "pkm"]
+    utama = sum(1 for p in pub if (a := next((x for x in p.get("penulis") or [] if isinstance(x, dict) and x.get("slug") == slug), {}))
+                and (a.get("peran") == "penulis_pertama" or a.get("korespondensi")))
+    # Topik baku + kata kunci keahlian -> Cari pakar (keahlian.html), seperti dosen.html lama.
+    kunci = list(dict.fromkeys([*topik, *(str(k).strip() for k in dosen.get("kata_kunci") or [] if str(k).strip())]))
+    chip = (lambda t: f'<span class="chip">{e(t)}</span>') if "kepakaran" in mati else \
+        (lambda t: f'<a class="chip" href="../keahlian.html?tab=cari&amp;q={quote(t)}" title="Cari dosen lain dengan keahlian ini">{e(t)}</a>')
+    sdg_dosen = sorted({n for x in pub + keg for n in _no_sdg(x.get("sdgs"))})
 
     url = f"{base_url}/dosen/{slug}.html" if base_url else ""
     profil_luar = [(SINTA + dosen["sinta_id"], "SINTA") if dosen.get("sinta_id") else None,
@@ -216,17 +291,19 @@ def halaman_dosen(D: dict, dosen: dict, base_url: str, versi: str, logo: list | 
         return "".join(out) + ("</ol>" if xs else "")
 
     def baris_pub(p):
-        # DOI disimpan apa adanya (kadang 'https://doi.org/10...' atau 'doi:10...'): dibakukan dulu supaya tautan tidak ganda.
-        d = re.sub(r"^doi:\s*", "", re.sub(r"^https?://(dx\.)?doi\.org/", "", str(p.get("doi") or "").strip(), flags=re.I), flags=re.I)
-        tautan = f"https://doi.org/{d}" if d else (p.get("url") or "")
+        # DOI disimpan apa adanya (kadang 'https://doi.org/10...', 'doi:10...', atau alamat penerbit): dibakukan dulu (doi_baku).
+        d = doi_baku(p.get("doi"))
+        mentah = str(p.get("doi") or "").strip()
+        tautan = f"https://doi.org/{d}" if d else (p.get("url") or (mentah if re.match(r"https?://", mentah, re.I) else ""))
         judul = f'<a href="{e(tautan)}" rel="noopener">{e(p["judul"])}</a>' if tautan else e(p["judul"])
         tag = f'<span class="tag{" int" if p.get("tingkat") == "internasional" else ""}">{e(TINGKAT.get(p.get("tingkat"), p.get("tingkat") or ""))}</span>' if p.get("tingkat") else ""
         idx = f' · {e(rapi_indeks(p["indeksasi"]))}' if p.get("indeksasi") else ""
         # DOI bisa diklik (pemilik 2026-11-24), sama dengan judulnya.
         doi = f' · DOI <a href="https://doi.org/{e(d)}" rel="noopener">{e(d)}</a>' if d else ""
         terbit = _rinci_terbitan(p)
-        return (f'<li><div class="judul">{tag}{judul}</div><div class="meta">{_penulis(p.get("penulis"), slug)}'
-                f'{" · " + terbit if terbit else ""}{idx}{doi}</div></li>')
+        sdg = _sdg(p.get("sdgs"), mati)
+        return (f'<li><div class="judul">{tag}{judul}{_tanda_peran(p.get("penulis"), slug)}</div><div class="meta">{_penulis(p.get("penulis"), slug)}'
+                f'{" · " + terbit if terbit else ""}{idx}{doi}</div>{f"<div class=sdgs>{sdg}</div>" if sdg else ""}</li>')
 
     def baris_keg(k):
         peran = next((a.get("peran") for a in k.get("penulis") or [] if isinstance(a, dict) and a.get("slug") == slug), "")
@@ -235,7 +312,9 @@ def halaman_dosen(D: dict, dosen: dict, base_url: str, versi: str, logo: list | 
                             f"Mitra: {mitra}" if mitra else "",
                             f"{k['mahasiswa']} mahasiswa terlibat" if k.get("mahasiswa") else "") if x]
         jenis = '<span class="tag pkm">Pengabdian</span>' if k.get("kategori") == "pkm" else '<span class="tag">Penelitian</span>'
-        return f'<li><div class="judul">{jenis}{e(k["judul"])}</div><div class="meta">{" · ".join(e(x) for x in meta)}</div></li>'
+        sdg = _sdg(k.get("sdgs"), mati)
+        return (f'<li><div class="judul">{jenis}{e(k["judul"])}</div><div class="meta">{" · ".join(e(x) for x in meta)}</div>'
+                f'{f"<div class=sdgs>{sdg}</div>" if sdg else ""}</li>')
 
     def bagian(id_, judul, xs, isi):
         if not xs:
@@ -252,6 +331,20 @@ def halaman_dosen(D: dict, dosen: dict, base_url: str, versi: str, logo: list | 
     lua_html = "".join(f'<li><div class="judul">{e(l.get("judul"))}</div><div class="meta">{e(l.get("nama_bagian") or "")} · {e(l.get("tahun"))}</div></li>'
                        for l in sorted(lua, key=lambda l: -int(l.get("tahun") or 0)))
     logo = "".join(f'<img src="../{f}{v}" alt="{e(a if i else (inst or a))}" width="{w}" height="{h}">' for i, (f, a, w, h) in enumerate(LOGO if logo is None else logo))
+    # Bilah lompat ke bagian + cari karya (pengganti "Profil interaktif", pemilik 2026-12-09).
+    bag = [(i, l, n) for i, l, n in (("publikasi", "Publikasi", len(pub)), ("penelitian", "Penelitian", len(pen)),
+                                     ("pengabdian", "Pengabdian", len(pkm)), ("prestasi", "Prestasi bimbingan", len(pres)),
+                                     ("rekognisi", "Rekognisi", len(rek)), ("luaran", "Luaran lain", len(lua))) if n]
+    jumlah = sum(n for *_, n in bag)
+    cari = jumlah >= CARI_MIN_KARYA
+    alat = "" if len(bag) < 2 and not cari else (
+        '<div class="alat"><div class="alat-in"><nav class="lompat" aria-label="Bagian profil">'
+        + "".join(f'<a href="#{i}">{l} <small>{n}</small></a>' for i, l, n in bag) + "</nav>"
+        + ('<label class="cari" hidden><span class="sr">Cari karya dosen ini</span><input type="search" '
+           'placeholder="Cari judul, jurnal, tahun, atau rekan&hellip;"><output aria-live="polite"></output></label>' if cari else "")
+        + "</div></div>")
+    tautan_luar = ('<div class="tautan">' + "".join(f'<a href="{e(u)}" rel="noopener">{e(l)} ↗</a>' for u, l in profil_luar)
+                   + "</div>") if profil_luar else ""
     angka = [(len(pub), "Publikasi"), (sum(1 for p in pub if p.get("tingkat") == "internasional"), "Internasional"),
              (len(pen), "Penelitian"), (len(pkm), "Pengabdian"), (len(rek) + len(lua), "Rekognisi & luaran")]
 
@@ -261,7 +354,7 @@ def halaman_dosen(D: dict, dosen: dict, base_url: str, versi: str, logo: list | 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="{GENERATOR}">
-<title>{e(tampil)} — Dosen Program Studi {e(prodi)}{" " + e(inst) if inst else ""}</title>
+{kunci_meta("dosen", dosen.get("kunci"))}<title>{e(tampil)} — Dosen Program Studi {e(prodi)}{" " + e(inst) if inst else ""}</title>
 <meta name="description" content="{e(ringkas)}">
 {f'<link rel="canonical" href="{e(url)}">' if url else ""}
 <meta property="og:type" content="profile">
@@ -289,15 +382,16 @@ def halaman_dosen(D: dict, dosen: dict, base_url: str, versi: str, logo: list | 
       {f'<div class="bidang">Kelompok keahlian: <a href="../{e(berkas_bidang(kel["nama"]))}">{e(kel["nama"])}</a></div>' if kel else ""}
       {f'<div class="bidang">Sedang tugas belajar · {e(dosen["tugas_belajar"])}</div>' if dosen.get("tugas_belajar") else ""}
       {f'<div class="bidang nip">NIP {e(dosen["nip"])}</div>' if dosen.get("nip") else ""}
-      <div class="tautan">{"".join(f'<a href="{e(u)}" rel="noopener">{e(l)} ↗</a>' for u, l in profil_luar)}
-        <a class="utama" href="../dosen.html?d={e(slug)}">Profil interaktif &rarr;</a></div>
+      {tautan_luar}
     </div>
   </div>
 </div></div>
 <section class="angka" aria-label="Ringkasan karya"><div class="angka-in">{"".join(f"<div><b>{n}</b><span>{l}</span></div>" for n, l in angka)}</div></section>
+{alat}
 <main id="isi">
-  {f'<div class="topik">{"".join(f"<span class=chip>{e(t)}</span>" for t in topik)}</div>' if topik else ""}
-  {bagian("publikasi", "Publikasi", pub, per_tahun(pub, baris_pub))}
+  {f'<div class="topik">{"".join(chip(t) for t in kunci)}</div>' if kunci else ""}
+  {f'<p class="sdg-ring"><b>SDGs yang didukung:</b> {_sdg(sdg_dosen, mati)}</p>' if sdg_dosen else ""}
+  {bagian("publikasi", "Publikasi", pub, (f'<p class="sub">{utama} sebagai penulis pertama atau korespondensi</p>' if utama else "") + per_tahun(pub, baris_pub))}
   {bagian("penelitian", "Penelitian", pen, per_tahun(pen, baris_keg))}
   {bagian("pengabdian", "Pengabdian kepada masyarakat", pkm, per_tahun(pkm, baris_keg))}
   {bagian("prestasi", "Prestasi mahasiswa bimbingan", pres, f'<ol class="karya">{pres_html}</ol>')}
@@ -307,6 +401,7 @@ def halaman_dosen(D: dict, dosen: dict, base_url: str, versi: str, logo: list | 
 </main>
 <footer><div><span>Program Studi {e(prodi)}{", " + e(inst) if inst else ""} · data terverifikasi program studi, diperbarui {e(D.get("diperbarui") or "")}</span>
   <span><a href="../index.html">Beranda</a><a href="../kurikulum.html">Kurikulum</a><a href="../privasi.html">Kebijakan privasi</a></span></div></footer>
+{f"<script>{CARI_JS}</script>" if cari else ""}
 </body>
 </html>
 """
@@ -324,6 +419,8 @@ def peta_situs(base_url: str, D: dict, mati: set[str]) -> str:
     if ada_en:   # halaman mata kuliah berbahasa Inggris (pemilik 2026-11-22)
         alamat += [f"{base_url}/{m['berkas_en']}" for m in info_mk(D) if m.get("berkas_en")]
     alamat += [f"{base_url}/dosen/{d['slug']}.html" for d in D.get("dosen", []) if d.get("slug")]
+    alamat += [f"{base_url}/{x.get('berkas') or berkas_kabar(x)}" for x in D.get("kabar") or []]   # per kabar (2026-11-27)
+    alamat += [f"{base_url}/{tautan_lab(x)}" for x in D.get("laboratorium") or []]                  # per lab (2026-12-04)
     isi = "".join(f"  <url><loc>{e(u)}</loc></url>\n" for u in alamat)
     return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{isi}</urlset>\n'
 
@@ -358,7 +455,7 @@ def data_kerangka(D: dict) -> dict:
     foto = sum(len(x.get("foto") or []) for k in ("kabar", "prestasi", "laboratorium") for x in D.get(k) or [])
     return {"prodi": D.get("prodi") or "", "institusi": D.get("institusi") or "", "diperbarui": D.get("diperbarui") or "",
             "akreditasi_prodi": D.get("akreditasi_prodi") or {},
-            "situs": {k: s[k] for k in ("kontak", "berita", "pendaftaran", "prodi_en", "sosial", "biaya") if s.get(k)},
+            "situs": {k: s[k] for k in ("kontak", "berita", "pendaftaran", "prodi_en", "sosial", "biaya", "singkatan") if s.get(k)},
             "jumlah": {"kabar": len(D.get("kabar") or []), "foto": foto, "arsip_ta": len(D.get("arsip_ta") or [])}}
 
 
@@ -425,6 +522,7 @@ main li a:hover{{background:var(--biru-m11,#eef3fb)}}
   <ul>{"".join(f'<li><a href="{e(h)}">{e(j)}</a></li>' for h, j in tautan)}</ul>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: '' }});
@@ -544,6 +642,50 @@ def ld_program(D: dict, base_url: str) -> dict:
     return ld
 
 
+def deskripsi_beranda(D: dict) -> str:
+    """Deskripsi meta beranda dari data (pemilik 2026-11-29: tampilan hasil Google dibuat menarik): nama prodi, tagline, akreditasi.
+    Kosong bila nama prodi tidak ada (deskripsi tulisan tangan di site/index.html tetap dipakai)."""
+    prodi, inst = (D.get("prodi") or "").strip(), (D.get("institusi") or "").strip()
+    if not prodi:
+        return ""
+    # Akreditasi di depan: Google memotong cuplikan sekitar 155 karakter, jadi yang terpotong ujung tagline.
+    akr = D.get("akreditasi_prodi") or {}
+    awal = " ".join(x for x in (f"Program Studi {prodi}", institusi_dan_singkatan(D)) if x)
+    if akr.get("peringkat"):
+        awal += f", terakreditasi {akr['peringkat']}" + (f" ({akr['lembaga']})" if akr.get("lembaga") else "")
+    bag = [awal + "."]
+    tag = str((D.get("situs") or {}).get("tagline") or "").strip()
+    if tag:
+        bag.append(tag if tag.endswith(".") else tag + ".")
+    return " ".join(bag)
+
+
+def institusi_dan_singkatan(D: dict) -> str:
+    """'Universitas Pertamina (UPer)': nama institusi dengan singkatan yang dipakai orang saat mencari (config public_site
+    institution_short, pemilik 2026-11-30); nama saja bila singkatan kosong atau sudah termuat di nama."""
+    inst = (D.get("institusi") or "").strip()
+    sk = str((D.get("situs") or {}).get("singkatan") or "").strip()
+    return f"{inst} ({sk})" if inst and sk and sk.lower() not in inst.lower() else inst
+
+
+def nama_lain(D: dict, *awal: str) -> list[str]:
+    """alternateName JSON-LD: nama yang diberikan lalu config public_site search_names (pemilik 2026-11-30), tanpa duplikat."""
+    out, lihat = [], set()
+    for x in [*awal, *((D.get("situs") or {}).get("nama_cari") or [])]:
+        x = str(x or "").strip()
+        if x and x.lower() not in lihat:
+            lihat.add(x.lower()); out.append(x)
+    return out
+
+
+def ld_situs(D: dict, base_url: str) -> dict:
+    """JSON-LD WebSite: nama situs yang dipakai Google di hasil pencarian (berlaku bila situs berada di akar host/domain sendiri)."""
+    prodi, inst = (D.get("prodi") or "").strip(), (D.get("institusi") or "").strip()
+    nama = " ".join(x for x in (prodi, inst) if x)
+    return {"@context": "https://schema.org", "@type": "WebSite", "name": nama,
+            "alternateName": nama_lain(D, " ".join(x for x in (f"Program Studi {prodi}", inst) if x)), "url": base_url.rstrip("/") + "/"}
+
+
 def lengkapi_beranda(teks: str, D: dict, base_url: str) -> str:
     """index.html terbit (tulisan tangan di site/, disalin SESUDAH bangun.py): tag pratinjau beralamat lengkap dan url +
     sameAs (akun media sosial resmi dari data.json) di JSON-LD. Alamat dari alamat_situs(), jadi ikut bila domain pindah
@@ -551,7 +693,23 @@ def lengkapi_beranda(teks: str, D: dict, base_url: str) -> str:
     if not base_url:
         return teks
     nama = " — ".join(x for x in (f"Program Studi {D.get('prodi') or ''}".strip(), D.get("institusi") or "") if x)
+    # Deskripsi dari data dulu (pemilik 2026-11-29), supaya og:description ikut deskripsi yang sama.
+    desk = deskripsi_beranda(D)
+    if desk:
+        teks = re.sub(r'<meta name="description" content="[^"]*">', lambda _: f'<meta name="description" content="{e(desk)}">', teks, count=1)
     teks = lengkapi_bagikan(teks, base_url, "", nama, None)
+    # Judul beranda dengan singkatan institusi (pemilik 2026-11-30): "… — Universitas Pertamina (UPer)".
+    inst, inst_sk = (D.get("institusi") or "").strip(), institusi_dan_singkatan(D)
+    if inst and inst_sk != inst:
+        teks = re.sub(r"<title>([^<]*)</title>", lambda m: "<title>" + (m.group(1).replace(e(inst), e(inst_sk), 1)
+                      if e(inst) in m.group(1) and e(inst_sk) not in m.group(1) else m.group(1)) + "</title>", teks, count=1)
+    if '"@type":"WebSite"' not in teks and D.get("prodi") and "</head>" in teks:
+        ws = json.dumps(ld_situs(D, base_url), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+        teks = teks.replace("</head>", f'<script type="application/ld+json">{ws}</script>\n</head>', 1)
+    # Verifikasi Google Search Console (pemilik 2026-11-26: situs mudah dicari): meta di beranda bila config mengisinya.
+    kode = str((D.get("situs") or {}).get("verifikasi_google") or "").strip()
+    if kode and "google-site-verification" not in teks and "</head>" in teks:
+        teks = teks.replace("</head>", f'<meta name="google-site-verification" content="{e(kode)}">\n</head>', 1)
     sosial = (D.get("situs") or {}).get("sosial") or {}
     akun = [sosial[k] for k in ("instagram", "youtube", "linkedin") if isinstance(sosial.get(k), str) and sosial[k].startswith("https://")]
 
@@ -561,6 +719,13 @@ def lengkapi_beranda(teks: str, D: dict, base_url: str) -> str:
         except ValueError:
             return m.group(0)
         ld["url"] = base_url.rstrip("/") + "/"
+        # Nama lain dan singkatan untuk pencarian "sipil uper" (pemilik 2026-11-30).
+        lain = nama_lain(D)
+        if lain:
+            ld["alternateName"] = lain
+        sk = str((D.get("situs") or {}).get("singkatan") or "").strip()
+        if sk and isinstance(ld.get("parentOrganization"), dict):
+            ld["parentOrganization"]["alternateName"] = sk
         if akun:
             ld["sameAs"] = akun
         return m.group(1) + json.dumps(ld, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/") + m.group(3)
@@ -575,15 +740,27 @@ def tulis_halaman_publik(situs: Path, D: dict, cfg: dict, site: Path) -> dict:
     logo = [x for x in LOGO if (site / x[0]).is_file()] or ([("logo.png", "Logo", 600, 300)] if (site / "logo.png").is_file() else [])
     folder = situs / "dosen"
     folder.mkdir(parents=True, exist_ok=True)
+    mati = fitur_mati(site)   # Rekap SDGs / Kepakaran dimatikan: tanda tetap, tanpa tautan
     baru = {}
     for d in D.get("dosen", []):
         if d.get("slug") and re.fullmatch(r"[a-z0-9-]+", d["slug"]):
-            baru[f"{d['slug']}.html"] = halaman_dosen(D, d, base_url, versi, logo)
+            baru[f"{d['slug']}.html"] = halaman_dosen(D, d, base_url, versi, logo, mati)
+    # Halaman dosen lama (slug berubah karena nama diperbaiki) jadi pengalih ke halaman barunya (pemilik 2026-11-28): dikenali
+    # dari kunci-halaman, atau, untuk halaman yang dibangun sebelum kunci ada, dari profil SINTA/Scopus/ORCID yang sama.
+    # Dosen yang tidak tampil lagi tetap dibuang.
     dibuang = 0
+    kunci_baru = {k: n for n, isi in baru.items() if (k := kunci_halaman(n, isi))}
+    profil_baru = {u: n for n, isi in baru.items() for u in profil_luar(isi)}
     for p in folder.glob("*.html"):
-        if p.name not in baru and GENERATOR in p.read_text(encoding="utf-8", errors="ignore")[:600]:
-            p.unlink()
-            dibuang += 1
+        teks = p.read_text(encoding="utf-8", errors="ignore")
+        if p.name not in baru and GENERATOR in teks[:600]:
+            k = kunci_halaman(p.name, teks)
+            tujuan = kunci_baru.get(k) if k else next((profil_baru[u] for u in sorted(profil_luar(teks)) if u in profil_baru), None)
+            if tujuan:
+                p.write_text(halaman_pengalih(tujuan, kunci=kunci_halaman(tujuan, baru[tujuan])), encoding="utf-8")
+            else:
+                p.unlink()
+                dibuang += 1
     # Pratinjau tautan di media sosial (pemilik 2026-11-21): tag Open Graph lengkap, gambar beralamat lengkap.
     nama_situs = " — ".join(x for x in (f"Program Studi {D.get('prodi') or ''}".strip(), D.get("institusi") or "") if x)
     gambar = GAMBAR_BAGIKAN if (site / GAMBAR_BAGIKAN[0]).is_file() else None
@@ -630,16 +807,31 @@ def tulis_halaman_publik(situs: Path, D: dict, cfg: dict, site: Path) -> dict:
         halaman["kontak.html"] = halaman_kontak(D, versi)
     # Halaman 404 sendiri (pemilik 2026-11-22); <base> memakai alamat situs bila diketahui.
     halaman["404.html"] = halaman_404(D, versi, base_url)
+    # Halaman per kabar (pemilik 2026-11-27); halaman kabar lama buatan pembangun (dihapus/judul berubah) dibuang.
+    for x in D.get("kabar") or []:
+        halaman[x.get("berkas") or berkas_kabar(x)] = halaman_kabar_satu(D, x, versi, base_url)
+    # Halaman per laboratorium (pemilik 2026-12-04); lab yang berganti nama: alamat lama jadi pengalih (kunci = id).
+    for x in D.get("laboratorium") or []:
+        halaman[tautan_lab(x)] = halaman_lab_satu(D, x, versi, base_url)
     # Umpan RSS (pemilik 2026-11-22): kabar.html dan prestasi.html menautkannya bila alamat situs diketahui.
     if base_url and (D.get("kabar") or D.get("prestasi")):
         (situs / "feed.xml").write_text(umpan_rss(D, base_url), encoding="utf-8")
         rss = f'<link rel="alternate" type="application/rss+xml" title="Kabar dan prestasi" href="feed.xml">\n</head>'
         for h in ("kabar.html", "prestasi.html"):
             halaman[h] = halaman[h].replace("</head>", rss, 1)
+    # Alamat lama halaman MK (nama MK berubah, kode tetap) jadi pengalih ke alamat baru, bukan dihapus (pemilik 2026-11-28),
+    # supaya tautan di mesin pencari dan yang sudah beredar tetap jalan. Ditulis ulang tiap bangun; MK yang hilang tetap dibuang.
+    # 2026-11-28 (pemilik): juga kabar (id di nama berkas) dan bidang (kunci-halaman = kode).
+    mk_kini = {k: n for n, isi in halaman.items() if (k := kunci_halaman(n, isi))}
     for f in [*situs.glob("bidang-*.html"), *situs.glob("mk-*.html"), *situs.glob("course-*.html"), *situs.glob("biaya-beasiswa.html"),
+              *situs.glob("kabar-*.html"), *situs.glob("lab-*.html"),
               *situs.glob("kontak.html")]:
         if f.name not in halaman and GENERATOR in f.read_text(encoding="utf-8", errors="ignore")[:600]:
-            f.unlink()
+            tujuan = mk_kini.get(kunci_halaman(f.name, f.read_text(encoding="utf-8", errors="ignore")))
+            if tujuan:
+                f.write_text(halaman_pengalih(tujuan, f.name.startswith("course-"), kunci_halaman(tujuan, halaman[tujuan])), encoding="utf-8")
+            else:
+                f.unlink()
     for nama, isi in halaman.items():
         # 404.html tanpa tag bagikan (noindex, alamatnya berubah-ubah).
         (situs / nama).write_text(pasang_ikon(isi) if nama == "404.html" else bagikan(pasang_ikon(isi), nama), encoding="utf-8")
@@ -651,28 +843,38 @@ def tulis_halaman_publik(situs: Path, D: dict, cfg: dict, site: Path) -> dict:
     if base_url:
         (situs / "sitemap.xml").write_text(peta_situs(base_url, D, fitur_mati(site)), encoding="utf-8")
         (situs / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {base_url}/sitemap.xml\n", encoding="utf-8")
+    # Berkas kunci IndexNow (pemilik 2026-11-30): <kunci>.txt berisi kunci itu sendiri; tools/indexnow.py memakainya.
+    kunci = str((cfg.get("public_site") or {}).get("indexnow_key") or "").strip()
+    if re.fullmatch(r"[A-Za-z0-9-]{8,128}", kunci):
+        (situs / f"{kunci}.txt").write_text(kunci, encoding="utf-8")
     return {"dosen": len(baru), "dibuang": dibuang, "sitemap": bool(base_url), "alamat": base_url}
 
 
 # Human-readable site map (owner 2026-11-16), linked from the page footer.
-# Same five groups as the header menu (site/kerangka.js MENU, owner 2026-11-19).
+# Same groups as the header menu (site/kerangka.js MENU, owner 2026-11-19; Akademik split out 2026-11-27).
 PETA = [
-    ("Profil", [("index.html", "Beranda"), ("profil-prodi.html", "Profil program studi"),
-                ("kurikulum.html", "Kurikulum dan capaian pembelajaran lulusan"), ("laboratorium.html", "Laboratorium"),
+    ("Profil", [("index.html", "Beranda"), ("profil-prodi.html", "Profil program studi"), ("laboratorium.html", "Laboratorium"),
+                ("permintaan-uji.html", "Permintaan pengujian laboratorium: layanan, tarif, formulir, lacak tanggapan"),
                 ("kerja-sama.html", "Kerja sama"), ("kabar.html", "Kegiatan prodi"), ("galeri.html", "Galeri foto")]),
+    ("Akademik", [("kurikulum.html", "Kurikulum dan capaian pembelajaran lulusan"),
+                  ("peminatan.html", "Peminatan dan mata kuliah pilihan: lima bidang, syarat 2 MK sesuai bidang TA"),
+                  ("ekuivalensi-kurikulum.html", "Ekuivalensi kurikulum: padanan mata kuliah kurikulum lama ke baru"),
+                  ("layanan-mahasiswa.html#kalender", "Kalender akademik"),
+                  ("tugas-akhir.html", "Arsip tugas akhir: judul per bidang keahlian")]),
     ("Dosen dan riset", [("daftar.html?jenis=dosen", "Daftar dosen"), ("keahlian.html", "Kepakaran dosen"),
                          ("daftar.html?jenis=publikasi", "Publikasi"), ("daftar.html?jenis=penelitian", "Penelitian"),
                          ("daftar.html?jenis=pkm", "Pengabdian kepada masyarakat"), ("sdgs.html", "Kontribusi SDGs")]),
     ("Mahasiswa", [("calon-mahasiswa.html", "Untuk calon mahasiswa: bidang, perjalanan kuliah, prestasi, karier, pendaftaran"),
-                   ("layanan-mahasiswa.html", "Layanan mahasiswa: pengumuman, jadwal, berkas, tanya-jawab"),
-                   ("ekuivalensi-kurikulum.html", "Ekuivalensi kurikulum: padanan mata kuliah kurikulum lama ke baru"),
                    ("biaya-beasiswa.html", "Biaya dan beasiswa: tautan resmi universitas"),
-                   ("tugas-akhir.html", "Arsip tugas akhir: judul per bidang keahlian"),
-                   ("layanan-mahasiswa.html#kalender", "Kalender akademik"),
-                   ("pengajuan.html", "Pengajuan KP, TA, lomba, luaran, kabar kegiatan, surat, yudisium"),
+                   ("layanan-mahasiswa.html", "Layanan mahasiswa: pengumuman, jadwal, berkas, tanya-jawab"),
+                   ("pengajuan.html", "Pengajuan: KP, TA, lomba, luaran, kabar kegiatan, surat, yudisium"),
                    ("kerja-praktik.html", "Kerja praktik dan magang: alur, pengajuan, tempat KP"),
-                   ("prestasi.html", "Prestasi mahasiswa"), ("alumni.html", "Alumni dan tracer study")]),
-    ("Kinerja", [("kinerja.html", "Kinerja program studi"), ("hasil-survei.html", "Hasil survei kepuasan")]),
+                   ("asisten.html", "Rekrutmen asisten: asisten praktikum dan mata kuliah, lamaran daring"),
+                   ("pinjam-alat.html", "Peminjaman alat laboratorium: syarat induksi K3, pengajuan daring, lacak keputusan"),
+                   ("prestasi.html", "Prestasi mahasiswa"), ("alumni.html", "Alumni dan tracer study"),
+                   ("karier.html", "Lowongan kerja dan magang dari mitra, alumni, dan pemangku kepentingan")]),
+    ("Kinerja", [("kinerja.html", "Kinerja program studi"), ("laporan-tahunan.html", "Laporan kinerja tahunan"),
+                 ("hasil-survei.html", "Hasil survei kepuasan")]),
     ("Lainnya", [("kontak.html", "Kontak dan lokasi"), ("privasi.html", "Kebijakan privasi"), ("english.html", "English: programme overview")]),
 ]
 MODUL_HALAMAN = {"keahlian.html": "kepakaran", "sdgs.html": "sdgs"}
@@ -734,6 +936,7 @@ a:hover{{text-decoration:underline}}
   <div class="grid">{"".join(kelompok)}</div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: '' }});
@@ -955,12 +1158,13 @@ def halaman_prestasi(D: dict, versi: str) -> str:
 
     def kartu(x):
         foto = x.get("foto") or []
-        gambar = (f'<img src="{e(foto[0])}{v}" alt="Dokumentasi {e(x.get("kegiatan"))}" loading="lazy">' if foto
-                  else '<div class="tanpa-foto" aria-hidden="true">&#127942;</div>')
+        gambar = (f'<img class="pop" tabindex="0" src="{e(foto[0])}{v}" alt="Dokumentasi {e(x.get("kegiatan"))}" loading="lazy">'
+                  if foto else '<div class="tanpa-foto" aria-hidden="true">&#127942;</div>')
         siapa = nama_tim(x.get("mahasiswa"))
         pemb = ", ".join(f'<a href="dosen/{e(b["slug"])}.html">{e(nama_dosen(D, b))}</a>' if b.get("slug") else e(nama_dosen(D, b))
                          for b in x.get("pembimbing") or [])
-        lain = "".join(f'<img src="{e(f)}{v}" alt="" loading="lazy">' for f in foto[1:])
+        lain = "".join(f'<img class="pop" tabindex="0" src="{e(f)}{v}" alt="Dokumentasi {e(x.get("kegiatan"))}" loading="lazy">'
+                       for f in foto[1:])   # pop: lightbox POP_JS (pemilik 2026-11-26)
         cerita = f'<p>{e(x["cerita"])}</p>' if x.get("cerita") else ""
         lain = f'<div class="lain">{lain}</div>' if lain else ""
         tempat = f' · {e(x["penyelenggara"])}' if x.get("penyelenggara") else ""
@@ -1021,6 +1225,7 @@ h3{{font-family:var(--serif);font-size:21px;color:var(--biru);margin:8px 0 2px;l
 .lain{{display:flex;gap:6px;margin-top:10px}}
 .lain img{{width:72px;height:52px;object-fit:cover;border-radius:2px}}
 .kosong{{color:var(--muted)}}
+{POP_CSS}
 </style>
 </head>
 <body>
@@ -1033,7 +1238,10 @@ h3{{font-family:var(--serif);font-size:21px;color:var(--biru);margin:8px 0 2px;l
   </div></div>
   <div style="max-width:1180px;margin:0 auto;padding:10px 20px 20px">{isi}</div>
 </main>
+{POP_HTML}
+<script>{POP_JS}</script>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'mahasiswa' }});
@@ -1053,6 +1261,15 @@ JENIS_KABAR = {"kuliah_tamu": "Kuliah tamu", "kunjungan_lapangan": "Kuliah/kunju
                "pengabdian": "Pengabdian kepada masyarakat", "kerja_praktik": "Kerja praktik", "kompetisi": "Kompetisi",
                "kerja_sama": "Kerja sama", "lainnya": "Kegiatan"}
 FOTO_PER_KABAR = 6
+
+
+def berkas_kabar(x: dict) -> str:
+    """File name of a news item's own page (owner 2026-11-27): kabar-<id>-<judul ringkas>.html at the site root.
+    The id keeps it unique; the title slug helps search engines and shared links."""
+    slug = re.sub(r"[^a-z0-9]+", "-", str(x.get("judul") or "").lower()).strip("-")
+    if len(slug) > 60:   # potong di batas kata, bukan di tengah kata
+        slug = slug[:61].rsplit("-", 1)[0]
+    return f"kabar-{x.get('id')}" + (f"-{slug}" if slug else "") + ".html"
 PERINGKAT = {"unggul": "Unggul", "a": "A", "baik_sekali": "Baik Sekali", "b": "B", "baik": "Baik", "c": "C"}
 
 
@@ -1068,6 +1285,7 @@ def kabar_publik(rows: list[dict]) -> list[dict]:
                     "jenis": r.get("jenis") or "lainnya", "tempat": (r.get("tempat") or "").strip(),
                     "ringkasan": (r.get("ringkasan") or "").strip(), "tautan": r.get("tautan") or "",
                     "_foto": [i for i in dict.fromkeys(ids) if i][:FOTO_PER_KABAR]})
+        out[-1]["berkas"] = berkas_kabar(out[-1])   # halaman sendiri (pemilik 2026-11-27)
     out.sort(key=lambda x: (x["tanggal"], x["id"] or 0), reverse=True)
     return out
 
@@ -1161,6 +1379,67 @@ def salin_foto(situs: Path, xs: list[dict], folder_nama: str, ambil=None) -> dic
     return _salin(situs / folder_nama, folder_nama, xs, ambil)
 
 
+# Lightbox foto (pemilik 2026-11-26): foto tampil besar di atas halaman, latar gelap transparan sehingga isi halaman
+# tetap terlihat di belakang. Dipakai kabar.html, prestasi.html, galeri.html. Foto: <img class="pop" tabindex="0">;
+# kelompok geser = elemen terdekat ber-data-pop-grup, atau <article>; keterangan = data-ket atau judul h2/h3 kartu;
+# data-tautan (opsional) menambah tautan "Lihat kegiatan" di keterangan. Tutup: x, klik latar, Esc. Tanpa pustaka luar.
+POP_CSS = """
+img.pop{cursor:zoom-in}
+img.pop:focus-visible{outline:3px solid var(--aksen);outline-offset:2px}
+.pop-latar{position:fixed;inset:0;z-index:1000;background:rgba(10,22,44,.72);display:flex;align-items:center;
+  justify-content:center;gap:10px;padding:20px}
+.pop-latar[hidden]{display:none}
+.pop-latar figure{margin:0;max-width:min(1100px,86vw);text-align:center}
+.pop-latar figure img{max-width:100%;max-height:80vh;display:block;margin:0 auto;border-radius:3px;
+  box-shadow:0 10px 40px rgba(0,0,0,.45);background:#fff}
+.pop-latar figcaption{color:#fff;font-size:14px;margin-top:10px;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.pop-latar figcaption a{color:#fff;font-weight:600;margin-left:8px}
+.pop-latar button{background:rgba(255,255,255,.92);color:var(--biru-gelap);border:0;border-radius:50%;width:44px;height:44px;
+  font-size:26px;line-height:1;cursor:pointer;flex:0 0 auto}
+.pop-latar .pop-tutup{position:absolute;top:14px;right:14px}
+.pop-latar button[hidden]{visibility:hidden;display:block}
+@media(max-width:760px){.pop-latar{padding:12px;gap:4px}.pop-latar button{width:38px;height:38px;font-size:22px}}
+"""
+POP_HTML = """<div class="pop-latar" id="pop" hidden role="dialog" aria-modal="true" aria-label="Foto">
+  <button type="button" class="pop-tutup" aria-label="Tutup">&times;</button>
+  <button type="button" class="pop-ke" data-arah="-1" aria-label="Foto sebelumnya">&lsaquo;</button>
+  <figure><img id="pop-img" alt=""><figcaption><span id="pop-ket"></span><a id="pop-tautan" hidden>Lihat kegiatan &rarr;</a></figcaption></figure>
+  <button type="button" class="pop-ke" data-arah="1" aria-label="Foto berikutnya">&rsaquo;</button>
+</div>"""
+POP_JS = """
+(() => {
+  const latar = document.getElementById('pop'), gb = document.getElementById('pop-img'), ket = document.getElementById('pop-ket');
+  const tautan = document.getElementById('pop-tautan'), ke = [...latar.querySelectorAll('.pop-ke')];
+  let xs = [], i = 0, asal = null;
+  const grup = img => img.closest('[data-pop-grup]') || img.closest('article') || document.body;
+  const tampil = () => {
+    const f = xs[i]; gb.src = f.src; gb.alt = f.alt;
+    const judul = f.dataset.ket || grup(f).querySelector('h2,h3')?.textContent || '';
+    ket.textContent = judul + (xs.length > 1 ? ' \\u00b7 foto ' + (i + 1) + ' dari ' + xs.length : '');
+    if (f.dataset.tautan) { tautan.href = f.dataset.tautan; tautan.hidden = false; } else tautan.hidden = true;
+    ke.forEach(b => { b.hidden = xs.length < 2; });
+  };
+  const buka = img => {
+    xs = [...grup(img).querySelectorAll('img.pop')]; i = Math.max(0, xs.indexOf(img)); asal = img;
+    tampil(); latar.hidden = false; latar.querySelector('.pop-tutup').focus();
+  };
+  const tutup = () => { latar.hidden = true; gb.removeAttribute('src'); asal?.focus(); };
+  const geser = d => { i = (i + d + xs.length) % xs.length; tampil(); };
+  document.addEventListener('click', ev => {
+    const img = ev.target.closest('img.pop'); if (!img || latar.contains(img)) return;
+    ev.preventDefault(); buka(img);
+  });
+  document.addEventListener('keydown', ev => {
+    if (latar.hidden) { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('img.pop')) { ev.preventDefault(); buka(ev.target); } return; }
+    if (ev.key === 'Escape') tutup(); else if (ev.key === 'ArrowLeft') geser(-1); else if (ev.key === 'ArrowRight') geser(1);
+  });
+  latar.addEventListener('click', ev => { if (ev.target === latar) tutup(); });
+  latar.querySelector('.pop-tutup').addEventListener('click', tutup);
+  ke.forEach(b => b.addEventListener('click', () => geser(+b.dataset.arah)));
+})();
+"""
+
+
 def halaman_kabar(D: dict, versi: str) -> str:
     """Static kabar.html: published activity news, newest first, text in the HTML."""
     prodi, inst = D.get("prodi") or "Program Studi", D.get("institusi") or ""
@@ -1179,14 +1458,19 @@ def halaman_kabar(D: dict, versi: str) -> str:
 
     def kartu(x):
         foto = x.get("foto") or []
-        gambar = (f'<img src="{e(foto[0])}{v}" alt="{e(x["judul"])}" loading="lazy">' if foto else "")
-        lain = "".join(f'<img src="{e(f)}{v}" alt="" loading="lazy">' for f in foto[1:])
+        # Foto bisa diperbesar (pemilik 2026-11-26): kelas pop + tabindex; skrip POP_JS membuka lightbox.
+        n = len(foto)
+        gambar = (f'<img class="pop" tabindex="0" src="{e(foto[0])}{v}" alt="{e(x["judul"])} (foto 1 dari {n})" '
+                  f'loading="lazy">' if foto else "")
+        lain = "".join(f'<img class="pop" tabindex="0" src="{e(f)}{v}" alt="{e(x["judul"])} (foto {i} dari {n})" '
+                       f'loading="lazy">' for i, f in enumerate(foto[1:], 2))
         lain = f'<div class="lain">{lain}</div>' if lain else ""
         tempat = f" · {e(x['tempat'])}" if x.get("tempat") else ""
         tautan = f'<a class="lagi" href="{e(x["tautan"])}" rel="noopener">Selengkapnya &#8599;</a>' if x.get("tautan") else ""
         return (f'<article class="kartu" id="kabar-{e(x["id"])}">{gambar}<div class="isi">'
                 f'<div class="meta"><span class="tag">{e(JENIS_KABAR.get(x["jenis"], "Kegiatan"))}</span>{tanggal(x["tanggal"])}{tempat}</div>'
-                f'<h2>{e(x["judul"])}</h2><p>{e(x["ringkasan"])}</p>{lain}{tautan}</div></article>')
+                f'<h2><a href="{e(x.get("berkas") or berkas_kabar(x))}">{e(x["judul"])}</a></h2><p>{e(x["ringkasan"])}</p>'
+                f'{lain}{tautan}</div></article>')
 
     xs = D.get("kabar") or []
     isi = "".join(kartu(x) for x in xs) or '<p class="kosong">Kegiatan program studi akan tampil di sini.</p>'
@@ -1222,12 +1506,14 @@ h1{{font-family:var(--serif);font-size:clamp(30px,4.6vw,48px);margin:8px 0 6px;l
 .meta{{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}}
 .tag{{display:inline-block;padding:1px 7px;border-radius:2px;background:var(--aksen);color:var(--biru-gelap);margin-right:8px}}
 h2{{font-family:var(--serif);font-size:23px;color:var(--biru);margin:8px 0 6px;line-height:1.2}}
+h2 a{{color:inherit;text-decoration:none}} h2 a:hover{{text-decoration:underline}}
 .isi p{{margin:0;white-space:pre-line}}
 .lain{{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}}
 .lain img{{width:84px;height:60px;object-fit:cover;border-radius:2px}}
 .lagi{{display:inline-block;margin-top:12px;font-weight:600;color:var(--biru-2);text-decoration:none}}
 .univ{{max-width:1080px;margin:0 auto;padding:0 20px;color:var(--muted)}}
 .kosong{{color:var(--muted)}}
+{POP_CSS}
 @media(max-width:760px){{.kartu{{grid-template-columns:1fr}}.kartu>img{{min-height:0;aspect-ratio:16/10}}}}
 </style>
 </head>
@@ -1241,7 +1527,10 @@ h2{{font-family:var(--serif);font-size:23px;color:var(--biru);margin:8px 0 6px;l
   <div class="daftar">{isi}</div>
   {ke_berita}
 </main>
+{POP_HTML}
+<script>{POP_JS}</script>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'profil' }});
@@ -1257,6 +1546,101 @@ fetch('kerangka.json', {{cache: 'no-cache'}}).then(r => r.json()).then(isiKerang
 # (topik keahlian dosen), penelitian/PkM dan publikasi dosen bidang itu, laboratorium pendukung (patch 147).
 BIDANG_MAKS_KARYA = 6
 
+
+
+def halaman_kabar_satu(D: dict, x: dict, versi: str, base_url: str = "") -> str:
+    """Page of one news item (owner 2026-11-27): own address, title and description for search engines, all photos
+    (lightbox), NewsArticle JSON-LD. base_url makes JSON-LD image addresses absolute (omitted when unknown)."""
+    prodi, inst = D.get("prodi") or "Program Studi", D.get("institusi") or ""
+    v = f"?v={e(versi)}" if versi else ""
+    nama_ps = f"Program Studi {e(prodi)}" + (f", {e(inst)}" if inst else "")
+    bulan = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
+             "November", "Desember"]
+    t = str(x.get("tanggal") or "")
+    try:
+        tgl = f"{int(t[8:10])} {bulan[int(t[5:7])]} {t[:4]}"
+    except (ValueError, IndexError):
+        tgl = e(t)
+    foto = x.get("foto") or []
+    n = len(foto)
+    gambar = "".join(f'<img class="pop" tabindex="0" src="{e(f)}{v}" alt="{e(x["judul"])} (foto {i} dari {n})" loading="lazy">'
+                     for i, f in enumerate(foto, 1))
+    gambar = f'<div class="foto" data-pop-grup>{gambar}</div>' if gambar else ""
+    tempat = f" · {e(x['tempat'])}" if x.get("tempat") else ""
+    tautan = f'<p><a class="lagi" href="{e(x["tautan"])}" rel="noopener">Selengkapnya &#8599;</a></p>' if x.get("tautan") else ""
+    ringkas = " ".join(str(x.get("ringkasan") or "").split())
+    desk = (ringkas[:157].rsplit(" ", 1)[0] + "…") if len(ringkas) > 160 else ringkas
+    awal = base_url.rstrip("/") + "/" if base_url else ""
+    ld = {"@context": "https://schema.org", "@type": "NewsArticle", "headline": x["judul"][:110], "datePublished": t[:10],
+          "description": desk, "inLanguage": "id",
+          "publisher": {"@type": "CollegeOrUniversity", "name": " ".join(y for y in (f"Program Studi {prodi}", inst) if y)}}
+    if awal:
+        ld["mainEntityOfPage"] = awal + (x.get("berkas") or berkas_kabar(x))
+        if foto:
+            ld["image"] = [awal + f for f in foto]
+    ld_teks = json.dumps(ld, ensure_ascii=False).replace("</", "<\\/")
+    return f"""<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="{GENERATOR}">
+<title>{e(x["judul"])} — {nama_ps.replace(', ', ' ', 1) if inst else nama_ps}</title>
+<meta name="description" content="{e(desk)}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{e(x["judul"])}">
+{f'<meta property="og:image" content="{e(foto[0])}">' if foto else ""}
+<script type="application/ld+json">{ld_teks}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css{v}">
+<style>
+*{{box-sizing:border-box}}
+body{{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.65}}
+.kepala{{background:var(--biru);color:#fff}}
+.kepala-in{{max-width:900px;margin:0 auto;padding:36px 20px 30px}}
+.eyebrow{{font-family:var(--mono);font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--biru-m2)}}
+.eyebrow a{{color:inherit}}
+h1{{font-family:var(--serif);font-size:clamp(26px,4vw,40px);margin:8px 0 8px;line-height:1.15}}
+.meta{{font-family:var(--mono);font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--biru-m4)}}
+.tag{{display:inline-block;padding:1px 7px;border-radius:2px;background:var(--aksen);color:var(--biru-gelap);margin-right:8px}}
+.isi{{max-width:900px;margin:0 auto;padding:24px 20px 40px}}
+.isi p{{white-space:pre-line}}
+.foto{{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin:18px 0}}
+.foto img{{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;border-radius:2px;background:var(--biru-m10)}}
+.foto img:first-child{{grid-column:1/-1;aspect-ratio:16/9}}
+.lagi{{font-weight:600;color:var(--biru-2)}}
+.kembali{{margin-top:22px;font-size:14.5px}}
+{POP_CSS}
+</style>
+</head>
+<body>
+<main id="utama">
+  <div class="kepala" role="region" aria-label="Pembuka halaman"><div class="kepala-in">
+    <div class="eyebrow"><a href="kabar.html">Kegiatan prodi</a> · {nama_ps}</div>
+    <h1>{e(x["judul"])}</h1>
+    <div class="meta"><span class="tag">{e(JENIS_KABAR.get(x.get("jenis"), "Kegiatan"))}</span>{tgl}{tempat}</div>
+  </div></div>
+  <div class="isi">
+    <p>{e(x.get("ringkasan") or "")}</p>
+    {gambar}
+    {tautan}
+    <p class="kembali"><a href="kabar.html">&larr; Semua kegiatan prodi</a></p>
+  </div>
+</main>
+{POP_HTML}
+<script>{POP_JS}</script>
+<script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
+<script type="module">
+import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
+pasangKerangka({{ aktif: 'profil' }});
+fetch('kerangka.json', {{cache: 'no-cache'}}).then(r => r.json()).then(isiKerangka).catch(() => {{}});
+</script>
+</body>
+</html>
+"""
 
 def berkas_bidang(nama: str) -> str:
     """File name of an expertise-group page, e.g. 'Rekayasa Sumber Daya Air' -> 'bidang-rekayasa-sumber-daya-air.html'."""
@@ -1334,7 +1718,7 @@ def halaman_bidang(D: dict, b: dict, semua: list[dict], versi: str) -> str:
                      f'<a href="tugas-akhir.html#bidang-{e(b["kode"].lower())}">Arsip tugas akhir</a></p></section>')
     if b.get("lab"):
         bag.append('<section><h2>Laboratorium pendukung</h2><ul class="dosen">'
-                   + "".join(f'<li><a href="laboratorium.html#lab-{e(l["id"])}">{e(l["nama"])}</a></li>' for l in b["lab"])
+                   + "".join(f'<li><a href="{e(tautan_lab(l))}">{e(l["nama"])}</a></li>' for l in b["lab"])
                    + "</ul></section>")
     if b["kegiatan"]:
         bag.append(f'<section><h2>Penelitian dan pengabdian</h2><ol class="karya">'
@@ -1363,7 +1747,7 @@ def halaman_bidang(D: dict, b: dict, semua: list[dict], versi: str) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="{GENERATOR}">
-<title>{e(b["nama"])} — {nama_ps.replace(', ', ' ', 1) if inst else nama_ps}</title>
+{kunci_meta("bidang", b.get("kode"))}<title>{e(b["nama"])} — {nama_ps.replace(', ', ' ', 1) if inst else nama_ps}</title>
 <meta name="description" content="{e(deskripsi)}">
 <meta property="og:title" content="{e(b["nama"])} — {nama_ps}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1415,6 +1799,7 @@ ol.karya li{{background:#fff;border:1px solid var(--line);padding:10px 14px}}
     <a href="keahlian.html">Kepakaran dosen</a></div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'profil' }});
@@ -1429,6 +1814,77 @@ fetch('kerangka.json', {{cache: 'no-cache'}}).then(r => r.json()).then(isiKerang
 # yang sudah disahkan Kaprodi (mk_silabus.sah, patch 129); draf dan catatan impor tidak pernah keluar. Pengampu tidak
 # ditampilkan (berganti tiap semester; tetap kolom internal, lihat bangun.kurikulum_publik).
 SILABUS_PUBLIK = ("nama_en", "tujuan", "tujuan_en", "deskripsi", "deskripsi_en", "prasyarat", "bersamaan", "pustaka")
+
+
+def kredit(sks) -> str:
+    """English credit count: '1 credit', '2 credits', '2.5 credits' (2026-11-28 site check: '1 credits')."""
+    try:
+        n = float(sks or 0)
+    except (TypeError, ValueError):
+        n = 0.0
+    return f"{n:g} credit{'' if n == 1 else 's'}"
+
+
+def doi_baku(x) -> str:
+    """DOI without prefix, e.g. 'https://doi.org/10.1/a', 'doi:10.1/a' or a publisher URL that contains '10.1007/...'
+    -> '10.1/a'; '' when no DOI can be found (2026-11-28 site check: a Springer URL in the DOI field)."""
+    s = re.sub(r"^doi:\s*", "", re.sub(r"^https?://(dx\.)?doi\.org/", "", str(x or "").strip(), flags=re.I), flags=re.I)
+    if s.startswith("10."):
+        return s
+    m = re.search(r"\b10\.\d{4,9}/[^\s\"<>]+", s)
+    return m.group(0).rstrip(".,;)") if m else ""
+
+
+def kunci_meta(jenis: str, nilai) -> str:
+    """<meta name="kunci-halaman"> with a fixed key of the page (lecturer, expertise group), so an old address can be
+    redirected when the name and thus the file name changes (pemilik 2026-11-28). '' without a value."""
+    return f'<meta name="kunci-halaman" content="{e(jenis)}:{e(nilai)}">\n' if nilai else ""
+
+
+def kunci_halaman(nama: str, isi: str = ""):
+    """Fixed key of a generated page: ('mk'|'course', kode) or ('kabar', id) from the file name, else the
+    kunci-halaman meta tag ('dosen'|'bidang', value); None when unknown."""
+    k = kunci_halaman_mk(nama)
+    if k:
+        return k
+    m = re.match(r"(kabar|lab)-([0-9]+)(?=[-.])", nama)
+    if m:
+        return (m.group(1), m.group(2))
+    m = re.search(r'<meta name="kunci-halaman" content="([a-z]+):([^"]+)"', isi[:4000])
+    return (m.group(1), m.group(2)) if m else None
+
+
+def profil_luar(isi: str) -> set:
+    """Profile URLs (SINTA, Scopus, ORCID) in the JSON-LD sameAs of a lecturer page: fallback key for pages built
+    before kunci-halaman existed."""
+    m = re.search(r'"sameAs": \[([^\]]*)\]', isi)
+    return set(re.findall(r'"(https?://[^"]+)"', m.group(1))) if m else set()
+
+
+def kunci_halaman_mk(nama: str):
+    """('mk'|'course', kode) of a course page file name, e.g. 'course-41340-soil-mechanics-2.html' -> ('course', '41340')."""
+    m = re.match(r"(mk|course)-([a-z0-9]+)(?=[-.])", nama)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def halaman_pengalih(tujuan: str, en: bool = False, kunci=None) -> str:
+    """Redirect page from an old address to the current one (pemilik 2026-11-28); query and hash are kept; noindex.
+    kunci = (jenis, nilai) of the target page, kept so the redirect is recognised (and updated) on the next build."""
+    t = e(tujuan)
+    return f"""<!DOCTYPE html>
+<html lang="{'en' if en else 'id'}">
+<head>
+<meta charset="utf-8">
+<meta name="generator" content="{GENERATOR}">
+{kunci_meta(*kunci) if kunci else ""}<meta name="robots" content="noindex, follow">
+<link rel="canonical" href="{t}">
+<meta http-equiv="refresh" content="0; url={t}">
+<title>{'Moved' if en else 'Pindah'}</title>
+<script>location.replace({json.dumps(tujuan)} + location.search + location.hash);</script>
+</head>
+<body><p><a href="{t}">{'This page has moved' if en else 'Halaman ini pindah'}</a></p></body>
+</html>
+"""
 
 
 def berkas_mk(kode: str, nama: str) -> str:
@@ -1575,7 +2031,7 @@ def halaman_mk(D: dict, m: dict, versi: str) -> str:
     lab = [l for l in D.get("laboratorium") or [] if any(x.get("kode") == m["kode"] for x in l.get("mk") or [])]
     if lab:
         bag.append('<section><h2>Laboratorium</h2><ul class="daftar">'
-                   + "".join(f'<li><a href="laboratorium.html#lab-{e(l["id"])}">{e(l["nama"])}</a></li>' for l in lab) + "</ul></section>")
+                   + "".join(f'<li><a href="{e(tautan_lab(l))}">{e(l["nama"])}</a></li>' for l in lab) + "</ul></section>")
     if pilihan:
         lain = [x for x in info_mk(D) if x is not m and x.get("sifat") == "pilihan" and x.get("peminatan") == m.get("peminatan")]
         judul_lain = f'Mata kuliah pilihan lain bidang {e(pem["nama"])}' if pem else "Mata kuliah pilihan lain"
@@ -1626,9 +2082,10 @@ def halaman_mk(D: dict, m: dict, versi: str) -> str:
   </div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
-pasangKerangka({{ aktif: 'profil' }});
+pasangKerangka({{ aktif: 'akademik' }});
 fetch('kerangka.json', {{cache: 'no-cache'}}).then(r => r.json()).then(isiKerangka).catch(() => {{}});
 </script>
 </body>
@@ -1657,7 +2114,7 @@ def halaman_mk_en(D: dict, m: dict, versi: str) -> str:
     b = m.get("bagian") or {}
     rinci = [f"{l} {angka(b[k])}" for k, l in (("kuliah", "lecture"), ("seminar", "seminar"), ("praktikum", "practicum")) if b.get(k)]
     fakta = [("Code", e(m["kode"])),
-             ("Credits", f'{angka(m.get("sks"))} credits' + (f' ({", ".join(rinci)})' if len(rinci) > 1 else ""))]
+             ("Credits", kredit(m.get("sks")) + (f' ({", ".join(rinci)})' if len(rinci) > 1 else ""))]
     if m.get("semester"):
         fakta.append(("Semester", e(m["semester"])))
     fakta.append(("Type", ("Elective" if pilihan else "Compulsory") + (" · capstone" if m.get("capstone") else "")))
@@ -1693,7 +2150,7 @@ def halaman_mk_en(D: dict, m: dict, versi: str) -> str:
     lab = [l for l in D.get("laboratorium") or [] if any(x.get("kode") == m["kode"] for x in l.get("mk") or [])]
     if lab:
         bag.append('<section><h2>Laboratories</h2><ul class="daftar">'
-                   + "".join(f'<li><a href="laboratorium.html#lab-{e(l["id"])}" hreflang="id">{e(l["nama"])}</a></li>' for l in lab) + "</ul></section>")
+                   + "".join(f'<li><a href="{e(tautan_lab(l))}" hreflang="id">{e(l["nama"])}</a></li>' for l in lab) + "</ul></section>")
     if pilihan:
         lain = [x for x in info_mk(D) if x is not m and x.get("sifat") == "pilihan" and x.get("peminatan") == m.get("peminatan")]
         judul_lain = f'Other electives in {e(pem.get("nama_en") or pem["nama"])}' if pem else "Other electives"
@@ -1702,11 +2159,11 @@ def halaman_mk_en(D: dict, m: dict, versi: str) -> str:
         judul_lain = f'Other courses in semester {e(m.get("semester"))}'
     if lain:
         bag.append(f'<section><h2>{judul_lain}</h2><ul class="daftar">'
-                   + "".join(f'<li><a href="{e(x["berkas_en"])}">{e(nm(x))}</a><span class="sks">{angka(x.get("sks"))} credits</span></li>'
+                   + "".join(f'<li><a href="{e(x["berkas_en"])}">{e(nm(x))}</a><span class="sks">{kredit(x.get("sks"))}</span></li>'
                              for x in lain if x.get("berkas_en")) + "</ul></section>")
     judul = nm(m)
     teks_ld = sil.get("deskripsi_en") or ""
-    deskripsi = (f'{judul} ({m["kode"]}), {angka(m.get("sks"))} credits, {"elective" if pilihan else "compulsory"} course, {prog}'
+    deskripsi = (f'{judul} ({m["kode"]}), {kredit(m.get("sks"))}, {"elective" if pilihan else "compulsory"} course, {prog}'
                  + (f", {inst}" if inst else "") + (f'. {teks_ld[:180].rsplit(" ", 1)[0]}…' if len(teks_ld) > 180 else (f". {teks_ld}" if teks_ld else "")))
     ld = {"@context": "https://schema.org", "@type": "Course", "name": judul, "courseCode": m["kode"], "inLanguage": "en",
           **({"description": teks_ld[:500]} if teks_ld else {}),
@@ -1744,9 +2201,10 @@ def halaman_mk_en(D: dict, m: dict, versi: str) -> str:
   </div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
-pasangKerangka({{ aktif: 'profil' }});
+pasangKerangka({{ aktif: 'akademik' }});
 fetch('kerangka.json', {{cache: 'no-cache'}}).then(r => r.json()).then(isiKerangka).catch(() => {{}});
 </script>
 </body>
@@ -1847,6 +2305,7 @@ h2.sub{{font-family:var(--serif);font-size:22px;color:var(--biru);margin:28px 0 
   </div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'mahasiswa' }});
@@ -1944,9 +2403,10 @@ ol.ta a{{color:var(--biru-2)}}
   <div class="isi">{isi}</div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
-pasangKerangka({{ aktif: 'mahasiswa' }});
+pasangKerangka({{ aktif: 'akademik' }});
 fetch('kerangka.json', {{cache: 'no-cache'}}).then(r => r.json()).then(isiKerangka).catch(() => {{}});
 </script>
 </body>
@@ -2029,6 +2489,7 @@ ul{{margin:0;padding-left:18px}}
   </div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'kontak' }});
@@ -2050,7 +2511,7 @@ def umpan_rss(D: dict, base_url: str) -> str:
     xs = []
     for k in D.get("kabar") or []:
         if k.get("judul") and len(str(k.get("tanggal") or "")) >= 10:
-            xs.append((str(k["tanggal"])[:10], k["judul"], k.get("ringkasan") or "", f"kabar.html#kabar-{k.get('id')}", "Kegiatan prodi"))
+            xs.append((str(k["tanggal"])[:10], k["judul"], k.get("ringkasan") or "", k.get("berkas") or berkas_kabar(k), "Kegiatan prodi"))
     for p in D.get("prestasi") or []:
         if p.get("tahun"):
             judul = " — ".join(x for x in (p.get("capaian"), p.get("kegiatan")) if x)
@@ -2084,14 +2545,14 @@ def foto_galeri(D: dict) -> list[dict]:
     for x in D.get("kabar") or []:
         t = str(x.get("tanggal") or "")
         th, bl = (int(t[:4]), int(t[5:7])) if re.match(r"\d{4}-\d{2}", t) else (0, 0)
-        out += [{"src": f, "judul": x.get("judul") or "", "sumber": "Kegiatan prodi", "href": f"kabar.html#kabar-{x.get('id')}",
+        out += [{"src": f, "judul": x.get("judul") or "", "sumber": "Kegiatan prodi", "href": x.get("berkas") or berkas_kabar(x),
                  "tahun": th, "bulan": bl} for f in x.get("foto") or []]
     for x in D.get("prestasi") or []:
         judul = " — ".join(y for y in (x.get("capaian"), x.get("kegiatan")) if y)
         out += [{"src": f, "judul": judul, "sumber": "Prestasi mahasiswa", "href": f"prestasi.html#prestasi-{x.get('id')}",
                  "tahun": int(x.get("tahun") or 0), "bulan": int(x.get("bulan") or 0)} for f in x.get("foto") or []]
     for x in D.get("laboratorium") or []:
-        out += [{"src": f, "judul": x.get("nama") or "", "sumber": "Laboratorium", "href": f"laboratorium.html#lab-{x.get('id')}",
+        out += [{"src": f, "judul": x.get("nama") or "", "sumber": "Laboratorium", "href": tautan_lab(x),
                  "tahun": 0, "bulan": 0} for f in x.get("foto") or []]
     out = [f for f in out if f["src"]]
     out.sort(key=lambda f: (-f["tahun"], -f["bulan"]))   # stabil: urutan asal dalam bulan yang sama
@@ -2110,9 +2571,10 @@ def halaman_galeri(D: dict, versi: str) -> str:
 
     def sel(f):
         kapan = f" · {BULAN_ID[f['bulan']]} {f['tahun']}" if f["bulan"] else (f" · {f['tahun']}" if f["tahun"] else "")
-        return (f'<a class="foto" href="{e(f["href"])}"><img src="{e(f["src"])}{v}" alt="{e(f["judul"])}" loading="lazy">'
+        return (f'<a class="foto" href="{e(f["href"])}"><img class="pop" tabindex="0" src="{e(f["src"])}{v}" alt="{e(f["judul"])}" '
+                f'data-ket="{e(f["judul"])}" data-tautan="{e(f["href"])}" loading="lazy">'
                 f'<span><small>{e(f["sumber"])}{kapan}</small>{e(f["judul"])}</span></a>')
-    isi = "".join(f'<section><h2>{e(th) if th else "Fasilitas"}</h2><div class="kisi">{"".join(sel(f) for f in xs)}</div></section>'
+    isi = "".join(f'<section><h2>{e(th) if th else "Fasilitas"}</h2><div class="kisi" data-pop-grup>{"".join(sel(f) for f in xs)}</div></section>'
                   for th, xs in grup.items()) or (
         '<p class="kosong">Foto kegiatan program studi akan tampil di sini, diambil dari <a href="kabar.html">kegiatan prodi</a>, '
         '<a href="prestasi.html">prestasi mahasiswa</a>, dan <a href="laboratorium.html">laboratorium</a>.</p>')
@@ -2147,6 +2609,7 @@ h2{{font-family:var(--serif);font-size:24px;color:var(--biru);margin:18px 0 10px
 .foto small{{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}}
 .foto:hover span{{color:var(--biru-2)}}
 .kosong{{color:var(--muted)}}
+{POP_CSS}
 </style>
 </head>
 <body>
@@ -2158,7 +2621,10 @@ h2{{font-family:var(--serif);font-size:24px;color:var(--biru);margin:18px 0 10px
   </div></div>
   <div class="isi">{isi}</div>
 </main>
+{POP_HTML}
+<script>{POP_JS}</script>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'profil' }});
@@ -2206,13 +2672,147 @@ def tendik_publik(rows: list[dict], bukti: list[dict], lab: list[dict]) -> list[
 JENIS_KARYA = {"penelitian": "Penelitian", "pkm": "Pengabdian"}
 
 
+def tarif_rupiah(v) -> int | None:
+    """lab_layanan.tarif (numeric rupiah) as a whole number; empty, negative or unreadable -> None."""
+    if v is None or isinstance(v, bool) or str(v).strip() == "":
+        return None
+    try:
+        t = int(round(float(v)))
+    except (TypeError, ValueError):
+        return None
+    return t if t >= 0 else None
+
+
+def berkas_lab(x: dict) -> str:
+    """File name of a laboratory's own page (owner 2026-12-04): lab-<id>-<nama ringkas>.html at the site root, without the
+    leading word "Laboratorium". The id keeps it unique and lets a renamed lab's old address redirect (kunci_halaman)."""
+    nama = re.sub(r"^\s*laboratorium\s+", "", str(x.get("nama") or ""), flags=re.I)
+    slug = re.sub(r"[^a-z0-9]+", "-", nama.lower()).strip("-")
+    if len(slug) > 50:   # potong di batas kata
+        slug = slug[:51].rsplit("-", 1)[0]
+    return f"lab-{x.get('id')}" + (f"-{slug}" if slug else "") + ".html"
+
+
+def tautan_lab(x: dict) -> str:
+    """Link to a laboratory page from a lab dict (data.json laboratorium: berkas), or {id, nama} elsewhere."""
+    return x.get("berkas") or berkas_lab(x)
+
+
+def tambah_bulan(tgl: str, bulan: int) -> str | None:
+    """'2026-01-31' + 1 -> '2026-02-28' (day clamped to the month); None when the date is not ISO."""
+    try:
+        y, m, d = (int(tgl[:4]), int(tgl[5:7]), int(tgl[8:10]))
+    except (ValueError, TypeError):
+        return None
+    n = (m - 1) + int(bulan)
+    y, m = y + n // 12, n % 12 + 1
+    return f"{y:04d}-{m:02d}-{min(d, calendar.monthrange(y, m)[1]):02d}"
+
+
+def alat_lab_publik(rows: list[dict] | None, hari_ini: str) -> dict[str, list[dict]] | None:
+    """lab_alat rows (patch 199) -> lab id (str) -> tools shown publicly (owner 2026-12-04): name, brand/type, number;
+    broken tools (kondisi 'rusak') left out; condition, location, notes and evidence never public. kalibrasi_sampai
+    = last calibration + interval, only for tools that need calibration and are still within it on hari_ini (an
+    expired calibration shows nothing rather than a warning to clients). None when the table does not exist."""
+    if rows is None:
+        return None
+    out: dict[str, list[dict]] = {}
+    for r in sorted(rows, key=lambda r: str(r.get("nama") or "").casefold()):
+        nama = (r.get("nama") or "").strip()
+        if not nama or r.get("kondisi") == "rusak":
+            continue
+        x = {"nama": nama}
+        if (r.get("merek_tipe") or "").strip():
+            x["merek"] = r["merek_tipe"].strip()
+        if r.get("jumlah"):
+            x["jumlah"] = r["jumlah"]
+        if r.get("kalibrasi_perlu") and r.get("kalibrasi_terakhir") and r.get("kalibrasi_bulan"):
+            sampai = tambah_bulan(str(r["kalibrasi_terakhir"]), r["kalibrasi_bulan"])
+            if sampai and sampai >= hari_ini:
+                x["kalibrasi_sampai"] = sampai
+        out.setdefault(str(r.get("laboratorium_id")), []).append(x)
+    return out
+
+
+def layanan_per_lab(rows: list[dict]) -> dict[str, list[dict]]:
+    """lab_layanan rows (patch 243) -> lab id (str) -> services shown, by urutan then name; tampil false and
+    empty names left out. Each: nama, plus metode, satuan, lama_kerja, syarat_contoh, keterangan, tarif (int rupiah)
+    when filled."""
+    out: dict[str, list[dict]] = {}
+    urut = lambda r: (r.get("urutan") if r.get("urutan") is not None else 100, str(r.get("nama") or "").casefold())
+    for r in sorted(rows or [], key=urut):
+        nama = (r.get("nama") or "").strip()
+        if not nama or r.get("tampil") is False:
+            continue
+        x = {"nama": nama}
+        for k in ("metode", "satuan", "lama_kerja", "syarat_contoh", "keterangan"):
+            if (r.get(k) or "").strip():
+                x[k] = r[k].strip()
+        t = tarif_rupiah(r.get("tarif"))
+        if t is not None:
+            x["tarif"] = t
+        out.setdefault(str(r.get("laboratorium_id")), []).append(x)
+    return out
+
+
+KLIEN_PER_LAB = 30   # pengalaman yang tampil per lab (terbaru dulu)
+
+
+def klien_per_lab(rows: list[dict] | None) -> dict[str, list[dict]]:
+    """lab_klien rows (patch 267) -> lab id (str) -> past work shown publicly (owner 2026-12-04: only when the client
+    allowed it): boleh_tampil true only; instansi, pekerjaan, tahun; newest first, at most KLIEN_PER_LAB per lab.
+    keterangan is internal and never public."""
+    out: dict[str, list[dict]] = {}
+    urut = lambda r: (-int(r.get("tahun") or 0), str(r.get("instansi") or "").casefold(), str(r.get("pekerjaan") or "").casefold())
+    for r in sorted(rows or [], key=urut):
+        instansi, pekerjaan = (r.get("instansi") or "").strip(), (r.get("pekerjaan") or "").strip()
+        if r.get("boleh_tampil") is not True or not instansi or not pekerjaan:
+            continue
+        xs = out.setdefault(str(r.get("laboratorium_id")), [])
+        if len(xs) < KLIEN_PER_LAB:
+            xs.append({"instansi": instansi, "pekerjaan": pekerjaan, "tahun": r.get("tahun")})
+    return out
+
+
+def sertifikat_per_lab(rows: list[dict] | None, hari_ini: str) -> dict[str, list[dict]]:
+    """lab_sertifikat rows (patch 267) -> lab id (str) -> certificates/accreditations shown publicly: tampil and still
+    valid on hari_ini (berlaku_sampai empty = no end; an expired one shows nothing, like tool calibration). Each: nama,
+    plus penerbit, nomor, ruang_lingkup, berlaku_sampai, tautan (https only) when filled; by name."""
+    out: dict[str, list[dict]] = {}
+    for r in sorted(rows or [], key=lambda r: str(r.get("nama") or "").casefold()):
+        nama = (r.get("nama") or "").strip()
+        sampai = str(r.get("berlaku_sampai") or "")[:10]
+        if not nama or r.get("tampil") is False or (sampai and sampai < hari_ini):
+            continue
+        x = {"nama": nama}
+        for k in ("penerbit", "nomor", "ruang_lingkup"):
+            if (r.get(k) or "").strip():
+                x[k] = r[k].strip()
+        if sampai:
+            x["berlaku_sampai"] = sampai
+        t = (r.get("tautan") or "").strip()
+        if re.fullmatch(r"https://\S{1,492}", t):
+            x["tautan"] = t
+        out.setdefault(str(r.get("laboratorium_id")), []).append(x)
+    return out
+
+
 def laboratorium_publik(rows: list[dict], alat: list[dict], dosen: dict, kurikulum: list[dict],
-                        kegiatan: dict) -> list[dict]:
+                        kegiatan: dict, layanan: list[dict] | None = None,
+                        alat_lab: dict[str, list[dict]] | None = None,
+                        klien: dict[str, list[dict]] | None = None,
+                        sertifikat: dict[str, list[dict]] | None = None) -> list[dict]:
     """Laboratories shown on laboratorium.html, by urutan then name; rows with tampil false are left out.
     alat: lkps_prasarana rows (LKPS 5.a), matched on prasarana name (lab.prasarana, else lab.nama);
     only tool name and number owned go public. dosen: NIDN -> {nama, slug}. kurikulum: data.json
     kurikulum (course names, first curriculum wins). kegiatan: karya id -> {judul, tahun, kategori,
-    skema}, verified research/PkM only; ids not in it are left out. Photos as Drive ids in _foto."""
+    skema}, verified research/PkM only; ids not in it are left out. Photos as Drive ids in _foto.
+    layanan: lab_layanan rows (patch 243, testing services and fees); None when that table does not exist yet,
+    then the old text list laboratorium.layanan (patch 82) is used, as names only.
+    alat_lab: alat_lab_publik() result (lab_alat, patch 199); a lab with rows there shows those tools (brand, calibration)
+    instead of the LKPS list. berkas = the lab's own page (berkas_lab).
+    klien, sertifikat: klien_per_lab() and sertifikat_per_lab() results (patch 267); empty lists without them."""
+    per_lab = layanan_per_lab(layanan) if layanan is not None else None
     nama_mk = {}
     for k in kurikulum or []:
         for m in k.get("mk") or []:
@@ -2227,20 +2827,29 @@ def laboratorium_publik(rows: list[dict], alat: list[dict], dosen: dict, kurikul
         daftar_alat = [{"nama": a["alat"].strip(), **({"jumlah": a["jumlah_dimiliki"]} if a.get("jumlah_dimiliki") else {})}
                        for a in sorted(alat, key=urut)
                        if (a.get("prasarana") or "").strip().casefold() == ruang and (a.get("alat") or "").strip()]
+        if alat_lab and alat_lab.get(str(r.get("id"))):   # inventaris lab (199) lebih rinci daripada LKPS 5.a
+            daftar_alat = alat_lab[str(r.get("id"))]
         kepala = dosen.get(str(r.get("kepala_nidn") or "").strip())
         mk = [{"kode": k, "nama": nama_mk[k]} for k in dict.fromkeys(str(x).strip() for x in r.get("mata_kuliah") or [])
               if k in nama_mk]
         riset = [kegiatan[str(i)] for i in dict.fromkeys(r.get("penelitian") or []) if str(i) in kegiatan]
         riset.sort(key=lambda x: (-int(x.get("tahun") or 0), x.get("judul") or ""))
         ids = [drive_id(u) for u in r.get("foto") or []]
-        out.append({"id": r.get("id"), "nama": nama, "ringkasan": (r.get("ringkasan") or "").strip(),
+        out.append({"id": r.get("id"), "nama": nama, "berkas": berkas_lab({"id": r.get("id"), "nama": nama}),
+                    "ringkasan": (r.get("ringkasan") or "").strip(),
                     "kepala": ({"nama": kepala["nama"], **({"slug": kepala["slug"]} if kepala.get("slug") else {})}
                                if kepala else None),
                     "mk": mk, "alat": daftar_alat,
                     # Bidang keahlian (patch 147): kode kelompok; kode yang tidak ada di config diabaikan halaman.
                     "bidang": [str(b).strip() for b in r.get("bidang") or [] if str(b).strip()],
-                    "layanan": [s.strip() for s in r.get("layanan") or [] if s and s.strip()],
+                    "layanan": (per_lab.get(str(r.get("id")), []) if per_lab is not None
+                                else [{"nama": s.strip()} for s in r.get("layanan") or [] if s and s.strip()]),
                     "kontak": (r.get("kontak_layanan") or "").strip(),
+                    # Formulir permintaan publik (244) hanya untuk layanan dari lab_layanan (bukan daftar lama).
+                    "minta": per_lab is not None and bool(per_lab.get(str(r.get("id")))),
+                    # Pengalaman (hanya yang diizinkan klien) dan sertifikat yang masih berlaku (267).
+                    "klien": (klien or {}).get(str(r.get("id")), []),
+                    "sertifikat": (sertifikat or {}).get(str(r.get("id")), []),
                     "penelitian": [{"judul": x["judul"], "tahun": x.get("tahun"),
                                     "jenis": JENIS_KARYA.get(x.get("kategori"), "Kegiatan"),
                                     **({"skema": x["skema"]} if x.get("skema") else {})} for x in riset],
@@ -2248,74 +2857,382 @@ def laboratorium_publik(rows: list[dict], alat: list[dict], dosen: dict, kurikul
     return out
 
 
-def halaman_laboratorium(D: dict, versi: str) -> str:
-    """Static laboratorium.html: each laboratory with photos, coordinator, practicum courses, main
-    equipment (LKPS 5.a), testing services, and related research; text in the HTML."""
+def rupiah(n: int) -> str:
+    """350000 -> 'Rp 350.000' (titik pemisah ribuan)."""
+    return "Rp " + f"{int(n):,}".replace(",", ".")
+
+
+# Gaya bersama laboratorium.html (indeks) dan halaman tiap lab (pemilik 2026-12-04: indeks berkartu + halaman per lab).
+LAB_CSS = """
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15.5px;line-height:1.6}
+.kepala{position:relative;background:var(--biru);color:#fff;overflow:hidden}
+.kepala .hero-foto{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.kepala.berfoto::before{content:"";position:absolute;inset:0;z-index:1;
+  background:linear-gradient(100deg,rgba(0,40,85,.93) 0%,rgba(0,40,85,.80) 48%,rgba(0,40,85,.35) 100%)}
+.kepala::after{content:"";position:absolute;left:0;right:0;bottom:0;height:5px;z-index:2;
+  background:linear-gradient(90deg,var(--merah) 0 18%,var(--aksen) 18% 100%)}
+.kepala-in{position:relative;z-index:2;max-width:1080px;margin:0 auto;padding:40px 20px 38px}
+.kepala.berfoto .kepala-in{padding:72px 20px 60px}
+.eyebrow{font-family:var(--mono);font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--biru-m2)}
+.eyebrow a{color:inherit}
+h1{font-family:var(--serif);font-size:clamp(30px,4.6vw,48px);margin:8px 0 8px;line-height:1.08}
+.kepala p{margin:0;color:var(--biru-m4);max-width:680px}
+.aksi{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.tombol{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;font-weight:600;font-size:14.5px;text-decoration:none;
+  border:1px solid transparent;cursor:pointer;font-family:inherit;line-height:1.3}
+.tombol.utama{background:var(--aksen);color:var(--biru-gelap)}
+.tombol.garis{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
+.tombol.garis:hover{border-color:#fff}
+.tombol[disabled]{opacity:.6;cursor:wait}
+.pesan-pdf{display:block;width:100%;font-size:13.5px;color:var(--biru-m4);margin-top:4px}
+.wadah{max-width:1080px;margin:0 auto;padding:26px 20px 44px}
+.bag{margin:0 0 34px}
+.bag>h2{font-family:var(--serif);font-size:26px;color:var(--biru);margin:0 0 12px;line-height:1.2}
+.ringkas{margin:0 0 16px;white-space:pre-line;max-width:820px}
+dl{display:grid;gap:8px;margin:0}
+dl div{display:grid;grid-template-columns:190px 1fr;gap:12px}
+dt{font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:3px}
+dd{margin:0}
+dd a{color:var(--biru-2);font-weight:600}
+.chip{display:inline-block;margin:0 6px 6px 0;padding:2px 9px;background:var(--biru-m10);color:var(--biru);font-weight:500 !important;
+  text-decoration:none;font-size:14px}
+.galeri{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.galeri img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:var(--biru-m10);cursor:zoom-in}
+.kartu{background:#fff;border:1px solid var(--line);padding:20px 22px}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th{text-align:left;font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500;
+  border-bottom:1px solid var(--line);padding:6px 14px 6px 0}
+td{border-bottom:1px solid var(--line-soft);padding:7px 14px 7px 0;vertical-align:top}
+th:last-child,td:last-child{padding-right:0}
+.n{text-align:right;width:70px}
+td small{display:block;font-size:13px;color:var(--muted)}
+.tarif{text-align:right;white-space:nowrap}
+.kosong-tarif{color:var(--muted);font-style:italic}
+.kal{display:inline-block;padding:1px 8px;background:#e6f4ea;color:#1e6b34;font-size:12.5px;font-weight:600;white-space:nowrap}
+.serti{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.serti .kartu{border-top:3px solid var(--aksen);padding:14px 16px}
+.serti b{display:block;color:var(--biru);line-height:1.35}
+.serti small{display:block;font-size:13px;color:var(--muted);margin-top:3px}
+.serti p{margin:6px 0 0;font-size:14px}
+.serti a{color:var(--biru-2);font-weight:600;font-size:14px}
+.klien td.th{white-space:nowrap;width:70px;font-family:var(--mono);font-size:13px;color:var(--muted)}
+ul{margin:0;padding-left:18px}
+li{margin:3px 0}
+.riset li span{display:block;font-size:13px;color:var(--muted)}
+.cat{margin:10px 0 0;font-size:13px;color:var(--muted)}
+.hub{margin:12px 0 0;font-size:14.5px}
+.hub a{color:var(--biru-2);font-weight:600}
+.langkah{list-style:none;counter-reset:l;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.langkah li{counter-increment:l;margin:0;background:#fff;border:1px solid var(--line);border-top:3px solid var(--aksen);padding:14px 16px}
+.langkah li::before{content:counter(l);display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;
+  background:var(--biru);color:#fff;font-weight:700;font-size:14px;margin-bottom:8px}
+.langkah b{display:block;color:var(--biru);margin-bottom:4px}
+.langkah span{font-size:14px;color:var(--ink-2,var(--ink))}
+.kembali{margin-top:8px;font-size:14.5px}
+.kembali a{color:var(--biru-2);font-weight:600}
+.daftar{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px}
+.kartu-lab{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-top:4px solid var(--aksen);
+  color:inherit;text-decoration:none;scroll-margin-top:80px;transition:box-shadow .15s,transform .15s}
+.kartu-lab:hover{box-shadow:0 8px 24px rgba(0,40,85,.12);transform:translateY(-2px)}
+.kartu-lab .sampul{aspect-ratio:16/9;width:100%;object-fit:cover;display:block;background:var(--biru-m10)}
+.kartu-lab .sampul.polos{display:grid;place-items:center;font-size:44px;background:linear-gradient(135deg,var(--biru),var(--biru-2))}
+.kartu-lab .badan{padding:16px 18px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
+.kartu-lab h2{font-family:var(--serif);font-size:21px;color:var(--biru);margin:0;line-height:1.25}
+.kartu-lab p{margin:0;font-size:14.5px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.kartu-lab .fakta{font-family:var(--mono);font-size:12px;letter-spacing:.04em;color:var(--muted);text-transform:uppercase}
+.kartu-lab .lanjut{margin-top:auto;font-weight:600;color:var(--biru-2);font-size:14.5px}
+.label-uji{align-self:flex-start;padding:1px 8px;background:var(--aksen);color:var(--biru-gelap);font-size:12px;font-weight:700}
+.nama li{font-weight:600}
+.kosong{color:var(--muted)}
+@media(max-width:700px){dl div{grid-template-columns:1fr;gap:2px}.kepala.berfoto .kepala-in{padding:48px 16px 40px}
+  .wadah{padding:20px 16px 36px}.kartu{padding:16px}
+  .layanan thead{display:none}.layanan tr{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 0;
+    border-bottom:1px solid var(--line-soft)}.layanan td{border:0;padding:0}.layanan td.nama{grid-column:1/-1}
+  .layanan td.sat,.layanan td.lama{font-size:13px;color:var(--muted)}.layanan td.tarif{grid-row:3;grid-column:2}
+  .alat thead{display:none}.alat tr{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 0;
+    border-bottom:1px solid var(--line-soft)}.alat td{border:0;padding:0}.alat td.nama{font-weight:600}
+  .alat td.n{width:auto;grid-row:1;grid-column:2}.alat td.n::before{content:"× "}.alat td.n:empty::before{content:""}
+  .alat td.merek,.alat td.kal-sel{grid-column:1/-1;font-size:13px;color:var(--muted)}.alat td:empty{display:none}}
+"""
+
+
+def bulan_tahun(tgl: str) -> str:
+    """'2027-05-31' -> 'Mei 2027'."""
+    try:
+        return f"{BULAN_ID[int(tgl[5:7])]} {int(tgl[:4])}"
+    except (ValueError, IndexError, TypeError):
+        return e(tgl)
+
+
+def _tautan_kontak(t: str) -> str:
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", t):
+        return f'<a href="mailto:{e(t)}">{e(t)}</a>'
+    return e(t)
+
+
+def _rinci_layanan(ly: list) -> bool:
+    """True when the services carry more than names (table with fees, unit, time, method...)."""
+    return any(s.get(k) is not None and s.get(k) != "" for s in ly
+               for k in ("tarif", "satuan", "lama_kerja", "metode", "syarat_contoh", "keterangan"))
+
+
+def _kepala_lab(judul_atas: str, h1: str, lead: str, foto: str, v: str, aksi: str = "") -> str:
+    gambar = f'<img class="hero-foto" src="{e(foto)}{v}" alt="" fetchpriority="high">' if foto else ""
+    return (f'<div class="kepala{" berfoto" if foto else ""}" role="region" aria-label="Pembuka halaman">{gambar}'
+            f'<div class="kepala-in"><div class="eyebrow">{judul_atas}</div><h1>{h1}</h1>'
+            + (f"<p>{lead}</p>" if lead else "") + (f'<div class="aksi">{aksi}</div>' if aksi else "") + "</div></div>")
+
+
+def _alur_html(D: dict, judul: str = "Cara mengajukan pengujian") -> str:
+    alur = (D.get("situs") or {}).get("alur_lab") or []
+    if not alur:
+        return ""
+    return (f'<section class="bag" id="alur"><h2>{e(judul)}</h2><ol class="langkah">'
+            + "".join(f'<li><b>{e(x["judul"])}</b><span>{e(x["teks"])}</span></li>' for x in alur) + "</ol></section>")
+
+
+def _kaki_lab(v: str) -> str:
+    return f"""<script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
+<script type="module">
+import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
+pasangKerangka({{ aktif: 'profil' }});
+fetch('kerangka.json', {{cache: 'no-cache'}}).then(r => r.json()).then(isiKerangka).catch(() => {{}});
+</script>"""
+
+
+def halaman_lab_satu(D: dict, x: dict, versi: str, base_url: str = "") -> str:
+    """Page of one laboratory (owner 2026-12-04): hero with photo and actions (request form, fee list PDF, contact),
+    about + facts, testing services and fees, service steps (config lab_service_steps), certificates and past work
+    (patch 267), equipment with calibration status (lab_alat, patch 199), photos, related research. Shareable address
+    for prospective clients."""
     prodi, inst = D.get("prodi") or "Program Studi", D.get("institusi") or ""
     v = f"?v={e(versi)}" if versi else ""
     nama_ps = f"Program Studi {e(prodi)}" + (f", {e(inst)}" if inst else "")
+    berkas = tautan_lab(x)
+    foto = x.get("foto") or []
+    hal_mk = {m["kode"]: m["berkas"] for m in info_mk(D)}
+    ly = [s if isinstance(s, dict) else {"nama": str(s)} for s in x.get("layanan") or []]
+    rinci = _rinci_layanan(ly)
+    kontak = (x.get("kontak") or "").strip()
 
-    def kontak(t):
-        if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", t):
-            return f'<a href="mailto:{e(t)}">{e(t)}</a>'
-        return e(t)
+    aksi = []
+    if x.get("minta"):   # 244: formulir permintaan publik ke kepala lab
+        aksi.append(f'<a class="tombol utama" href="permintaan-uji.html?lab={e(x["id"])}">Ajukan permintaan pengujian</a>')
+    if rinci:
+        aksi.append('<button type="button" class="tombol garis" id="unduhTarif">Unduh daftar tarif (PDF)</button>')
+    if kontak and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", kontak):
+        aksi.append(f'<a class="tombol garis" href="mailto:{e(kontak)}">Hubungi laboratorium</a>')
+    if rinci:   # pesan status PDF di akhir, agar tidak memecah deretan tombol
+        aksi.append('<span class="pesan-pdf" id="pesanTarif" role="status"></span>')
+    ringkas = " ".join(str(x.get("ringkasan") or "").split())
+    lead = (ringkas[:197].rsplit(" ", 1)[0] + "…") if len(ringkas) > 200 else ringkas
+    kepala = _kepala_lab(f'<a href="laboratorium.html">Laboratorium</a> · {nama_ps}', e(x["nama"]), e(lead),
+                         foto[0] if foto else "", v, "".join(aksi))
 
-    hal_mk = {m["kode"]: m["berkas"] for m in info_mk(D)}   # chip MK -> halaman MK (kurikulum terbaru)
+    info = []
+    if x.get("kepala"):
+        k = x["kepala"]
+        nm = f'<a href="dosen/{e(k["slug"])}.html">{e(nama_dosen(D, k))}</a>' if k.get("slug") else e(nama_dosen(D, k))
+        info.append(f"<div><dt>Koordinator</dt><dd>{nm}</dd></div>")
+    # Laboran dan asisten laboratorium yang bertugas di lab ini (164; hanya yang setuju tampil).
+    staf = [t for t in D.get("tendik") or [] if t.get("lab_id") is not None and str(t["lab_id"]) == str(x.get("id"))]
+    if staf:
+        info.append("<div><dt>Laboran dan asisten</dt><dd>" + "; ".join(
+            f'{e(t["nama"])} <small>({e(t["peran"].lower())})</small>' for t in staf) + "</dd></div>")
+    kk = {k.get("kode"): k for k in (D.get("situs") or {}).get("kelompok_keahlian") or [] if k.get("nama")}
+    bid = [kk[b] for b in x.get("bidang") or [] if b in kk]
+    if bid:
+        info.append("<div><dt>Bidang keahlian</dt><dd>" + ", ".join(
+            f'<a href="{e(berkas_bidang(k["nama"]))}">{e(k["nama"])}</a>' for k in bid) + "</dd></div>")
+    if x.get("mk"):
+        info.append("<div><dt>Mata kuliah praktikum</dt><dd>" + "".join(
+            f'<a class="chip" href="{e(hal_mk.get(m["kode"], "kurikulum.html"))}">{e(m["nama"])}</a>' for m in x["mk"]) + "</dd></div>")
+    if kontak:
+        info.append(f"<div><dt>Kontak layanan</dt><dd>{_tautan_kontak(kontak)}</dd></div>")
+    bagian = [f'<section class="bag" id="tentang"><h2>Tentang laboratorium</h2><p class="ringkas">{e(x.get("ringkasan") or "")}</p>'
+              + (f'<dl>{"".join(info)}</dl>' if info else "") + "</section>"]
 
-    def bagian(x):
-        foto = x.get("foto") or []
-        galeri = ""
-        if foto:
-            kecil = "".join(f'<img src="{e(f)}{v}" alt="" loading="lazy">' for f in foto[1:])
-            galeri = (f'<div class="galeri"><img class="utama" src="{e(foto[0])}{v}" alt="{e(x["nama"])}" loading="lazy">'
-                      + (f'<div class="kecil">{kecil}</div>' if kecil else "") + "</div>")
-        info = []
-        if x.get("kepala"):
-            k = x["kepala"]
-            nm = f'<a href="dosen/{e(k["slug"])}.html">{e(nama_dosen(D, k))}</a>' if k.get("slug") else e(nama_dosen(D, k))
-            info.append(f"<div><dt>Koordinator</dt><dd>{nm}</dd></div>")
-        # Laboran dan asisten laboratorium yang bertugas di lab ini (164; hanya yang setuju tampil).
-        staf = [t for t in D.get("tendik") or [] if t.get("lab_id") is not None and str(t["lab_id"]) == str(x.get("id"))]
-        if staf:
-            info.append("<div><dt>Laboran dan asisten</dt><dd>" + "; ".join(
-                f'{e(t["nama"])} <small>({e(t["peran"].lower())})</small>' for t in staf) + "</dd></div>")
-        kk = {k.get("kode"): k for k in (D.get("situs") or {}).get("kelompok_keahlian") or [] if k.get("nama")}
-        bid = [kk[b] for b in x.get("bidang") or [] if b in kk]
-        if bid:
-            info.append("<div><dt>Bidang keahlian</dt><dd>" + ", ".join(
-                f'<a href="{e(berkas_bidang(k["nama"]))}">{e(k["nama"])}</a>' for k in bid) + "</dd></div>")
-        if x.get("mk"):
-            info.append("<div><dt>Mata kuliah praktikum</dt><dd>" + "".join(
-                f'<a class="chip" href="{e(hal_mk.get(m["kode"], "kurikulum.html"))}">{e(m["nama"])}</a>' for m in x["mk"]) + "</dd></div>")
-        blok = []
-        if x.get("alat"):
-            baris = "".join(f'<tr><td>{e(a["nama"])}</td><td class="n">{e(a.get("jumlah") or "")}</td></tr>' for a in x["alat"])
-            blok.append(f'<div class="blok"><h3>Peralatan utama</h3><table><thead><tr><th>Alat</th><th class="n">Jumlah</th></tr>'
-                        f"</thead><tbody>{baris}</tbody></table></div>")
-        if x.get("layanan"):
-            hubungi = f'<p class="hub">Permintaan pengujian: {kontak(x["kontak"])}</p>' if x.get("kontak") else ""
-            blok.append('<div class="blok"><h3>Layanan pengujian</h3><ul>' + "".join(f"<li>{e(s)}</li>" for s in x["layanan"])
-                        + f"</ul>{hubungi}</div>")
-        if x.get("penelitian"):
-            blok.append('<div class="blok"><h3>Penelitian dan pengabdian terkait</h3><ul class="riset">' + "".join(
-                f'<li>{e(p["judul"])}<span>{e(p["jenis"])} · {e(p.get("tahun") or "")}'
-                f'{" · " + e(p["skema"]) if p.get("skema") else ""}</span></li>' for p in x["penelitian"]) + "</ul></div>")
-        return (f'<section class="lab" id="lab-{e(x["id"])}">{galeri}<div class="isi"><h2>{e(x["nama"])}</h2>'
-                f'<p class="ringkas">{e(x["ringkasan"])}</p>'
-                + (f'<dl>{"".join(info)}</dl>' if info else "")
-                + (f'<div class="blok-grid">{"".join(blok)}</div>' if blok else "") + "</div></section>")
+    if ly:
+        hubungi = ""
+        if x.get("minta"):
+            hubungi = f'<p class="hub"><a href="permintaan-uji.html?lab={e(x["id"])}">Ajukan permintaan pengujian &rarr;</a></p>'
+        elif kontak:
+            hubungi = f'<p class="hub">Permintaan pengujian: {_tautan_kontak(kontak)}</p>'
+        if not rinci:
+            # Nama saja (data lama patch 82, atau belum ada rincian): daftar seperti semula.
+            isi = "<ul>" + "".join(f"<li>{e(s['nama'])}</li>" for s in ly) + "</ul>"
+        else:
+            # Tabel layanan dan tarif (243; pemilik 2026-12-02: tarif tampil, boleh kosong -> hubungi lab).
+            ada_satuan = any(s.get("satuan") for s in ly)
+            ada_lama = any(s.get("lama_kerja") for s in ly)
+            ada_tarif = any(s.get("tarif") is not None for s in ly)
 
+            def baris(s):
+                sub = "".join(f"<small>{awal}{e(s[k])}</small>" for k, awal in
+                              (("metode", ""), ("syarat_contoh", "Benda uji: "), ("keterangan", "")) if s.get(k))
+                sel = f'<td class="nama">{e(s["nama"])}{sub}</td>'
+                if ada_satuan:
+                    sel += f'<td class="sat">{e(s.get("satuan") or "")}</td>'
+                if ada_lama:
+                    sel += f'<td class="lama">{e(s.get("lama_kerja") or "")}</td>'
+                if ada_tarif:
+                    t = s.get("tarif")
+                    sel += (f'<td class="tarif">{e(rupiah(t))}</td>' if t is not None
+                            else '<td class="tarif kosong-tarif">hubungi lab</td>')
+                return f"<tr>{sel}</tr>"
+            kp = ("<th>Jenis uji</th>" + ("<th>Satuan</th>" if ada_satuan else "") + ("<th>Lama</th>" if ada_lama else "")
+                  + ('<th class="tarif">Tarif</th>' if ada_tarif else ""))
+            isi = (f'<table class="layanan"><thead><tr>{kp}</tr></thead><tbody>{"".join(baris(s) for s in ly)}</tbody></table>'
+                   + ('<p class="cat">Tarif dalam rupiah dan dapat berubah; pastikan kepada laboratorium saat mengajukan '
+                      'permintaan.</p>' if ada_tarif else ""))
+        bagian.append(f'<section class="bag" id="layanan"><h2>Layanan pengujian</h2><div class="kartu">{isi}{hubungi}</div></section>')
+        bagian.append(_alur_html(D))
+
+    if x.get("sertifikat"):
+        # Sertifikat/akreditasi lab yang masih berlaku (267); kedaluwarsa sudah disaring sertifikat_per_lab.
+        def kartu_serti(c):
+            sub = " · ".join(e(c[k]) for k in ("penerbit", "nomor") if c.get(k))
+            return ('<div class="kartu">' + f'<b>{e(c["nama"])}</b>' + (f"<small>{sub}</small>" if sub else "")
+                    + (f'<p>{e(c["ruang_lingkup"])}</p>' if c.get("ruang_lingkup") else "")
+                    + (f'<p><span class="kal">Berlaku s.d. {bulan_tahun(c["berlaku_sampai"])}</span></p>' if c.get("berlaku_sampai") else "")
+                    + (f'<p><a href="{e(c["tautan"])}" target="_blank" rel="noopener">Lihat bukti &rarr;</a></p>' if c.get("tautan") else "")
+                    + "</div>")
+        bagian.append('<section class="bag" id="sertifikat"><h2>Sertifikat dan akreditasi</h2><div class="serti">'
+                      + "".join(kartu_serti(c) for c in x["sertifikat"]) + "</div></section>")
+
+    if x.get("klien"):
+        # Pengalaman pekerjaan (267): hanya klien yang mengizinkan namanya tampil.
+        bagian.append('<section class="bag" id="pengalaman"><h2>Pengalaman pekerjaan</h2><div class="kartu"><table class="klien">'
+                      "<thead><tr><th>Tahun</th><th>Instansi</th><th>Pekerjaan</th></tr></thead><tbody>"
+                      + "".join(f'<tr><td class="th">{e(k.get("tahun") or "")}</td><td>{e(k["instansi"])}</td><td>{e(k["pekerjaan"])}</td></tr>'
+                                for k in x["klien"])
+                      + "</tbody></table></div></section>")
+
+    if x.get("alat"):
+        alat = x["alat"]
+        ada_merek = any(a.get("merek") for a in alat)
+        ada_kal = any(a.get("kalibrasi_sampai") for a in alat)
+        baris_alat = "".join(
+            f'<tr><td class="nama">{e(a["nama"])}</td>' + (f'<td class="merek">{e(a.get("merek") or "")}</td>' if ada_merek else "")
+            + f'<td class="n">{e(a.get("jumlah") or "")}</td>'
+            + ((f'<td class="kal-sel"><span class="kal">Terkalibrasi s.d. {bulan_tahun(a["kalibrasi_sampai"])}</span></td>'
+                if a.get("kalibrasi_sampai") else '<td class="kal-sel"></td>') if ada_kal else "") + "</tr>" for a in alat)
+        kp = ("<th>Alat</th>" + ("<th>Merek/tipe</th>" if ada_merek else "") + '<th class="n">Jumlah</th>'
+              + ("<th>Kalibrasi</th>" if ada_kal else ""))
+        bagian.append(f'<section class="bag" id="alat"><h2>Peralatan utama</h2><div class="kartu"><table class="alat"><thead><tr>{kp}</tr></thead>'
+                      f"<tbody>{baris_alat}</tbody></table></div></section>")
+
+    if len(foto) > 1:
+        n = len(foto)
+        gambar = "".join(f'<img class="pop" tabindex="0" src="{e(f)}{v}" alt="{e(x["nama"])} (foto {i} dari {n})" loading="lazy">'
+                         for i, f in enumerate(foto, 1))
+        bagian.append(f'<section class="bag" id="foto"><h2>Foto</h2><div class="galeri" data-pop-grup>{gambar}</div></section>')
+
+    if x.get("penelitian"):
+        bagian.append('<section class="bag" id="riset"><h2>Penelitian dan pengabdian terkait</h2><div class="kartu"><ul class="riset">'
+                      + "".join(f'<li>{e(p["judul"])}<span>{e(p["jenis"])} · {e(p.get("tahun") or "")}'
+                                f'{" · " + e(p["skema"]) if p.get("skema") else ""}</span></li>' for p in x["penelitian"])
+                      + "</ul></div></section>")
+
+    data_tarif = ""
+    if rinci:
+        awal = base_url.rstrip("/") + "/" if base_url else ""
+        dt = {"lab": x["nama"], "prodi": f"Program Studi {prodi}", "institusi": inst, "kontak": kontak,
+              "alamat": awal + berkas if awal else "", "diperbarui": D.get("diperbarui") or "", "layanan": ly}
+        data_tarif = ('<script type="application/json" id="dataTarif">'
+                      + json.dumps(dt, ensure_ascii=False).replace("</", "<\\/") + "</script>\n"
+                      + f"""<script type="module">
+const b = document.getElementById('unduhTarif'), pesan = document.getElementById('pesanTarif');
+b?.addEventListener('click', async () => {{
+  b.disabled = true; pesan.textContent = 'Menyiapkan PDF…';
+  try {{
+    const m = await import('./tarif-lab-pdf.js{v}');
+    const data = JSON.parse(document.getElementById('dataTarif').textContent);
+    const isi = await m.buatPdfTarif(await import(m.PDFLIB), m.modelTarif(data));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([isi], {{ type: 'application/pdf' }}));
+    a.download = m.namaPdfTarif(data.lab); document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000); pesan.textContent = '';
+  }} catch (err) {{
+    pesan.textContent = 'PDF gagal dibuat. Muat ulang halaman lalu coba lagi.'; console.error(err);
+  }} finally {{ b.disabled = false; }}
+}});
+</script>""")
+
+    desk = ringkas[:157].rsplit(" ", 1)[0] + "…" if len(ringkas) > 160 else ringkas
+    return f"""<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="{GENERATOR}">
+<title>{e(x["nama"])} — {nama_ps.replace(', ', ' ', 1) if inst else nama_ps}</title>
+<meta name="description" content="{e(desk or ('Layanan pengujian, peralatan, dan praktikum ' + x['nama'] + '.'))}">
+<meta property="og:title" content="{e(x["nama"])}">
+{f'<meta property="og:image" content="{e(foto[0])}">' if foto else ""}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tema.css{v}">
+<style>{LAB_CSS}{POP_CSS}</style>
+</head>
+<body>
+<main id="utama">
+  {kepala}
+  <div class="wadah">
+    {"".join(bagian)}
+    <p class="kembali"><a href="laboratorium.html">&larr; Semua laboratorium</a></p>
+  </div>
+</main>
+{POP_HTML}
+<script>{POP_JS}</script>
+{data_tarif}
+{_kaki_lab(v)}
+</body>
+</html>
+"""
+
+
+def halaman_laboratorium(D: dict, versi: str) -> str:
+    """Static laboratorium.html (owner 2026-12-04): index of photo cards, one per laboratory, linking to its own page
+    (halaman_lab_satu); the service steps when any lab offers testing. Old links laboratorium.html#lab-<id> land on
+    the card and are forwarded to the lab page."""
+    prodi, inst = D.get("prodi") or "Program Studi", D.get("institusi") or ""
+    v = f"?v={e(versi)}" if versi else ""
+    nama_ps = f"Program Studi {e(prodi)}" + (f", {e(inst)}" if inst else "")
     xs = D.get("laboratorium") or []
     cadangan = (D.get("situs") or {}).get("laboratorium") or []
+
+    def kartu(x):
+        foto = x.get("foto") or []
+        sampul = (f'<img class="sampul" src="{e(foto[0])}{v}" alt="" loading="lazy">' if foto
+                  else '<div class="sampul polos" aria-hidden="true">🔬</div>')
+        ly = x.get("layanan") or []
+        fakta = [f"{len(ly)} jenis uji" if ly else "", f"{len(x.get('alat') or [])} alat utama" if x.get("alat") else "",
+                 f"{len(x.get('mk') or [])} mata kuliah praktikum" if x.get("mk") else ""]
+        fakta = " · ".join(f for f in fakta if f)
+        return (f'<a class="kartu-lab" id="lab-{e(x["id"])}" href="{e(tautan_lab(x))}">{sampul}<div class="badan">'
+                + ('<span class="label-uji">Menerima pengujian</span>' if ly else "")
+                + f'<h2>{e(x["nama"])}</h2><p>{e(" ".join(str(x.get("ringkasan") or "").split()))}</p>'
+                + (f'<div class="fakta">{e(fakta)}</div>' if fakta else "")
+                + '<span class="lanjut">Lihat laboratorium &rarr;</span></div></a>')
+
     if xs:
-        isi = "".join(bagian(x) for x in xs)
+        isi = f'<section class="bag"><div class="daftar">{"".join(kartu(x) for x in xs)}</div></section>'
+        if any(x.get("layanan") for x in xs):
+            isi += _alur_html(D, "Layanan pengujian untuk industri dan masyarakat").replace(
+                "<ol", '<p class="ringkas">Laboratorium program studi menerima pengujian dari instansi, perusahaan, dan '
+                       'masyarakat. Pilih laboratorium di atas untuk melihat jenis uji dan tarifnya.</p><ol', 1)
     elif cadangan:
-        isi = '<section class="lab"><div class="isi"><ul class="nama">' + "".join(f"<li>{e(n)}</li>" for n in cadangan) + "</ul></div></section>"
+        isi = '<section class="bag"><div class="kartu"><ul class="nama">' + "".join(f"<li>{e(n)}</li>" for n in cadangan) + "</ul></div></section>"
     else:
         isi = '<p class="kosong">Profil laboratorium program studi akan tampil di sini.</p>'
-    loncat = ('<nav class="loncat" aria-label="Daftar laboratorium">' + "".join(
-        f'<a href="#lab-{e(x["id"])}">{e(x["nama"])}</a>' for x in xs) + "</nav>") if len(xs) > 1 else ""
     gambar = next((x["foto"][0] for x in xs if x.get("foto")), "")
+    kepala = _kepala_lab(nama_ps, "Laboratorium", "Fasilitas praktikum, penelitian, dan layanan pengujian program studi: peralatan "
+                         "utama, mata kuliah praktikum, jenis uji dan tarif, serta kegiatan riset yang memakainya.", "", v)
     return f"""<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -2330,68 +3247,19 @@ def halaman_laboratorium(D: dict, versi: str) -> str:
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="tema.css{v}">
-<style>
-*{{box-sizing:border-box}}
-body{{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15.5px;line-height:1.6}}
-.kepala{{background:var(--biru);color:#fff}}
-.kepala-in{{max-width:1080px;margin:0 auto;padding:40px 20px 34px}}
-.eyebrow{{font-family:var(--mono);font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--biru-m2)}}
-h1{{font-family:var(--serif);font-size:clamp(30px,4.6vw,48px);margin:8px 0 6px;line-height:1.08}}
-.kepala p{{margin:0;color:var(--biru-m4);max-width:640px}}
-.loncat{{max-width:1080px;margin:0 auto;padding:18px 20px 0;display:flex;flex-wrap:wrap;gap:8px}}
-.loncat a{{padding:5px 12px;border:1px solid var(--line);background:#fff;color:var(--biru);text-decoration:none;font-weight:600;font-size:14px}}
-.loncat a:hover{{border-color:var(--biru)}}
-.daftar{{max-width:1080px;margin:0 auto;padding:22px 20px 40px;display:grid;gap:24px}}
-.lab{{background:#fff;border:1px solid var(--line);border-top:4px solid var(--aksen);overflow:hidden;scroll-margin-top:80px}}
-.galeri{{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:4px;background:var(--biru-m10)}}
-.galeri:not(:has(.kecil)){{grid-template-columns:1fr}}
-.galeri .utama{{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}}
-.galeri .kecil{{display:grid;gap:4px;grid-auto-rows:1fr}}
-.galeri .kecil img{{width:100%;height:100%;object-fit:cover;display:block;min-height:0}}
-.isi{{padding:22px 26px 26px}}
-h2{{font-family:var(--serif);font-size:26px;color:var(--biru);margin:0 0 8px;line-height:1.2}}
-.ringkas{{margin:0 0 14px;white-space:pre-line;max-width:820px}}
-dl{{display:grid;gap:8px;margin:0 0 16px}}
-dl div{{display:grid;grid-template-columns:190px 1fr;gap:12px}}
-dt{{font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:3px}}
-dd{{margin:0}}
-dd a{{color:var(--biru-2);font-weight:600}}
-.chip{{display:inline-block;margin:0 6px 6px 0;padding:2px 9px;background:var(--biru-m10);color:var(--biru);font-weight:500 !important;
-  text-decoration:none;font-size:14px}}
-.blok-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px 26px;border-top:1px solid var(--line);padding-top:16px}}
-h3{{font-size:16px;margin:0 0 8px;color:var(--ink)}}
-table{{width:100%;border-collapse:collapse;font-size:14.5px}}
-th{{text-align:left;font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500;
-  border-bottom:1px solid var(--line);padding:4px 0}}
-td{{border-bottom:1px solid var(--line-soft);padding:5px 0}}
-.n{{text-align:right;width:70px}}
-ul{{margin:0;padding-left:18px}}
-li{{margin:3px 0}}
-.riset li span{{display:block;font-size:13px;color:var(--muted)}}
-.hub{{margin:10px 0 0;font-size:14.5px}}
-.nama li{{font-weight:600}}
-.kosong{{color:var(--muted)}}
-@media(max-width:700px){{dl div{{grid-template-columns:1fr;gap:2px}}.galeri{{grid-template-columns:1fr}}
-  .galeri .kecil{{grid-template-columns:repeat(3,1fr);grid-auto-rows:auto}}.galeri .kecil img{{aspect-ratio:4/3}}.isi{{padding:18px}}}}
-</style>
+<style>{LAB_CSS}</style>
 </head>
 <body>
 <main id="utama">
-  <div class="kepala" role="region" aria-label="Pembuka halaman"><div class="kepala-in">
-    <div class="eyebrow">{nama_ps}</div>
-    <h1>Laboratorium</h1>
-    <p>Fasilitas praktikum dan penelitian program studi: peralatan utama, mata kuliah praktikum, layanan pengujian, dan
-      kegiatan riset yang memakainya.</p>
-  </div></div>
-  {loncat}
-  <div class="daftar">{isi}</div>
+  {kepala}
+  <div class="wadah">{isi}</div>
 </main>
-<script src="config.js{v}"></script>
-<script type="module">
-import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
-pasangKerangka({{ aktif: 'profil' }});
-fetch('kerangka.json', {{cache: 'no-cache'}}).then(r => r.json()).then(isiKerangka).catch(() => {{}});
+<script>
+// Tautan lama laboratorium.html#lab-<id> diteruskan ke halaman lab itu (pemilik 2026-12-04).
+(function () {{ var k = /^#lab-[0-9]+$/.test(location.hash) && document.getElementById(location.hash.slice(1));
+  if (k && k.href) location.replace(k.href); }})();
 </script>
+{_kaki_lab(v)}
 </body>
 </html>
 """
@@ -2596,6 +3464,7 @@ table.kp td:not(:first-child){{white-space:nowrap}}
   <div class="isi">{isi}</div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'profil' }});
@@ -2832,7 +3701,8 @@ def halaman_profil(D: dict, versi: str) -> str:
         def kartu_tendik(t):
             gambar = (f'<img src="{e(t["foto"][0])}{v}" alt="{e(t["nama"])}" loading="lazy">' if t.get("foto")
                       else f'<span class="inisial" aria-hidden="true">{e(inisial(t["nama"]))}</span>')
-            lab = f' · <a href="laboratorium.html#lab-{e(t["lab_id"])}">{e(t["lab"])}</a>' if t.get("lab") else ""
+            lab = (f' · <a href="{e(tautan_lab({"id": t["lab_id"], "nama": t["lab"]}))}">{e(t["lab"])}</a>'
+                   if t.get("lab") else "")
             return f'<div class="orang">{gambar}<div><small>{e(t["peran"])}{lab}</small><span class="n">{e(t["nama"])}</span></div></div>'
         tambah("tendik", "Tenaga kependidikan", f'<div class="orang-grid">{"".join(kartu_tendik(t) for t in D["tendik"])}</div>')
 
@@ -2968,6 +3838,7 @@ ol.riwayat-kaprodi small{{display:block;font-family:var(--mono);font-size:12px;c
   {ajak}
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'profil' }});
@@ -3119,6 +3990,7 @@ td.naik{{color:var(--biru);font-weight:700}}
   <div class="isi">{isi}</div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'mahasiswa' }});
@@ -3213,8 +4085,8 @@ def halaman_calon(D: dict, versi: str) -> str:
     riset_kk = {k: [n for n, _ in sorted(v.items(), key=lambda x: (-x[1], x[0]))[:5]] for k, v in riset_kk.items()}
     kk = s.get("kelompok_keahlian") or []
     if kk:
-        bag.append('<section class="bag"><h2>Bidang yang Anda pelajari</h2><p class="ket">Teknik sipil merancang, membangun, dan '
-                   'merawat infrastruktur. Di program studi ini Anda mendalami bidang-bidang berikut, sesuai kelompok keahlian dosen: '
+        bag.append('<section class="bag"><h2>Bidang yang Anda pelajari</h2><p class="ket">'
+                   'Di program studi ini Anda mendalami bidang-bidang berikut, sesuai kelompok keahlian dosen: '
                    'yang diajarkan dalam mata kuliah saat ini dan yang sedang diteliti dosennya.'
                    '</p><div class="kisi">'
                    + "".join(f'<div class="kotak"><h3><a href="{e(berkas_bidang(x["nama"]))}">{e(x["nama"])}</a></h3>'
@@ -3293,7 +4165,7 @@ def halaman_calon(D: dict, versi: str) -> str:
                    f'{(" " + e(aturan)) if aturan else ""}</p><div class="kisi">{kartu}</div>')
         bag.append(f'<section class="bag"><h2>Perjalanan {max(m["semester"] for m in wajib)} semester</h2>'
                    f'<p class="ket">Kurikulum {e(k.get("kode"))}: dari dasar sains dan rekayasa, ke laboratorium dan bidang-bidang '
-                   f'teknik sipil, lalu kerja praktik, proyek rancangan, dan tugas akhir. <a href="kurikulum.html">Lihat kurikulum lengkap</a>.</p>'
+                   f'keilmuan prodi, lalu kerja praktik, proyek rancangan, dan tugas akhir. <a href="kurikulum.html">Lihat kurikulum lengkap</a>.</p>'
                    f'<ol class="jalan">{"".join(baris)}</ol>{pil}</section>')
     # Belajar langsung: laboratorium, praktikum, kerja praktik.
     lab = [x.get("nama") for x in D.get("laboratorium") or [] if x.get("nama")] or s.get("laboratorium") or []
@@ -3326,7 +4198,8 @@ def halaman_calon(D: dict, versi: str) -> str:
     # Suasana kegiatan (pemilik 2026-11-22): 6 foto terbaru dari galeri, mulai GALERI_MIN_CALON foto.
     fs = foto_galeri(D)
     if len(fs) >= GALERI_MIN_CALON:
-        sel = "".join(f'<a class="foto" href="{e(f["href"])}"><img src="{e(f["src"])}?v={e(versi)}" alt="{e(f["judul"])}" '
+        # alt kosong: keterangan <span> di tautan yang sama sudah menamai foto (axe image-redundant-alt, 2026-11-28).
+        sel = "".join(f'<a class="foto" href="{e(f["href"])}"><img src="{e(f["src"])}?v={e(versi)}" alt="" '
                       f'loading="lazy"><span>{e(f["judul"])}</span></a>' for f in fs[:6])
         bag.append(f'<section class="bag"><h2>Suasana kegiatan</h2><div class="galeri">{sel}</div>'
                    f'<p><a href="galeri.html">Semua {len(fs)} foto di galeri</a></p></section>')
@@ -3529,6 +4402,7 @@ details.faq p{{margin:8px 0 0}}
   <div class="isi">{isi}</div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka, catatKunjunganPublik }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'mahasiswa' }});
@@ -3628,7 +4502,7 @@ def halaman_english(D: dict, versi: str) -> str:
     # Curriculum by semester.
     if wajib:
         baris = "".join(
-            f'<li><b>Semester {smt}</b><span class="sks">{angka(sum(float(m.get("sks") or 0) for m in wajib if m["semester"] == smt))} credits</span>'
+            f'<li><b>Semester {smt}</b><span class="sks">{kredit(sum(float(m.get("sks") or 0) for m in wajib if m["semester"] == smt))}</span>'
             f'<p>{"; ".join(tautan(m) for m in wajib if m["semester"] == smt)}</p></li>'
             for smt in sorted({m["semester"] for m in wajib}))
         pil = (f'<p class="ket">Elective courses ({len(pilihan)}): {"; ".join(tautan(m) for m in pilihan)}.</p>') if pilihan else ""
@@ -3715,6 +4589,7 @@ ol.smt p{{margin:2px 0 0;color:var(--muted);font-size:14.5px}}
   <div class="isi">{isi}</div>
 </main>
 <script src="config.js{v}"></script>
+<script src="galat.js{v}"></script>
 <script type="module">
 import {{ pasangKerangka, isiKerangka }} from './kerangka.js{v}';
 pasangKerangka({{ aktif: 'profil' }});

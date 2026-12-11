@@ -1,7 +1,7 @@
 // Templat Excel pengisian RPS (pemilik 2026-11-19): unduh -> isi -> impor kembali; tanpa SheetJS (baris array of array).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lembarRps, bacaRpsExcel, bagianBerubah, LEMBAR, VERSI_TEMPLAT } from '../../site/rps-excel.js';
+import { lembarRps, bacaRpsExcel, bagianBerubah, LEMBAR, VERSI_TEMPLAT, templatKunci, PETAK } from '../../site/rps-excel.js';
 import { rpsKosong, rapikanRps } from '../../site/rps.js';
 
 const mk = { kurikulum: 'K26', kode: '41301', nama: 'Statika', sks: 3, semester: 1, sks_kuliah: 3 };
@@ -93,4 +93,45 @@ test('rumus Jumlah di B Bobot membawa nilai awal (SheetJS 0.18.5 tidak menulis s
   assert.deepEqual(b[1][4], { f: 'SUM(B2:D2)', v: 50 });
   assert.deepEqual(b[2][4], { f: 'SUM(B3:D3)', v: 50 });
   assert.deepEqual(b[3].slice(1), [{ f: 'SUM(B2:B3)', v: 30 }, { f: 'SUM(C2:C3)', v: 30 }, { f: 'SUM(D2:D3)', v: 40 }, { f: 'SUM(B4:D4)', v: 100 }]);
+});
+
+// Templat terkunci (pemilik 2026-11-27): hanya sel isian terbuka, daftar pilihan, judul B Bobot = rumus ke B Asesmen.
+// Rumus dibaca sebagai nilai tersimpannya (Excel/ExcelJS menulis nilai hasil), seperti SheetJS membaca berkas jadi.
+const keBukuNilai = T => Object.fromEntries(T.map(x => [x.nama, x.baris.map(r => (r || []).map(v => (v && typeof v === 'object' ? String(v.v ?? '') : v == null ? null : String(v))))]));
+
+test('templatKunci: area isian, pilihan, rumus judul B Bobot, dibaca kembali sama', () => {
+  const R = rpsContoh(), cpl = [{ kode: 'C', rumusan: 'x' }];
+  const T = templatKunci(lembarRps(mk, R, S, { cpl }), { cpl }), L = Object.fromEntries(T.map(x => [x.nama, x]));
+  assert.deepEqual(L[LEMBAR.petunjuk].buka, []);
+  assert.deepEqual(L[LEMBAR.a].buka, ['B2:B11']);
+  assert.ok(L[LEMBAR.a].pilihan.some(p => p.rentang === 'B2' && p.daftar.includes('MKPS')));
+  assert.deepEqual(L[LEMBAR.bCpmk].buka, [`A2:E${PETAK.cpmk + 1}`]);
+  assert.ok(L[LEMBAR.bCpmk].pilihan.some(p => p.daftar?.join() === 'C'));                       // CPL MK ini
+  assert.deepEqual(L[LEMBAR.bAsesmen].buka, [`A2:C${PETAK.asesmen + 1}`]);                         // Keterangan terkunci
+  const bb = L[LEMBAR.bBobot];
+  assert.equal(bb.baris[0][1].f, `IF('B Asesmen'!A2="","",'B Asesmen'!A2)`);
+  assert.equal(bb.baris[0][1].v, 'Tugas 1');
+  assert.equal(bb.baris[0].at(-1), 'Jumlah (%)');
+  assert.equal(bb.baris.at(-1)[0], 'Jumlah (%)');
+  assert.equal(bb.baris.at(-1).at(-1).v, 100);
+  assert.deepEqual(L[LEMBAR.d].pilihan[0].daftar, ['kuliah', 'uts', 'uas']);
+  const h = bacaRpsExcel(keBukuNilai(T), mk, R, S);
+  assert.deepEqual(h.galat, []);
+  assert.deepEqual(h.S.bobot, S.bobot);
+  assert.deepEqual(h.S.asesmen.map(a => a.nama), ['Tugas 1', 'UTS', 'UAS']);
+  assert.equal(h.R.pekan.length, R.pekan.length);
+});
+
+test('D Pekan: baris kosong di tengah petak dilewati; berhenti di baris keterangan', () => {
+  const R = rpsContoh(), b = keBukuNilai(templatKunci(lembarRps(mk, R, S), {}));
+  b[LEMBAR.d].splice(3, 0, Array(13).fill(''), Array(13).fill(''));
+  const h = bacaRpsExcel(b, mk, R, S);
+  assert.deepEqual(h.galat, []);
+  assert.equal(h.R.pekan.length, R.pekan.length);
+});
+
+test('templatKunci: RPS dan struktur kosong tetap menghasilkan templat yang terbaca', () => {
+  const R = rapikanRps(null, mk, {}), T = templatKunci(lembarRps(mk, R, null), {});
+  assert.equal(T.find(x => x.nama === LEMBAR.bBobot).baris[0].length, PETAK.asesmen + 2);
+  assert.deepEqual(bacaRpsExcel(keBukuNilai(T), mk, R, null).galat, []);
 });

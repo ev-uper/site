@@ -39,10 +39,16 @@ test('Word: sel tanda tangan elektronik, a.n. Ketua Program Studi, nama Dekan, Q
   assert.ok(!tanpa.includes('elektronik') && !tanpa.includes('rIdQR'));
 });
 
-test('Word: tanggal dokumen semester + catatan waktu sistem; sebutan Pjs. Dekan (117)', () => {
+test('Word: tanggal dokumen semester hanya untuk dosen pengembang; Kaprodi dan Dekan bertanggal pengesahan (2026-11-27); sebutan Pjs. Dekan (117)', () => {
   const esign = esignRps(r, log, id => dosen[id], 'https://x/v', { tanggal: '2026-09-02', sebutanDekan: 'Pjs. Dekan Fakultas Perencanaan Infrastruktur' });
   const x = dokumenRps(modelRps({ mk, rps: rpsKosong(mk), kaprodi: dosen.a, dekan: dosen.d, esign }), { qr: true });
-  for (const t of ['Disahkan, 2 September 2026', 'Ditetapkan, 2 September 2026', '(pengesahan elektronik dicatat sistem 19 November 2026)',
-    '(pengesahan elektronik dicatat sistem 20 November 2026)', 'Pjs. Dekan Fakultas Perencanaan Infrastruktur', 'a.n. Ketua Program Studi']) assert.ok(x.includes(t), t);
-  assert.ok(!x.includes('Disahkan elektronik,'));
+  for (const t of ['Diajukan, 2 September 2026', 'Disahkan elektronik, 19 November 2026', 'Ditetapkan elektronik, 20 November 2026',
+    'Pjs. Dekan Fakultas Perencanaan Infrastruktur', 'a.n. Ketua Program Studi']) assert.ok(x.includes(t), t);
+  assert.ok(!x.includes('Disahkan, 2 September 2026') && !x.includes('Ditetapkan, 2 September 2026'));
+});
+
+test('Word: tanggal pengesahan dalam WIB (03.00 WIB tidak jatuh ke hari sebelumnya)', () => {
+  const esign = esignRps({ ...r, sah_pada: '2026-11-18T20:30:00+00:00', tetap_pada: null }, log, id => dosen[id], 'https://x/v', {});
+  const x = dokumenRps(modelRps({ mk, rps: rpsKosong(mk), kaprodi: dosen.a, esign }), {});
+  assert.ok(x.includes('Disahkan elektronik, 19 November 2026'));
 });

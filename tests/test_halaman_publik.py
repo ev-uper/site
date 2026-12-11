@@ -4,10 +4,15 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
+
 import bangun
 import halaman_publik as hp
 
 ROOT = Path(__file__).resolve().parents[1]
+# Uji yang memeriksa beranda dan config.yaml milik prodi ini; di paket templat keduanya sudah dinetralkan (2026-12-09).
+KHAS_SUMBER = pytest.mark.skipif(not (ROOT / "tools" / "make_package.py").is_file(),
+                                 reason="beranda/config khas repo sumber; dinetralkan di paket templat")
 D = {
     "prodi": "Teknik Contoh", "institusi": "Universitas Contoh", "diperbarui": "1 Januari 2030",
     "dosen": [{"nama": "Ani Lestari", "slug": "ani-lestari", "sinta_id": "123", "orcid": "0000-0001",
@@ -37,8 +42,37 @@ def test_lecturer_page_has_text_links_and_metadata():
     assert "https://doi.org/10.1/x" in h and "Vol. 3 No. 2" in h
     assert "PkM desa" in h and "Ketua" in h and "Mitra: Desa A" in h and "Seminar X" in h
     assert "Lain" not in h.split("<main")[1]          # karya dosen lain tidak ikut
-    assert "Banjir</span>" in h                       # topik keahlian baku
+    assert 'q=Banjir" title="Cari dosen lain dengan keahlian ini">Banjir</a>' in h   # topik baku -> Cari pakar
     assert "../tema.css?v=v1" in h
+
+
+def test_lecturer_page_is_the_only_profile_with_roles_sdgs_and_search():
+    """Satu profil dosen (pemilik 2026-12-09): yang dulu hanya ada di dosen.html ("Profil interaktif")
+    pindah ke sini (tanda peran, SDGs, kata kunci -> Cari pakar); kotak cari bila karya >= CARI_MIN_KARYA."""
+    pub = [{"judul": f"Karya {i}", "tahun": 2020 + i, "sdgs": [6, 13] if i == 0 else [],
+            "penulis": [{"nama": "Ani Lestari", "slug": "ani-lestari", "peran": "penulis_pertama" if i == 0 else "anggota",
+                         "korespondensi": i == 1}]} for i in range(hp.CARI_MIN_KARYA)]
+    d = {**D, "publikasi": pub}
+    ani = {**D["dosen"][0], "kata_kunci": ["Banjir", "Drainase kota"]}
+    h = hp.halaman_dosen(d, ani, "", "v1", [])
+    assert "Profil interaktif" not in h and "dosen.html?d=" not in h
+    assert h.count('<span class="peran-k">Penulis pertama</span>') == 1 and h.count('<span class="peran-k">Korespondensi</span>') == 1
+    assert "2 sebagai penulis pertama atau korespondensi" in h
+    assert '<a class="sdg" href="../sdgs.html" style="background:#26BDE2" title="SDG 6">SDG 6</a>' in h
+    assert '<p class="sdg-ring"><b>SDGs yang didukung:</b>' in h
+    assert h.count(">Banjir</a>") == 1 and "q=Drainase%20kota" in h          # topik dan kata kunci tanpa ganda
+    assert '<label class="cari" hidden>' in h and "<script>" in h and '<a href="#publikasi">Publikasi <small>6</small></a>' in h
+    # Modul dimatikan (templat akreditasi): tanda tetap, tanpa tautan ke halaman yang tidak ada.
+    m = hp.halaman_dosen(d, ani, "", "v1", [], {"sdgs", "kepakaran"})
+    assert "sdgs.html" not in m and "keahlian.html" not in m and '<span class="chip">Banjir</span>' in m
+    # Karya sedikit: tanpa kotak cari dan tanpa skrip.
+    sedikit = hp.halaman_dosen(D, D["dosen"][0], "", "v1", [])
+    assert 'class="cari"' not in sedikit and "<script>" not in sedikit
+
+
+def test_old_interactive_profile_redirects_to_static_page():
+    t = (ROOT / "site" / "dosen.html").read_text(encoding="utf-8")
+    assert "location.replace" in t and "'dosen/' + d + '.html'" in t and 'name="robots" content="noindex"' in t
 
 
 def test_lecturer_page_shows_nip_only_when_filled():
@@ -239,6 +273,11 @@ def test_kabar_page_and_photo_folder(tmp_path):
     assert hasil["baru"] == 1 and xs[0]["foto"] == [f"kabar/{FID2}.jpg"] and (tmp_path / "kabar" / f"{FID2}.jpg").is_file()
     h = hp.halaman_kabar(dict(D, kabar=xs, situs={"berita": "https://univ.ac.id/berita"}), "v1")
     assert "Seminar &lt;K3&gt;" in h and "3 Februari 2030" in h and 'id="kabar-7"' in h and "univ.ac.id/berita" in h
+    # Lightbox (pemilik 2026-11-26): foto bisa diperbesar, latar transparan, geser antarfoto satu kabar.
+    xs[0]["foto"] = xs[0]["foto"] + ["kabar/b.jpg"]
+    h = hp.halaman_kabar(dict(D, kabar=xs), "v1")
+    assert h.count('<img class="pop" tabindex="0"') == 2 and "(foto 2 dari 2)" in h
+    assert 'id="pop" hidden role="dialog"' in h and "rgba(10,22,44,.72)" in h and "ArrowRight" in h
 
 
 def test_main_reads_lecturers_before_using_them():
@@ -266,19 +305,143 @@ def test_laboratorium_publik_matches_tools_lecturer_courses_and_verified_researc
     assert x["alat"] == [{"nama": "Sondir", "jumlah": 2}]          # standar dan kondisi tidak publik
     assert x["kepala"] == {"nama": "Ani Lestari", "slug": "ani-lestari"}
     assert x["mk"] == [{"kode": "SI201", "nama": "Mekanika Tanah"}]
-    assert x["layanan"] == ["Uji sondir"] and x["_foto"] == [FID1]
+    assert x["layanan"] == [{"nama": "Uji sondir"}] and x["_foto"] == [FID1]   # tanpa lab_layanan: daftar lama (82)
     assert x["penelitian"] == [{"judul": "Riset lereng", "tahun": 2029, "jenis": "Penelitian", "skema": "Hibah"}]
 
 
-def test_laboratorium_page_links_lecturer_and_escapes_text():
+def test_laboratorium_index_cards_and_lab_page():
+    """Pemilik 2026-12-04: laboratorium.html = kartu per lab (anchor lab-<id> tetap, tautan lama diteruskan); tiap lab
+    punya halaman sendiri lab-<id>-<nama>.html."""
     lab = {"id": 2, "nama": "Lab <Tanah>", "ringkasan": "r" * 30, "kepala": {"nama": "Ani Lestari", "slug": "ani-lestari"},
            "mk": [{"kode": "SI201", "nama": "Mekanika Tanah"}], "alat": [{"nama": "Sondir", "jumlah": 2}],
            "layanan": ["Uji sondir"], "kontak": "lab@contoh.ac.id", "penelitian": [], "foto": ["laboratorium/x.jpg"]}
-    h = hp.halaman_laboratorium(dict(D, laboratorium=[lab]), "v1")
-    assert 'id="lab-2"' in h and "Lab &lt;Tanah&gt;" in h and 'href="dosen/ani-lestari.html"' in h
-    assert 'href="mailto:lab@contoh.ac.id"' in h and "Sondir" in h and "laboratorium/x.jpg?v=v1" in h
+    assert hp.berkas_lab(lab) == "lab-2-lab-tanah.html"
+    assert hp.berkas_lab({"id": 5, "nama": "Laboratorium Struktur (Bahan dan Konstruksi)"}) == "lab-5-struktur-bahan-dan-konstruksi.html"
+    assert hp.kunci_halaman("lab-5-struktur-lama.html") == ("lab", "5")
+    idx = hp.halaman_laboratorium(dict(D, laboratorium=[lab]), "v1")
+    assert 'id="lab-2" href="lab-2-lab-tanah.html"' in idx and "Lab &lt;Tanah&gt;" in idx and "laboratorium/x.jpg?v=v1" in idx
+    assert "1 jenis uji · 1 alat utama · 1 mata kuliah praktikum" in idx and "Menerima pengujian" in idx
+    assert "location.replace(k.href)" in idx                                   # laboratorium.html#lab-2 -> halaman lab
+    h = hp.halaman_lab_satu(D, lab, "v1")
+    assert "<h1>Lab &lt;Tanah&gt;</h1>" in h and 'href="dosen/ani-lestari.html"' in h and 'class="hero-foto"' in h
+    assert 'href="mailto:lab@contoh.ac.id"' in h and "Sondir" in h and 'href="laboratorium.html"' in h
+    assert "<li>Uji sondir</li>" in h and "unduhTarif" not in h               # nama saja: tanpa tabel dan tanpa PDF tarif
     kosong = hp.halaman_laboratorium(dict(D, laboratorium=[], situs={"laboratorium": ["Lab Struktur"]}), "v1")
-    assert "Lab Struktur" in kosong
+    assert "Lab Struktur" in kosong and 'class="kartu-lab"' not in kosong
+
+
+def test_laboratorium_publik_uses_lab_layanan_when_table_exists():
+    """243 (owner 2026-12-02): lab_layanan replaces the old text list once the table exists, even when a lab has no
+    rows there; hidden rows left out; fee as whole rupiah, empty/invalid fee omitted."""
+    rows = [{"id": 2, "nama": "Lab Tanah", "ringkasan": "r" * 30, "layanan": ["Lama"]},
+            {"id": 3, "nama": "Lab Air", "ringkasan": "r" * 30, "layanan": ["Lama juga"]}]
+    ly = [{"laboratorium_id": 2, "nama": " Uji sondir ", "metode": "ASTM D3441", "satuan": "per titik", "tarif": "1250000.00",
+           "lama_kerja": "3 hari kerja", "syarat_contoh": "Akses lokasi", "keterangan": " ", "urutan": 2, "tampil": True},
+          {"laboratorium_id": 2, "nama": "Uji batas cair", "tarif": None, "urutan": 1},
+          {"laboratorium_id": 2, "nama": "Disembunyikan", "tarif": 5, "tampil": False},
+          {"laboratorium_id": 2, "nama": "Tarif aneh", "tarif": -3, "urutan": 3}]
+    xs = {x["id"]: x for x in hp.laboratorium_publik(rows, [], {}, [], {}, ly)}
+    assert xs[2]["layanan"] == [{"nama": "Uji batas cair"},
+                                {"nama": "Uji sondir", "metode": "ASTM D3441", "satuan": "per titik", "lama_kerja": "3 hari kerja",
+                                 "syarat_contoh": "Akses lokasi", "tarif": 1250000},
+                                {"nama": "Tarif aneh"}]
+    assert xs[3]["layanan"] == []                      # tabel ada, lab tanpa baris: daftar lama tidak dipakai lagi
+    assert xs[2]["minta"] is True and xs[3]["minta"] is False   # 244: formulir permintaan hanya untuk lab yang punya layanan
+    lama = hp.laboratorium_publik(rows, [], {}, [], {})
+    assert [x["minta"] for x in lama] == [False, False]   # tanpa tabel lab_layanan: tanpa formulir
+    assert hp.tarif_rupiah("abc") is None and hp.tarif_rupiah(True) is None and hp.tarif_rupiah(0) == 0
+    assert hp.rupiah(1250000) == "Rp 1.250.000" and hp.rupiah(500) == "Rp 500"
+
+
+def test_laboratorium_page_fee_table_and_plain_list():
+    """Fees shown in a table with 'hubungi lab' for empty ones (owner 2026-12-02); names only stay a plain list."""
+    lab = {"id": 2, "nama": "Lab Tanah", "ringkasan": "r" * 30, "kontak": "lab@contoh.ac.id",
+           "layanan": [{"nama": "Uji <sondir>", "metode": "ASTM D3441", "satuan": "per titik", "tarif": 1250000,
+                        "lama_kerja": "3 hari kerja", "syarat_contoh": "Akses lokasi"},
+                       {"nama": "Uji batas cair"}]}
+    h = hp.halaman_lab_satu(D, lab, "v1", "https://contoh.ac.id")
+    assert '<table class="layanan">' in h and "Uji &lt;sondir&gt;" in h and "<small>ASTM D3441</small>" in h
+    assert "Rp 1.250.000" in h and "hubungi lab" in h and "<th>Satuan</th>" in h and "dapat berubah" in h
+    assert "<th>Lama</th>" in h and '<td class="lama">3 hari kerja</td>' in h and "<small>Benda uji: Akses lokasi</small>" in h
+    assert 'href="mailto:lab@contoh.ac.id"' in h and "permintaan-uji.html" not in h
+    # Daftar tarif PDF (pemilik 2026-12-04): tombol + data untuk tarif-lab-pdf.js; "</" di-escape di dalam <script>.
+    assert 'id="unduhTarif"' in h and "tarif-lab-pdf.js?v=v1" in h
+    data = json.loads(re.search(r'<script type="application/json" id="dataTarif">(.*?)</script>', h, re.S).group(1))
+    assert data["alamat"] == "https://contoh.ac.id/lab-2-lab-tanah.html" and data["layanan"][0]["tarif"] == 1250000
+    jahat = hp.halaman_lab_satu(D, dict(lab, layanan=[{"nama": "X", "tarif": 1, "keterangan": "a</script>b"}]), "v1")
+    mentah = re.search(r'<script type="application/json" id="dataTarif">(.*?)</script>', jahat, re.S).group(1)
+    assert "</" not in mentah and json.loads(mentah)["layanan"][0]["keterangan"] == "a</script>b"
+    minta = hp.halaman_lab_satu(D, dict(lab, minta=True), "v1")
+    assert 'href="permintaan-uji.html?lab=2">Ajukan permintaan pengujian</a>' in minta
+    polos = hp.halaman_lab_satu(D, dict(lab, layanan=[{"nama": "Uji sondir"}]), "v1")
+    assert "<li>Uji sondir</li>" in polos and '<table class="layanan">' not in polos and "dapat berubah" not in polos
+    assert "unduhTarif" not in polos
+
+
+def test_lab_service_steps_config_and_pages():
+    """Alur layanan pengujian dari config lab_service_steps (pemilik 2026-12-04): tampil di indeks dan halaman lab yang
+    punya layanan; divalidasi 2-8 langkah {title, text}."""
+    langkah = [{"title": "Ajukan", "text": "Isi formulir."}, {"title": "Uji", "text": "Dikerjakan <lab>."}]
+    assert bangun.validasi_situs_publik({"public_site": {"lab_service_steps": langkah}}) == []
+    assert bangun.validasi_situs_publik({"public_site": {"lab_service_steps": []}}) == []
+    for salah in ([langkah[0]], [{"title": "", "text": "x"}] * 2, [{"title": "a"}] * 2, "teks", [langkah[0]] * 9):
+        g = bangun.validasi_situs_publik({"public_site": {"lab_service_steps": salah}})
+        assert len(g) == 1 and g[0].startswith("public_site.lab_service_steps:"), salah
+    situs = bangun.situs_publik({"public_site": {"lab_service_steps": langkah}})
+    assert situs["alur_lab"] == [{"judul": "Ajukan", "teks": "Isi formulir."}, {"judul": "Uji", "teks": "Dikerjakan <lab>."}]
+    d = dict(D, situs=situs)
+    lab = {"id": 3, "nama": "Lab Beton", "ringkasan": "r" * 30, "layanan": [{"nama": "Uji tekan", "tarif": 100000}]}
+    h = hp.halaman_lab_satu(d, lab, "v1")
+    assert 'id="alur"' in h and "<b>Ajukan</b>" in h and "Dikerjakan &lt;lab&gt;." in h
+    assert 'id="alur"' in hp.halaman_laboratorium(dict(d, laboratorium=[lab]), "v1")
+    tanpa = dict(lab, layanan=[])
+    assert 'id="alur"' not in hp.halaman_lab_satu(d, tanpa, "v1")
+    assert 'id="alur"' not in hp.halaman_laboratorium(dict(d, laboratorium=[tanpa]), "v1")
+
+
+def test_lab_alat_inventory_calibration_public():
+    """Alat dari inventaris lab (patch 199) menggantikan LKPS 5.a; alat rusak tidak tampil; kondisi, lokasi, catatan
+    tidak publik; kalibrasi hanya bila masih berlaku (pemilik 2026-12-04)."""
+    rows = [{"laboratorium_id": 2, "nama": "UTM", "merek_tipe": "Shimadzu 1000 kN", "jumlah": 1, "kondisi": "baik",
+             "kalibrasi_perlu": True, "kalibrasi_terakhir": "2026-06-30", "kalibrasi_bulan": 12, "lokasi": "R1", "catatan": "x"},
+            {"laboratorium_id": 2, "nama": "Oven", "jumlah": 2, "kondisi": "perlu_perbaikan",
+             "kalibrasi_perlu": True, "kalibrasi_terakhir": "2025-01-31", "kalibrasi_bulan": 12},
+            {"laboratorium_id": 2, "nama": "Saringan", "jumlah": 5, "kondisi": "rusak"},
+            {"laboratorium_id": 2, "nama": "Kaliper", "jumlah": 3, "kalibrasi_perlu": False,
+             "kalibrasi_terakhir": "2026-11-01", "kalibrasi_bulan": 6}]
+    al = hp.alat_lab_publik(rows, "2026-12-04")
+    assert al == {"2": [{"nama": "Kaliper", "jumlah": 3}, {"nama": "Oven", "jumlah": 2},
+                        {"nama": "UTM", "merek": "Shimadzu 1000 kN", "jumlah": 1, "kalibrasi_sampai": "2027-06-30"}]}
+    assert hp.alat_lab_publik(None, "2026-12-04") is None
+    assert hp.tambah_bulan("2026-01-31", 1) == "2026-02-28" and hp.tambah_bulan("2024-11-30", 3) == "2025-02-28"
+    assert hp.tambah_bulan("bukan", 3) is None
+    labs = [{"id": 2, "nama": "Lab Beton", "ringkasan": "r" * 30, "prasarana": "Ruang Beton"},
+            {"id": 3, "nama": "Lab Air", "ringkasan": "r" * 30, "prasarana": "Ruang Air"}]
+    lkps = [{"prasarana": "Ruang Beton", "alat": "Mesin lama", "jumlah_dimiliki": 1},
+            {"prasarana": "Ruang Air", "alat": "Flume", "jumlah_dimiliki": 1}]
+    xs = {x["id"]: x for x in hp.laboratorium_publik(labs, lkps, {}, [], {}, None, al)}
+    assert [a["nama"] for a in xs[2]["alat"]] == ["Kaliper", "Oven", "UTM"]   # inventaris menggantikan LKPS
+    assert xs[3]["alat"] == [{"nama": "Flume", "jumlah": 1}]                 # lab tanpa inventaris: tetap LKPS
+    assert xs[2]["berkas"] == "lab-2-lab-beton.html"
+    h = hp.halaman_lab_satu(D, dict(xs[2], foto=[]), "v1")
+    assert "<th>Merek/tipe</th>" in h and "Terkalibrasi s.d. Juni 2027" in h and "Saringan" not in h
+    assert "perlu_perbaikan" not in h and "R1" not in h and 'class="hero-foto"' not in h
+
+
+def test_lab_pages_written_with_sitemap_and_redirect(tmp_path):
+    """Halaman per lab ditulis, masuk sitemap; lab yang berganti nama: alamat lama jadi pengalih (kunci = id)."""
+    situs, site = tmp_path / "situs", tmp_path / "site"
+    situs.mkdir()
+    site.mkdir()
+    (site / "index.html").write_text('<link href="tema.css?v=2030-01-01-abc">', encoding="utf-8")
+    (site / "config.js").write_text("window.FITUR_MATI = [];", encoding="utf-8")
+    (situs / "lab-2-lab-lama.html").write_text(f'<meta name="generator" content="{hp.GENERATOR}">', encoding="utf-8")
+    (situs / "lab-9-hilang.html").write_text(f'<meta name="generator" content="{hp.GENERATOR}">', encoding="utf-8")
+    lab = {"id": 2, "nama": "Lab Baru", "berkas": "lab-2-lab-baru.html", "ringkasan": "r" * 30}
+    hp.tulis_halaman_publik(situs, dict(D, laboratorium=[lab]), {"public_site": {"base_url": "https://contoh.ac.id"}}, site)
+    assert (situs / "lab-2-lab-baru.html").is_file() and not (situs / "lab-9-hilang.html").exists()
+    assert 'url=lab-2-lab-baru.html' in (situs / "lab-2-lab-lama.html").read_text(encoding="utf-8")
+    assert "https://contoh.ac.id/lab-2-lab-baru.html" in (situs / "sitemap.xml").read_text(encoding="utf-8")
 
 
 def test_tendik_publik_only_active_consenting_rows_and_no_private_fields():
@@ -306,10 +469,10 @@ def test_tendik_cards_on_profile_and_lab_pages():
          {"id": 2, "nama": "Sari", "peran": "Admin program studi"}]
     h = hp.halaman_profil(dict(D, tendik=t, profil={}, akreditasi_prodi={}), "v1")
     assert 'id="tendik"' in h and "Wawan &lt;W&gt;" in h and "tendik/a.jpg?v=v1" in h
-    assert 'href="laboratorium.html#lab-2"' in h and "Admin program studi" in h
+    assert 'href="lab-2-lab-tanah.html"' in h and "Admin program studi" in h
     assert 'id="tendik"' not in hp.halaman_profil(dict(D, profil={}, akreditasi_prodi={}), "v1")
     lab = {"id": 2, "nama": "Lab Tanah", "ringkasan": "", "mk": [], "alat": [], "penelitian": []}
-    h = hp.halaman_laboratorium(dict(D, laboratorium=[lab], tendik=t), "v1")
+    h = hp.halaman_lab_satu(dict(D, tendik=t), lab, "v1")
     assert "<dt>Laboran dan asisten</dt>" in h and "Wawan &lt;W&gt; <small>(laboran)</small>" in h and "Sari" not in h
 
 
@@ -471,6 +634,40 @@ def test_expertise_groups_validated_and_published_in_order():
                   [{"code": "STR", "name": ""}], "STR"):
         assert "public_site.expertise_groups" in " ".join(bangun.validasi_situs_publik({"public_site": {"expertise_groups": salah}}))
     assert "kelompok_keahlian" not in bangun.situs_publik({"public_site": {"expertise_groups": None}})
+
+
+def test_field_themes_by_vision():
+    """Pemilik 2026-12-07: bidang di beranda disusun per tema visi-misi (public_site.field_themes)."""
+    ps = {"field_themes": [{"title": "Kekhasan", "vision": "Visi: energi", "fields": [{"code": "ENR", "link": None}, {"code": "LNG", "link": "Rendah karbon"}]},
+                           {"title": "Inti", "vision": None, "fields": [{"code": "STR"}]}]}
+    assert bangun.validasi_situs_publik({"public_site": ps}) == []
+    assert bangun.situs_publik({"public_site": ps})["tema_bidang"] == [
+        {"judul": "Kekhasan", "visi": "Visi: energi", "bidang": [{"kode": "ENR"}, {"kode": "LNG", "kaitan": "Rendah karbon"}]},
+        {"judul": "Inti", "bidang": [{"kode": "STR"}]}]
+    for salah in ([{"title": "A", "fields": [{"code": "STR"}]}, {"title": "B", "fields": [{"code": "STR"}]}],   # kode ganda
+                  [{"title": "A", "fields": []}], [{"title": "", "fields": [{"code": "STR"}]}],
+                  [{"title": "A", "fields": [{"code": "str"}]}], [{"title": "A", "fields": [{"code": "STR", "link": "x" * 161}]}], "STR"):
+        assert "public_site.field_themes" in " ".join(bangun.validasi_situs_publik({"public_site": {"field_themes": salah}}))
+    assert "tema_bidang" not in bangun.situs_publik({"public_site": {"field_themes": None}})
+    # Beranda: tema dipakai bila ada, ikon per kode bidang, ENR tanpa dosen = "Arah pengembangan".
+    h = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    assert "situs.tema_bidang" in h and "IKON_BIDANG" in h and "Arah pengembangan" in h
+
+
+def test_energy_keywords_for_dashboard():
+    """Pemilik 2026-12-08: benang energi di Dasbor dari kata kunci config (public_site.energy_keywords)."""
+    ps = {"energy_keywords": ["energi", "PLTS", " panas bumi "]}
+    assert bangun.validasi_situs_publik({"public_site": ps}) == []
+    assert bangun.situs_publik({"public_site": ps})["kata_energi"] == ["energi", "PLTS", "panas bumi"]
+    for salah in (["energi", "Energi"], ["x"], ["a" * 41], ["--"], "energi", ["ok"] * 151):
+        assert "public_site.energy_keywords" in " ".join(bangun.validasi_situs_publik({"public_site": {"energy_keywords": salah}}))
+    assert "kata_energi" not in bangun.situs_publik({"public_site": {"energy_keywords": None}})
+    # config.yaml yang berlaku lolos validasi dan memuat kata kunci.
+    import yaml
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    assert bangun.validasi_situs_publik(cfg) == [] and len(cfg["public_site"]["energy_keywords"]) >= 20
+    h = (ROOT / "site" / "dasbor.html").read_text(encoding="utf-8")
+    assert "ringkasEnergi" in h and "Benang energi per kelompok keahlian" in h
 
 
 def test_kabar_publik_skips_evidence_only_rows_and_keeps_fields_public():
@@ -720,6 +917,34 @@ def test_lengkapi_beranda_alamat_dan_akun_dari_data():
     assert '"url":"https://sipil.contoh.ac.id/","sameAs":["https://www.instagram.com/prodi/"]' in t
     assert hp.lengkapi_beranda(t, D, "https://sipil.contoh.ac.id") == t                  # dijalankan ulang = tetap
     assert hp.lengkapi_beranda(idx, D, "") == idx
+    # Verifikasi Google Search Console (pemilik 2026-11-26): meta sekali di beranda bila config mengisinya.
+    assert "google-site-verification" not in t
+    Dv = {**D, "situs": {**D["situs"], "verifikasi_google": "abc_123-XYZ"}}
+    tv = hp.lengkapi_beranda(idx, Dv, "https://sipil.contoh.ac.id")
+    assert '<meta name="google-site-verification" content="abc_123-XYZ">' in tv
+    assert hp.lengkapi_beranda(tv, Dv, "https://sipil.contoh.ac.id").count("google-site-verification") == 1
+
+
+
+@KHAS_SUMBER
+def test_beranda_deskripsi_dan_nama_situs_dari_data():
+    """Tampilan hasil Google (pemilik 2026-11-29): deskripsi beranda dari data, JSON-LD WebSite, h1 tidak menempel."""
+    idx = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    assert '<h1 data-nosnippet><b id="hProdi" style="font-weight:700">Teknik Sipil</b> <span id="hInst">' in idx
+    D = {"prodi": "Teknik Sipil", "institusi": "Universitas Contoh", "situs": {"tagline": "Rekayasa untuk infrastruktur energi"},
+         "akreditasi_prodi": {"peringkat": "Baik Sekali", "lembaga": "LAM Teknik"}}
+    t = hp.lengkapi_beranda(idx, D, "https://sipil.contoh.ac.id")
+    desk = "Program Studi Teknik Sipil Universitas Contoh, terakreditasi Baik Sekali (LAM Teknik). Rekayasa untuk infrastruktur energi."
+    assert f'<meta name="description" content="{desk}">' in t
+    assert t.count('<meta name="description"') == 1
+    # og:description beranda ditulis tangan untuk pratinjau media sosial; tidak diganti.
+    assert '<meta property="og:description" content="Kurikulum, dosen dan kepakaran,' in t
+    assert '"@type":"WebSite","name":"Teknik Sipil Universitas Contoh","alternateName":["Program Studi Teknik Sipil Universitas Contoh"],'         '"url":"https://sipil.contoh.ac.id/"' in t
+    assert hp.lengkapi_beranda(t, D, "https://sipil.contoh.ac.id") == t
+    assert hp.deskripsi_beranda({"prodi": "X"}) == "Program Studi X."
+    assert hp.deskripsi_beranda({}) == ""
+    tanpa = hp.lengkapi_beranda(idx, {}, "https://sipil.contoh.ac.id")
+    assert '"@type":"WebSite"' not in tanpa and 'Program Studi Teknik Sipil Universitas Pertamina: kurikulum' in tanpa
 
 
 def test_beranda_dilengkapi_sesudah_salin_site():
@@ -807,11 +1032,16 @@ def test_galeri_from_published_photos():
          "laboratorium": [{"id": 2, "nama": "Lab Hidraulika", "foto": ["laboratorium/l.jpg"]}]}
     fs = hp.foto_galeri(d)
     assert [f["src"] for f in fs] == ["prestasi/p.jpg", "kabar/a.jpg", "kabar/b.jpg", "laboratorium/l.jpg"]
-    assert fs[0]["href"] == "prestasi.html#prestasi-7" and fs[1]["href"] == "kabar.html#kabar-3"
+    assert fs[0]["href"] == "prestasi.html#prestasi-7" and fs[1]["href"] == "kabar-3-kuliah-tamu.html"
     h = hp.halaman_galeri(d, "v1")
     assert h.index("<h2>2026</h2>") < h.index("<h2>Fasilitas</h2>") and "Rahasia Nama" not in h
-    assert "November 2026" in h and 'href="laboratorium.html#lab-2"' in h
+    assert "November 2026" in h and 'href="lab-2-lab-hidraulika.html"' in h
     assert 'id="prestasi-7"' in hp.halaman_prestasi(d, "v1")              # anchor tujuan tautan galeri
+    # Lightbox (pemilik 2026-11-26): galeri per tahun (data-pop-grup), keterangan + tautan ke kartu asal; prestasi juga.
+    assert h.count('<img class="pop" tabindex="0"') == 4 and '<div class="kisi" data-pop-grup>' in h
+    assert 'data-tautan="kabar-3-kuliah-tamu.html"' in h and 'id="pop" hidden role="dialog"' in h and "ArrowRight" in h
+    hpr = hp.halaman_prestasi(d, "v1")
+    assert '<img class="pop" tabindex="0"' in hpr and 'id="pop" hidden role="dialog"' in hpr
     kosong = hp.halaman_galeri({**D, "kabar": [], "prestasi": [], "laboratorium": []}, "v1")
     assert "akan tampil di sini" in kosong
     # Cuplikan di calon-mahasiswa.html mulai 3 foto.
@@ -963,7 +1193,7 @@ def test_course_pages():
     assert "Mampu menerapkan &lt;sains&gt; dasar." in h and "41302 Hidrologi Dasar" in h and "Flood analysis." in h
     assert "3 sks (kuliah 2, praktikum 1)" in h and "Pilihan" in h and "disahkan Ketua Program Studi pada 20 November 2026" in h
     assert 'href="bidang-rekayasa-sumber-daya-air.html">Rekayasa Sumber Daya Air</a>' in h
-    assert 'href="laboratorium.html#lab-7">Lab Hidraulika</a>' in h and 'href="mk-41414-drainase-kota.html"' in h
+    assert 'href="lab-7-lab-hidraulika.html">Lab Hidraulika</a>' in h and 'href="mk-41414-drainase-kota.html"' in h
     assert '"@type": "Course"' in h and '"courseCode": "41413"' in h
     g = hp.halaman_mk(d, ms[2], "v1")
     assert "2 · Sains dasar" in g and "Universitas (mata kuliah bersama)" in g and "setelah disahkan Ketua Program Studi" in g
@@ -996,8 +1226,8 @@ def test_laboratory_expertise_groups():
     assert xs[7]["bidang"] == ["AIR", "XYZ"] and xs[8]["bidang"] == []
     d = _d_mk()
     bs = hp.info_bidang(d)
-    assert 'href="laboratorium.html#lab-7">Lab Hidraulika</a>' in hp.halaman_bidang(d, bs[0], bs, "v1")
-    h = hp.halaman_laboratorium(d, "v1")
+    assert 'href="lab-7-lab-hidraulika.html">Lab Hidraulika</a>' in hp.halaman_bidang(d, bs[0], bs, "v1")
+    h = hp.halaman_lab_satu(d, next(x for x in d["laboratorium"] if x["id"] == 7), "v1")
     assert '<dt>Bidang keahlian</dt><dd><a href="bidang-rekayasa-sumber-daya-air.html">Rekayasa Sumber Daya Air</a></dd>' in h
     assert "XYZ" not in h and 'class="chip" href="mk-41413-hidrologi-lanjut.html"' in h
 
@@ -1158,7 +1388,7 @@ def test_rss_feed(tmp_path):
     root = ET.fromstring(x)
     items = root.findall("./channel/item")
     assert [i.findtext("title") for i in items] == ["Kunjungan <bendungan>", "Juara 1 — Lomba Jembatan"]
-    assert items[0].findtext("link") == "https://x.id/kabar.html#kabar-9" and items[1].findtext("category") == "Prestasi mahasiswa"
+    assert items[0].findtext("link") == "https://x.id/kabar-9-kunjungan-bendungan.html" and items[1].findtext("category") == "Prestasi mahasiswa"
     assert items[0].findtext("pubDate").startswith("Sun, 01 Nov 2026")
     site = tmp_path / "site"
     site.mkdir()
@@ -1298,3 +1528,147 @@ def test_no_layout_shift_while_data_loads():
         t = (root / nama).read_text(encoding="utf-8")
         assert 'id="hProdi">&nbsp;</div>' in t and "('angka').textContent = ''" in t, nama   # galat: teks muat dihapus
     assert 'id="hProdi">&nbsp;</div>' in (root / "layanan-mahasiswa.html").read_text(encoding="utf-8")
+
+
+def test_halaman_kabar_satu_dan_sitemap(tmp_path):
+    """Halaman per kabar (pemilik 2026-11-27): alamat sendiri, judul/deskripsi, NewsArticle, foto pop-up, sitemap."""
+    xs = hp.kabar_publik([{"id": 12, "judul": "Mengenal Biosoil Mechanics: Prof. Hata", "tanggal": "2026-11-16", "jenis": "kuliah_tamu",
+                           "ringkasan": "R " * 120, "status": "terbit", "tempat": "Auditorium", "tautan": "https://contoh.id/x"}])
+    assert xs[0]["berkas"] == "kabar-12-mengenal-biosoil-mechanics-prof-hata.html"
+    x = {**xs[0], "foto": ["kabar/a.jpg", "kabar/b.jpg"]}
+    h = hp.halaman_kabar_satu(D, x, "v1", "https://x.id")
+    assert "<title>Mengenal Biosoil Mechanics: Prof. Hata — " in h and "<h1>Mengenal Biosoil Mechanics: Prof. Hata</h1>" in h
+    assert '"@type": "NewsArticle"' in h and '"datePublished": "2026-11-16"' in h
+    assert '"image": ["https://x.id/kabar/a.jpg", "https://x.id/kabar/b.jpg"]' in h
+    assert '"mainEntityOfPage": "https://x.id/kabar-12-mengenal-biosoil-mechanics-prof-hata.html"' in h
+    assert h.count('<img class="pop" tabindex="0"') == 2 and "16 November 2026" in h and "Auditorium" in h
+    desk = re.search(r'<meta name="description" content="([^"]*)"', h).group(1)
+    assert len(desk) <= 161 and desk.endswith("…")
+    assert 'href="kabar-12-mengenal-biosoil-mechanics-prof-hata.html"' in hp.halaman_kabar({**D, "kabar": [x]}, "v1")
+    assert "https://x.id/kabar-12-mengenal-biosoil-mechanics-prof-hata.html" in hp.peta_situs("https://x.id", {**D, "kabar": [x]}, set())
+
+
+def test_old_course_addresses_redirect_and_credit_doi(tmp_path):
+    """Pemeriksaan situs 2026-11-28 (pemilik): alamat lama halaman MK (nama berubah, kode tetap) jadi pengalih; '1 credit';
+    DOI di dalam alamat penerbit dikenali."""
+    d = _d_mk()
+    d.setdefault("situs", {})["prodi_en"] = "Civil Engineering"   # halaman MK Inggris hanya dibuat bila english.html ada
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text("", encoding="utf-8")
+    situs = tmp_path / "terbit"
+    situs.mkdir()
+    gen = f'<meta name="generator" content="{hp.GENERATOR}">'
+    (situs / "mk-41413-hidrologi-lama.html").write_text(gen, encoding="utf-8")
+    (situs / "course-41413-hydrology-old.html").write_text(gen, encoding="utf-8")
+    (situs / "mk-99999-mk-hilang.html").write_text(gen, encoding="utf-8")
+    (situs / "course-41413-tangan.html").write_text("buatan tangan", encoding="utf-8")
+    hp.tulis_halaman_publik(situs, d, {"public_site": {"base_url": None}}, site)
+    lama = (situs / "mk-41413-hidrologi-lama.html").read_text(encoding="utf-8")
+    assert 'url=mk-41413-hidrologi-lanjut.html' in lama and 'noindex' in lama and hp.GENERATOR in lama[:600]
+    en = (situs / "course-41413-hydrology-old.html").read_text(encoding="utf-8")
+    assert 'href="course-41413-hidrologi-lanjut.html"' in en and 'lang="en"' in en
+    assert (situs / "course-41413-hidrologi-lanjut.html").is_file()
+    assert not (situs / "mk-99999-mk-hilang.html").exists()
+    assert (situs / "course-41413-tangan.html").read_text(encoding="utf-8") == "buatan tangan"
+    # Bangun ulang: pengalih tetap ada dan tetap menunjuk alamat sekarang.
+    hp.tulis_halaman_publik(situs, d, {"public_site": {"base_url": None}}, site)
+    assert 'url=mk-41413-hidrologi-lanjut.html' in (situs / "mk-41413-hidrologi-lama.html").read_text(encoding="utf-8")
+    assert [hp.kredit(x) for x in (1, "1", 2, 2.5, None)] == ["1 credit", "1 credit", "2 credits", "2.5 credits", "0 credits"]
+    assert hp.doi_baku("https://doi.org/https://link.springer.com/chapter/10.1007/978-3-032-18451-1_26") == "10.1007/978-3-032-18451-1_26"
+    assert hp.doi_baku("doi:10.1/a") == "10.1/a" and hp.doi_baku("bukan doi") == ""
+
+
+def test_old_lecturer_news_group_addresses_redirect(tmp_path):
+    """Pemilik 2026-11-28: alamat lama halaman dosen (slug berubah), kabar (judul berubah), dan bidang (nama berubah) jadi
+    pengalih, tetap ada di bangun berikutnya; dosen lama tanpa kunci dikenali dari profil SINTA/ORCID."""
+    import copy
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text("", encoding="utf-8")
+    situs = tmp_path / "situs"
+    cfg = {"public_site": {"base_url": None}}
+    d = copy.deepcopy(D)
+    d["dosen"][0]["kunci"] = "abc123def456"
+    kab = lambda judul: hp.kabar_publik([{"id": 3, "judul": judul, "tanggal": "2026-10-05", "jenis": "kuliah_tamu",
+                                          "ringkasan": "r" * 30, "status": "terbit", "foto": []}])
+    d["kabar"] = kab("Kuliah tamu")
+    d.setdefault("situs", {})["kelompok_keahlian"] = [{"kode": "AIR", "nama": "Sumber Daya Air"}]
+    hp.tulis_halaman_publik(situs, d, cfg, site)
+    assert 'content="dosen:abc123def456"' in (situs / "dosen" / "ani-lestari.html").read_text(encoding="utf-8")
+    assert (situs / "kabar-3-kuliah-tamu.html").is_file() and (situs / "bidang-sumber-daya-air.html").is_file()
+    # Budi: halaman lama tanpa kunci dan tanpa profil -> tetap dibuang bila slugnya berubah.
+    d2 = copy.deepcopy(d)
+    d2["dosen"][0]["slug"] = "ani-lestari-st"
+    d2["dosen"][1]["slug"] = "budi-santoso-mt"
+    d2["kabar"] = kab("Kuliah tamu jembatan")
+    d2["situs"]["kelompok_keahlian"][0]["nama"] = "Rekayasa Sumber Daya Air"
+    for _ in range(2):   # dua kali bangun: pengalih tetap ada dan tetap menunjuk alamat sekarang
+        hp.tulis_halaman_publik(situs, d2, cfg, site)
+        ani = (situs / "dosen" / "ani-lestari.html").read_text(encoding="utf-8")
+        assert "url=ani-lestari-st.html" in ani and "noindex" in ani
+        assert "url=kabar-3-kuliah-tamu-jembatan.html" in (situs / "kabar-3-kuliah-tamu.html").read_text(encoding="utf-8")
+        assert "url=bidang-rekayasa-sumber-daya-air.html" in (situs / "bidang-sumber-daya-air.html").read_text(encoding="utf-8")
+        assert not (situs / "dosen" / "budi-santoso.html").exists()
+    # Halaman dosen lama yang dibangun sebelum kunci ada: dikenali dari sameAs (SINTA/ORCID) yang sama.
+    lama = (situs / "dosen" / "ani-lestari-st.html").read_text(encoding="utf-8").replace('content="dosen:abc123def456"', 'content="x"')
+    (situs / "dosen" / "ani-versi-awal.html").write_text(lama.replace('name="kunci-halaman"', 'name="lain"'), encoding="utf-8")
+    hp.tulis_halaman_publik(situs, d2, cfg, site)
+    assert "url=ani-lestari-st.html" in (situs / "dosen" / "ani-versi-awal.html").read_text(encoding="utf-8")
+
+
+@KHAS_SUMBER
+def test_beranda_singkatan_dan_nama_pencarian():
+    """SEO pemilik 2026-11-30: "sipil uper", "teknik sipil uper" -> Universitas Pertamina (UPer) di judul, deskripsi, JSON-LD."""
+    idx = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    D = {"prodi": "Teknik Sipil", "institusi": "Universitas Pertamina",
+         "situs": {"singkatan": "UPer", "nama_cari": ["Sipil UPer", "Teknik Sipil UPer", "sipil uper"]},
+         "akreditasi_prodi": {"peringkat": "Baik Sekali", "lembaga": "LAM Teknik"}}
+    assert hp.institusi_dan_singkatan(D) == "Universitas Pertamina (UPer)"
+    assert hp.institusi_dan_singkatan({"institusi": "Universitas UPer", "situs": {"singkatan": "UPer"}}) == "Universitas UPer"
+    assert hp.institusi_dan_singkatan({"institusi": "Universitas Pertamina"}) == "Universitas Pertamina"
+    assert hp.nama_lain(D, "Program Studi Teknik Sipil Universitas Pertamina") == [
+        "Program Studi Teknik Sipil Universitas Pertamina", "Sipil UPer", "Teknik Sipil UPer"]   # tanpa duplikat huruf kecil
+    t = hp.lengkapi_beranda(idx, D, "https://sipil.contoh.ac.id")
+    assert "<title>Teknik Sipil Universitas Pertamina (UPer) — Program Studi</title>" in t   # 2026-12-07
+    assert 'content="Program Studi Teknik Sipil Universitas Pertamina (UPer), terakreditasi Baik Sekali (LAM Teknik).' in t
+    ld = [json.loads(x) for x in re.findall(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', t, re.S)]
+    kampus = next(x for x in ld if x.get("@type") == "CollegeOrUniversity")
+    assert kampus["alternateName"] == ["Sipil UPer", "Teknik Sipil UPer"] and kampus["parentOrganization"]["alternateName"] == "UPer"
+    web = next(x for x in ld if x.get("@type") == "WebSite")
+    assert web["alternateName"] == ["Program Studi Teknik Sipil Universitas Pertamina", "Sipil UPer", "Teknik Sipil UPer"]
+    assert hp.lengkapi_beranda(t, D, "https://sipil.contoh.ac.id") == t     # dijalankan dua kali tetap sama
+    assert hp.data_kerangka(D)["situs"]["singkatan"] == "UPer"            # kaki halaman: "Universitas Pertamina (UPer)"
+    cfg = (ROOT / "config.yaml").read_text(encoding="utf-8")
+    assert re.search(r'\n  indexnow_key: "[0-9a-f]{32}"\n', cfg) and "\n  institution_short: " in cfg and "\n  search_names: " in cfg
+
+
+def test_lab_klien_and_sertifikat_public():
+    """267 (owner 2026-12-04): past work only when the client allowed it (keterangan never public); certificates only
+    while valid, links https only; both sections on the lab page."""
+    klien = hp.klien_per_lab([
+        {"laboratorium_id": 2, "instansi": "PT Lama", "pekerjaan": "Uji tekan", "tahun": 2023, "boleh_tampil": True},
+        {"laboratorium_id": 2, "instansi": "PT <Baru>", "pekerjaan": "Uji sondir", "tahun": 2025, "boleh_tampil": True,
+         "keterangan": "kontrak rahasia"},
+        {"laboratorium_id": 2, "instansi": "PT Rahasia", "pekerjaan": "Uji x", "tahun": 2026, "boleh_tampil": False},
+        {"laboratorium_id": 2, "instansi": "PT Tanpa Izin", "pekerjaan": "Uji y", "tahun": 2026}])
+    assert klien == {"2": [{"instansi": "PT <Baru>", "pekerjaan": "Uji sondir", "tahun": 2025},
+                           {"instansi": "PT Lama", "pekerjaan": "Uji tekan", "tahun": 2023}]}
+    assert hp.klien_per_lab(None) == {}
+    serti = hp.sertifikat_per_lab([
+        {"laboratorium_id": 2, "nama": "Akreditasi KAN", "penerbit": "KAN", "nomor": "LP-1", "berlaku_sampai": "2027-05-31",
+         "tautan": "https://contoh.id/lp.pdf", "tampil": True},
+        {"laboratorium_id": 2, "nama": "Sertifikat lama", "berlaku_sampai": "2026-01-31", "tampil": True},
+        {"laboratorium_id": 2, "nama": "ISO 9001", "tautan": "javascript:alert(1)", "tampil": True},
+        {"laboratorium_id": 2, "nama": "Disembunyikan", "tampil": False}], "2026-12-05")
+    assert serti == {"2": [{"nama": "Akreditasi KAN", "penerbit": "KAN", "nomor": "LP-1", "berlaku_sampai": "2027-05-31",
+                            "tautan": "https://contoh.id/lp.pdf"}, {"nama": "ISO 9001"}]}
+    rows = [{"id": 2, "nama": "Lab Tanah", "ringkasan": "r" * 30}, {"id": 3, "nama": "Lab Lain", "ringkasan": "r" * 30}]
+    xs = {x["id"]: x for x in hp.laboratorium_publik(rows, [], {}, [], {}, klien=klien, sertifikat=serti)}
+    assert xs[2]["klien"] == klien["2"] and xs[2]["sertifikat"] == serti["2"] and xs[3]["klien"] == xs[3]["sertifikat"] == []
+    h = hp.halaman_lab_satu(D, xs[2], "v1")
+    assert 'id="sertifikat"' in h and "Berlaku s.d. Mei 2027" in h and 'href="https://contoh.id/lp.pdf"' in h
+    assert 'id="pengalaman"' in h and "PT &lt;Baru&gt;" in h and "kontrak rahasia" not in h and "PT Rahasia" not in h
+    assert h.index('id="sertifikat"') < h.index('id="pengalaman"')
+    h2 = hp.halaman_lab_satu(D, xs[3], "v1")
+    assert 'id="sertifikat"' not in h2 and 'id="pengalaman"' not in h2

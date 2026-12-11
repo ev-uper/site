@@ -48,3 +48,10 @@ export function teksSyarat(s){
 /** Hari sejak tanggal ISO (WIB) sampai kini; null bila tanggal kosong. */
 export const hariSejak = (tgl, kini = new Date()) => tgl
   ? Math.round((Date.parse(tglWIB(kini) + 'T00:00:00Z') - Date.parse(String(tgl).slice(0, 10) + 'T00:00:00Z')) / HARI) : null;
+
+/** Syarat bimbingan KP (226) dari kp_syarat_bimbingan_hitung: { minimal, terhitung, diperiksa, cukup }. */
+export function teksSyaratKP(s = {}){
+  if (!s.minimal) return 'Tanpa syarat jumlah bimbingan.';
+  if (!s.diperiksa) return 'Jumlah bimbingan tidak menjadi syarat untuk KP ini (KP susulan atau dosen pembimbing belum ditetapkan).';
+  return `${s.terhitung} dari minimal ${s.minimal} bimbingan terkonfirmasi${s.cukup ? ' (cukup)' : ''}; syarat mengirim laporan selesai KP (daftar seminar KP).`;
+}

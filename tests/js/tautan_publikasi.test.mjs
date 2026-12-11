@@ -28,13 +28,10 @@ test('daftar Karya ruang kerja: tautan hanya untuk publikasi', () => {
   assert.equal(tautanPublikasiKarya({ kategori: 'publikasi' }), '');
 });
 
-test('dosen.html (skrip bukan modul) memakai aturan yang sama dengan tautan-publikasi.js', async () => {
+// dosen.html dulu merakit profil sendiri dengan salinan aturan ini; sejak 2026-12-09 hanya pengalih ke
+// dosen/<slug>.html (halaman_publik.py memakai doi_baku), jadi tidak ada salinan yang perlu dijaga sama.
+test('dosen.html hanya pengalih, tanpa salinan aturan tautan', async () => {
   const { readFileSync } = await import('node:fs');
-  const modul = readFileSync(new URL('../../site/tautan-publikasi.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../../site/dosen.html', import.meta.url), 'utf8');
-  for (const pola of [String.raw`/^https?:\/\/(dx\.)?doi\.org\//i`, String.raw`/^doi:\s*/i`, String.raw`/^https?:\/\/\S+$/i`,
-                      String.raw`/(drive|docs|script)\.google\./i`,
-                      'target="_blank" rel="noopener"'])
-    assert.ok(modul.includes(pola) && html.includes(pola), pola);
-  assert.ok(!/from\s+['"]\.\/tautan-publikasi\.js/.test(html), 'dosen.html tidak boleh mengimpor modul (skrip utamanya bukan modul)');
+  assert.ok(html.includes("'dosen/' + d + '.html'") && !html.includes('doi.org'));
 });

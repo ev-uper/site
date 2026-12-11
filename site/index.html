@@ -22,9 +22,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
 <style>
+  /* Beranda gaya UGM dengan identitas UPer (pemilik 2026-12-04): foto kegiatan asli di belakang hero berlapis biru,
+     pita angka besar beraksen, blok Tentang (foto kiri, ringkasan kanan), judul bagian di tengah bergaris aksen,
+     latar bagian berselang-seling, Kegiatan dan Prestasi berdampingan. Tidak memakai slider otomatis, menu ganda,
+     teks abu kecil, atau berita usang; warna, logo, dan huruf tetap UPer (tema.css). */
   *{box-sizing:border-box}
+  [hidden]{display:none!important}   /* display:flex/grid di kelas menimpa atribut hidden; bagian kosong harus tetap tersembunyi */
   body{margin:0;background:#fff;color:var(--ink);font-family:var(--sans);font-size:15.5px;line-height:1.6;-webkit-font-smoothing:antialiased}
   a{color:var(--biru-2)}
   .kotak{max-width:1180px;margin:0 auto;padding:0 20px}
@@ -38,22 +43,33 @@
   .pita a{color:#fff}
   @media(max-width:700px){.pita li:not(:first-child){display:none}}
 
-  /* Bagian utama */
-  .hero{position:relative;color:#fff;background:
-     linear-gradient(100deg,rgba(var(--biru-gelap-rgb),.96) 0%,rgba(var(--biru-rgb),.88) 50%,rgba(var(--biru-rgb),.55) 100%),
-     repeating-linear-gradient(135deg,#1d5aa6 0 22px,#16509a 22px 44px)}
-  .hero-in{max-width:1180px;margin:0 auto;padding:70px 20px 56px;display:grid;grid-template-columns:1.3fr .7fr;gap:44px;align-items:center}
+  /* Hero: foto (bila ada) di bawah lapisan biru; tanpa foto tetap bergaris biru seperti sebelumnya.
+     Foto berposisi absolut, jadi memuatnya tidak menggeser isi (tanpa CLS). Garis bawah merah + aksen = warna logo UPer. */
+  .hero{position:relative;isolation:isolate;overflow:hidden;color:#fff;background:repeating-linear-gradient(135deg,#1d5aa6 0 22px,#16509a 22px 44px)}
+  .hero-foto{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 40%;z-index:-2;opacity:0;transition:opacity .6s}
+  .hero-foto.siap{opacity:1}
+  .hero::before{content:'';position:absolute;inset:0;z-index:-1;
+     background:linear-gradient(100deg,rgba(var(--biru-gelap-rgb),.95) 0%,rgba(var(--biru-rgb),.86) 46%,rgba(var(--biru-rgb),.5) 100%)}
+  .hero::after{content:'';position:absolute;left:0;right:0;bottom:0;height:5px;background:linear-gradient(90deg,var(--merah) 0 18%,var(--aksen) 18% 100%)}
+  .hero-in{max-width:1180px;min-height:clamp(480px,70vh,640px);margin:0 auto;padding:72px 20px 64px;display:grid;grid-template-columns:1.3fr .7fr;gap:44px;align-items:center}
+  .hero-kredit{position:absolute;right:16px;bottom:14px;max-width:min(420px,60%);font-size:12px;line-height:1.35;color:rgba(255,255,255,.9);
+     background:rgba(var(--biru-gelap-rgb),.55);padding:4px 9px;border-radius:2px;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hero-kredit:hover,.hero-kredit:focus-visible{color:#fff;text-decoration:underline}
   .eyebrow{font-family:var(--mono);font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--biru-m2)}
-  .hero h1{font-family:var(--judul);font-size:clamp(34px,5.4vw,58px);line-height:1.04;margin:12px 0 16px;font-weight:700;letter-spacing:-.01em}
-  .hero h1 span{display:block;font-size:.46em;color:var(--biru-m4);font-weight:600;letter-spacing:0;margin-top:8px}
-  .hero p.lead{font-size:18px;max-width:600px;color:var(--biru-m5);margin:0 0 24px}
+  .hero h1{font-family:var(--judul);font-size:clamp(36px,5.6vw,62px);line-height:1.02;margin:12px 0 16px;font-weight:700;letter-spacing:-.01em;text-shadow:0 2px 18px rgba(0,0,0,.25)}
+  .hero h1 span{display:block;font-size:.44em;color:var(--biru-m4);font-weight:600;letter-spacing:0;margin-top:8px}
+  .hero p.lead{font-size:18.5px;max-width:600px;color:#fff;opacity:.92;margin:0 0 26px}
   .tombol{display:flex;flex-wrap:wrap;gap:10px}
   .btn{display:inline-flex;align-items:center;gap:8px;padding:12px 20px;font-weight:600;font-size:15px;text-decoration:none;border-radius:2px}
   .btn.utama{background:var(--aksen);color:var(--biru-gelap)}
   .btn.utama:hover{filter:brightness(1.06)}
-  .btn.garis{border:1px solid rgba(255,255,255,.55);color:#fff}
+  .btn.garis{border:1px solid rgba(255,255,255,.6);color:#fff;background:rgba(255,255,255,.06)}
   .btn.garis:hover, .btn.garis:focus-visible{background:var(--aksen);border-color:var(--aksen);color:var(--biru-gelap)}
-  .akses{background:#fff;color:var(--ink);border-top:4px solid var(--aksen);box-shadow:0 18px 40px rgba(0,0,0,.25);padding:22px 24px}
+  .btn.biru{background:var(--biru);color:#fff}
+  .btn.biru:hover,.btn.biru:focus-visible{background:var(--biru-gelap)}
+  .btn.garis-biru{border:1px solid var(--biru);color:var(--biru)}
+  .btn.garis-biru:hover,.btn.garis-biru:focus-visible{background:var(--biru-m8)}
+  .akses{background:#fff;color:var(--ink);border-top:4px solid var(--aksen);box-shadow:0 18px 40px rgba(0,0,0,.28);padding:22px 24px}
   .akses h2{font-family:var(--judul);font-size:20px;color:var(--biru);margin:0 0 10px}
   .akses ul{list-style:none;margin:0;padding:0}
   .akses li a{display:flex;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink);font-weight:500}
@@ -61,13 +77,14 @@
   .akses li a:hover{color:var(--biru-2)}
   .akses li a span{color:var(--biru-3)}
   .akses li a small{display:block;font-weight:400;font-size:12.5px;color:var(--muted)}
-  @media(max-width:860px){.hero-in{grid-template-columns:1fr;padding:48px 20px 40px;gap:28px}}
+  @media(max-width:860px){.hero-in{grid-template-columns:1fr;min-height:0;padding:52px 20px 56px;gap:28px}}
+  @media(prefers-reduced-motion:reduce){.hero-foto{transition:none}}
 
   /* Cari data publik (cari.js) */
   .cari-umum{position:relative;margin-top:26px;max-width:600px}
-  .cari-umum input{width:100%;font:inherit;font-size:15px;padding:11px 14px;border-radius:2px;border:1px solid rgba(255,255,255,.4);
-    background:rgba(255,255,255,.12);color:#fff}
-  .cari-umum input::placeholder{color:rgba(255,255,255,.7)}
+  .cari-umum input{width:100%;font:inherit;font-size:15px;padding:12px 14px;border-radius:2px;border:1px solid rgba(255,255,255,.45);
+    background:rgba(255,255,255,.14);color:#fff}
+  .cari-umum input::placeholder{color:rgba(255,255,255,.78)}
   .cari-umum input:focus{outline:none;background:#fff;color:var(--ink)}
   .hasil-umum{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;max-height:60vh;overflow:auto;background:#fff;
     color:var(--ink);border:1px solid var(--line);border-radius:2px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:6px}
@@ -78,43 +95,127 @@
   .hasil-umum a:hover,.hasil-umum a.aktif{background:var(--line-soft)}
   .hasil-umum p{margin:8px;color:var(--muted);font-size:13px}
 
-  /* Angka */
-  .angka{background:var(--biru);border-top:1px solid rgba(255,255,255,.12)}
-  .angka-in{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:repeat(6,1fr)}
-  .angka a{display:block;padding:20px 20px 22px;color:#fff;text-decoration:none;border-right:1px solid rgba(255,255,255,.1)}
-  .angka a:last-child{border-right:0}
-  .angka a:hover{background:rgba(255,255,255,.06)}
-  .angka b{display:block;font-family:var(--mono);font-size:30px;font-weight:400;line-height:1}
-  .angka span{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--biru-m2);margin-top:8px}
-  @media(max-width:900px){.angka-in{grid-template-columns:repeat(3,1fr)}.angka a:nth-child(3n){border-right:0}}
-  @media(max-width:480px){.angka-in{grid-template-columns:repeat(2,1fr)}.angka a{border-right:0}}
+  /* Pita angka: angka besar beraksen (aksen di atas biru: kontras 5,4), label jelas, bukan huruf mono kecil */
+  .angka{background:var(--biru)}
+  .angka-in{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:repeat(var(--n,6),1fr)}   /* --n = jumlah angka (pemilik 2026-11-29: + rekognisi) */
+  .angka a{display:block;padding:30px 18px 30px;color:#fff;text-decoration:none;text-align:center;position:relative}
+  .angka a+a::before{content:'';position:absolute;left:0;top:28%;bottom:28%;border-left:1px solid rgba(255,255,255,.16)}
+  .angka a:hover,.angka a:focus-visible{background:rgba(255,255,255,.07)}
+  .angka b{display:block;font-family:var(--judul);font-size:clamp(36px,4vw,50px);font-weight:700;line-height:1;color:var(--aksen);font-variant-numeric:tabular-nums}
+  .angka span{display:block;font-size:13.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;margin-top:10px}
+  .angka small{display:block;font-size:12.5px;color:rgba(255,255,255,.82);margin-top:3px;line-height:1.35}
+  @media(max-width:900px){.angka-in{grid-template-columns:repeat(3,1fr)}.angka a:nth-child(3n+1)::before{display:none}}
+  @media(max-width:480px){.angka-in{grid-template-columns:repeat(2,1fr)}.angka a::before{display:none}.angka a{padding:20px 10px}
+    .angka a:last-child:nth-child(odd){grid-column:1/-1}}
 
-  /* Bagian isi */
-  section{padding:64px 0 0}
-  .kepala-bag{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:22px;flex-wrap:wrap}
-  .kepala-bag h2{font-family:var(--judul);font-size:clamp(25px,3vw,33px);font-weight:700;color:var(--biru);margin:6px 0 0;letter-spacing:-.005em}
-  .kepala-bag .eyebrow{color:var(--biru-3);border-bottom:2px solid var(--aksen);padding-bottom:3px;display:inline-block}
+  /* Bagian isi: tiap .bag selebar layar, latar berselang-seling (selang() di skrip; bagian kosong dilewati) */
+  .bag{padding:76px 0}
+  .bag.abu{background:var(--bg)}
+  .bag section+section{margin-top:64px}
+  .kepala-bag{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:26px;flex-wrap:wrap}
+  .kepala-bag h2{font-family:var(--judul);font-size:clamp(26px,3.1vw,35px);font-weight:700;color:var(--biru);margin:6px 0 0;letter-spacing:-.005em;line-height:1.15}
+  .kepala-bag h2::after{content:'';display:block;width:52px;height:4px;background:var(--aksen);margin-top:12px}
+  .kepala-bag .eyebrow{color:var(--biru-3)}
   .kepala-bag a.lagi{font-weight:600;text-decoration:none;white-space:nowrap}
-  .kepala-bag p{margin:6px 0 0;color:var(--muted);max-width:640px}
+  .kepala-bag a.lagi:hover{text-decoration:underline}
+  .kepala-bag p{margin:10px 0 0;color:var(--muted);max-width:640px}
+  /* Judul di tengah untuk bagian selebar halaman (gaya UGM); bagian berdampingan tetap rata kiri */
+  .kepala-bag.tengah{flex-direction:column;align-items:center;text-align:center;gap:10px;margin-bottom:34px}
+  .kepala-bag.tengah h2::after{margin:12px auto 0}
+  .kepala-bag.tengah p{margin-left:auto;margin-right:auto}
   .grid{display:grid;gap:16px}
   .g3{grid-template-columns:repeat(3,1fr)}
   .g4{grid-template-columns:repeat(4,1fr)}
   @media(max-width:900px){.g3,.g4{grid-template-columns:repeat(2,1fr)}}
   @media(max-width:560px){.g3,.g4{grid-template-columns:1fr}}
-  .kartu{display:block;border:1px solid var(--line);background:#fff;padding:20px 22px;text-decoration:none;color:var(--ink);transition:box-shadow .15s,transform .15s;border-radius:2px}
+  .kartu{display:block;border:1px solid var(--line);background:#fff;padding:20px 22px;text-decoration:none;color:var(--ink);transition:box-shadow .15s,transform .15s,border-color .15s;border-radius:2px}
   a.kartu:hover{box-shadow:0 10px 26px rgba(var(--biru-rgb),.13);transform:translateY(-2px)}
   .kartu h3{font-family:var(--judul);font-size:18px;margin:0 0 6px;color:var(--biru);line-height:1.3}
   .kartu p{margin:0;font-size:14px;color:var(--muted)}
-  .kartu .meta{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+  .meta{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
   .tag{display:inline-block;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:2px;background:var(--biru-m8);color:var(--biru);margin-right:6px}
   .tag.pkm{background:var(--merah-m3);color:var(--merah)}
+  .tag.int{background:var(--aksen);color:var(--biru-gelap)}
   .bidang .kartu{border-top:3px solid var(--aksen)}
-  @media(prefers-reduced-motion:reduce){.kartu{transition:none}a.kartu:hover{transform:none}}
+  .bidang .kartu .dsn{margin-top:8px;font-size:13px;color:var(--biru-2)}
+  /* Bidang menurut visi-misi (pemilik 2026-12-07): tema berjudul, ikon bidang, baris kaitan energi; tema pertama menonjol. */
+  .tema{margin-top:34px}
+  .tema:first-of-type{margin-top:6px}
+  .tema-kepala{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin:0 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  .tema-kepala h3{margin:0;font-family:var(--judul);font-size:20px;color:var(--biru-gelap)}
+  .tema-kepala p{margin:0;font-size:13.5px;color:var(--muted)}
+  .g2{grid-template-columns:repeat(2,1fr)}
+  @media(max-width:560px){.g2{grid-template-columns:1fr}}
+  .bidang .kartu.b2{display:flex;flex-direction:column;gap:2px;border-radius:10px;border-top:1px solid var(--line);padding:20px 22px 18px;position:relative}
+  .bidang .kartu.b2:hover,.bidang .kartu.b2:focus-visible{box-shadow:0 10px 24px rgba(8,73,153,.12);transform:translateY(-3px);border-color:var(--biru-4)}
+  .b2 .ik-b{display:grid;place-items:center;width:46px;height:46px;border-radius:13px;margin-bottom:10px;color:#fff;
+    background:linear-gradient(140deg,var(--biru-3),var(--biru-gelap));box-shadow:0 4px 10px rgba(8,73,153,.25)}
+  .b2 .ik-b svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .b2 .kait{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--biru-m7);font-size:13px;color:var(--ink);line-height:1.45}
+  .b2 .kait b{color:var(--biru-gelap);font-weight:600}
+  .b2 .arah{position:absolute;top:16px;right:16px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;
+    padding:3px 8px;border-radius:99px;background:#FFF4D6;color:#7A4B00}
+  /* Tema kekhasan: kartu biru penuh, teks putih */
+  .tema.utama .kartu.b2{background:linear-gradient(135deg,var(--biru) 0%,var(--biru-gelap) 100%);border-color:transparent;color:#fff}
+  .tema.utama .kartu.b2 h3{color:#fff;font-size:20px}
+  .tema.utama .kartu.b2 p{color:rgba(255,255,255,.88)}
+  .tema.utama .kartu.b2 .dsn{color:#fff}
+  .tema.utama .b2 .ik-b{background:var(--aksen);color:var(--biru-gelap);box-shadow:none}
+  .tema.utama .b2 .kait{background:rgba(255,255,255,.12);color:#fff}
+  .tema.utama .b2 .kait b{color:var(--aksen)}
+  @media(prefers-reduced-motion:reduce){.kartu,.baris{transition:none}a.kartu:hover,a.baris:hover{transform:none}}
 
-  .latar{background:var(--bg);padding:64px 0}
-  .latar section{padding:0}
-  .dua{display:grid;grid-template-columns:1.5fr 1fr;gap:36px}
-  @media(max-width:900px){.dua{grid-template-columns:1fr}}
+  /* Tentang program studi: foto kiri berbingkai aksen, ringkasan kanan (sambutan, visi, fakta dari data.json) */
+  .tentang{display:grid;grid-template-columns:.9fr 1.1fr;gap:64px;align-items:center}
+  .tentang.tanpa-foto{grid-template-columns:1fr;max-width:860px}
+  .tentang-foto{position:relative;margin:0 14px 14px 0}
+  .tentang-foto::before{content:'';position:absolute;inset:18px -14px -14px 18px;background:var(--aksen);z-index:0}
+  .tentang-foto img{position:relative;z-index:1;display:block;width:100%;aspect-ratio:4/4.4;object-fit:cover;background:var(--biru-m10)}
+  .tentang-foto figcaption{position:absolute;z-index:2;left:0;bottom:0;right:0;padding:22px 14px 10px;font-size:12.5px;color:#fff;
+     background:linear-gradient(transparent,rgba(var(--biru-gelap-rgb),.85))}
+  .tentang-foto figcaption a{color:#fff}
+  .tentang h2{font-family:var(--judul);font-size:clamp(28px,3.4vw,40px);font-weight:700;color:var(--biru);line-height:1.1;margin:8px 0 0}
+  .tentang h2::after{content:'';display:block;width:52px;height:4px;background:var(--aksen);margin-top:14px}
+  .tentang .eyebrow{color:var(--biru-3)}
+  .tentang-lead{font-size:17px;line-height:1.7;margin:20px 0 18px;color:var(--ink)}
+  .visi{margin:0 0 22px;padding:14px 18px;border-left:4px solid var(--biru);background:var(--biru-m11);font-size:15px;color:var(--ink)}
+  .visi b{display:block;font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--biru-3);margin-bottom:4px;font-weight:500}
+  .fakta{list-style:none;margin:0 0 26px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .fakta li{border:1px solid var(--line);padding:10px 14px;background:#fff}
+  .fakta small{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .fakta b{font-family:var(--judul);font-size:17px;color:var(--biru);font-weight:700}
+  .fakta a{text-decoration:none}
+  @media(max-width:900px){.tentang{grid-template-columns:1fr;gap:34px}.tentang-foto{max-width:520px}}
+
+  /* Kegiatan dan Prestasi berdampingan: satu kabar utama berfoto besar + baris ringkas; prestasi sebagai baris */
+  .berdampingan{display:flex;gap:48px;align-items:flex-start}
+  .berdampingan>section{flex:7 1 0;min-width:0;margin:0!important}
+  .berdampingan>#bPres{flex:5 1 0}
+  @media(max-width:900px){.berdampingan{flex-direction:column;gap:56px}.berdampingan>section{flex:none;width:100%}}
+  .daftar-baris{display:grid;gap:12px}
+  .kabar-utama{position:relative;display:block;overflow:hidden;text-decoration:none;color:#fff;background:var(--biru);border-radius:2px}
+  .kabar-utama img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;transition:transform .5s}
+  .kabar-utama:hover img{transform:scale(1.03)}
+  .kabar-utama .isi{position:absolute;left:0;right:0;bottom:0;padding:60px 24px 20px;background:linear-gradient(transparent,rgba(var(--biru-gelap-rgb),.92) 55%)}
+  .kabar-utama.polos .isi{position:static;background:none;padding:24px;border-top:4px solid var(--aksen)}
+  .kabar-utama .meta{color:var(--biru-m4)}
+  .kabar-utama .tag{background:var(--aksen);color:var(--biru-gelap)}
+  .kabar-utama h3{font-family:var(--judul);font-size:clamp(20px,2.2vw,26px);line-height:1.2;margin:0 0 6px}
+  .kabar-utama p{margin:0;font-size:14.5px;opacity:.92;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .baris{display:grid;grid-template-columns:112px 1fr;gap:16px;align-items:center;padding:10px;border:1px solid var(--line);background:#fff;
+     text-decoration:none;color:var(--ink);border-radius:2px;transition:border-color .15s,box-shadow .15s}
+  a.baris:hover{border-color:var(--biru-4);box-shadow:0 8px 20px rgba(var(--biru-rgb),.1)}
+  .jempol{width:112px;aspect-ratio:4/3;overflow:hidden;background:var(--biru-m8);color:var(--biru);display:grid;place-items:center;font-size:30px}
+  .jempol img{width:100%;height:100%;object-fit:cover;display:block}
+  .baris .meta{margin-bottom:3px}
+  .baris h3{font-family:var(--judul);font-size:17px;line-height:1.25;color:var(--biru);margin:0}
+  .baris .lomba{font-weight:600;font-size:14px;margin-top:2px}
+  .baris .siapa{font-size:13px;color:var(--muted);margin-top:2px}
+  @media(prefers-reduced-motion:reduce){.kabar-utama img{transition:none}.kabar-utama:hover img{transform:none}}
+
+  .dua{display:grid;grid-template-columns:1.5fr 1fr;gap:40px}
+  .dua>section{margin:0!important}
+  @media(max-width:900px){.dua{grid-template-columns:1fr;gap:56px}}
   .dua .grid2{grid-template-columns:1fr 1fr}
   @media(max-width:560px){.dua .grid2{grid-template-columns:1fr}}
   ul.pub{list-style:none;margin:0;padding:0}
@@ -129,6 +230,7 @@
   .dosen a{text-align:center;padding:22px 14px}
   .avatar{width:76px;height:76px;border-radius:50%;margin:0 auto 12px;display:grid;place-items:center;background:var(--biru-m8);color:var(--biru);
           font-family:var(--judul);font-size:25px;font-weight:700;border:3px solid #fff;box-shadow:0 0 0 1px var(--line)}
+  .avatar.foto{object-fit:cover;padding:0}
   .dosen h3{font-size:15.5px}
   .dosen p{font-size:12.5px}
 
@@ -136,67 +238,75 @@
   .mhs .ikon{width:44px;height:44px;border-radius:50%;background:var(--biru-m8);color:var(--biru);display:grid;place-items:center;margin-bottom:14px}
   .mhs .panah{display:inline-block;margin-top:14px;font-weight:600;color:var(--biru-2)}
 
-  /* Karier, laboratorium, berita, ajakan (pemilik 2026-11-16): isi dari config.yaml public_site */
+  /* Karier, laboratorium, berita (pemilik 2026-11-16): isi dari config.yaml public_site */
   .dua-kolom{display:grid;grid-template-columns:1fr 1fr;gap:24px}
   @media(max-width:760px){.dua-kolom{grid-template-columns:1fr}}
   .daftar-cek{list-style:none;margin:0;padding:0}
   .daftar-cek li{position:relative;padding:10px 0 10px 30px;border-bottom:1px solid var(--line)}
   .daftar-cek li:last-child{border-bottom:0}
   .daftar-cek li::before{content:'';position:absolute;left:4px;top:15px;width:12px;height:7px;border-left:2.5px solid var(--biru-3);border-bottom:2.5px solid var(--biru-3);transform:rotate(-45deg)}
-  .avatar.foto{object-fit:cover;padding:0}
-  .berita-band{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;background:var(--biru-m11);border:1px solid var(--line);border-left:4px solid var(--aksen);padding:22px 26px}
-  .berita-band h3{font-family:var(--judul);font-size:22px;color:var(--biru);margin:0 0 4px}
-  .berita-band p{margin:0;color:var(--muted)}
-  /* Akreditasi dan kabar kegiatan (pemilik 2026-11-16; instal-lengkap.sql) */
+  .berita-band{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;background:var(--biru);color:#fff;
+     border-left:6px solid var(--aksen);padding:26px 30px;margin-top:48px}
+  .berita-band h3{font-family:var(--judul);font-size:23px;margin:0 0 4px}
+  .berita-band p{margin:0;color:var(--biru-m5)}
+  /* Akreditasi (pemilik 2026-11-16) */
   .lencana[hidden]{display:none}   /* tanpa ini display:inline-flex menimpa hidden: kotak kosong bila belum terakreditasi */
-  .lencana{display:inline-flex;align-items:center;gap:8px;margin:0 0 14px;padding:6px 12px;background:rgba(255,255,255,.12);
-    border:1px solid rgba(255,255,255,.3);border-left:4px solid var(--aksen);font-size:13.5px;color:#fff;border-radius:2px}
+  .lencana{display:inline-flex;align-items:center;gap:8px;margin:0 0 14px;padding:6px 12px;background:rgba(255,255,255,.14);
+    border:1px solid rgba(255,255,255,.32);border-left:4px solid var(--aksen);font-size:13.5px;color:#fff;border-radius:2px}
   .lencana b{font-family:var(--judul);font-size:16px;letter-spacing:.01em}
   .lencana span{color:var(--biru-m4)}
-  .kabar .kartu{padding:0;overflow:hidden;display:flex;flex-direction:column}
-  .kabar img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block;background:var(--biru-m10)}
-  .kabar .isi{padding:16px 18px 18px}
-  .kabar .isi h3{font-size:18px;margin:6px 0 6px}
-  .kabar .isi p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-  /* Prestasi mahasiswa (pemilik 2026-11-16; instal-lengkap.sql) */
-  .pres{grid-template-columns:repeat(3,1fr)}
-  @media(max-width:900px){.pres{grid-template-columns:1fr 1fr}}
-  @media(max-width:560px){.pres{grid-template-columns:1fr}}
-  .pres .kartu{padding:0;overflow:hidden;display:flex;flex-direction:column}
-  .pres img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block;background:var(--biru-m10)}
-  /* Tanpa foto: pita tipis, bukan kotak kosong (pemilik 2026-11-16). */
-  .pres .tanpa-foto, .kabar .tanpa-foto{display:flex;align-items:center;gap:10px;padding:12px 18px;background:var(--biru);color:#fff;
-    border-bottom:3px solid var(--aksen);font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
-  .pres .tanpa-foto span, .kabar .tanpa-foto span{font-size:22px;letter-spacing:0}
-  .pres .isi{padding:16px 18px 18px}
-  .pres .isi h3{font-size:20px;margin:6px 0 2px}
-  .pres .lomba{font-weight:600;color:var(--ink);font-size:14.5px}
-  .pres .siapa{margin-top:8px;font-size:13px;color:var(--muted)}
-  .tag.int{background:var(--aksen);color:var(--biru-gelap)}
 
-  /* Beranda ringkas di ponsel (pemilik 2026-11-19, tahap 2): dari ~12 layar ke ~5. Kartu prestasi, kegiatan,
-     riset, dan dosen jadi lajur geser ke samping (kartu berikutnya terlihat sebagian sebagai petunjuk);
-     bidang jadi chip; kartu mahasiswa satu baris; jarak antarbagian diperkecil. Desktop tidak berubah. */
+  /* Beranda ringkas di ponsel (pemilik 2026-11-19, tahap 2): riset dan dosen jadi lajur geser ke samping
+     (kartu berikutnya terlihat sebagian sebagai petunjuk); kegiatan dan prestasi sudah berupa baris ringkas;
+     bidang jadi chip; kartu mahasiswa satu baris; jarak antarbagian diperkecil. */
   @media(max-width:560px){
-    section{padding-top:38px}
-    .latar{padding:38px 0}
-    .kepala-bag{margin-bottom:14px}
+    .bag{padding:42px 0}
+    .bag section+section{margin-top:42px}
+    .kepala-bag{margin-bottom:16px}
+    .kepala-bag.tengah{margin-bottom:20px}
     .kepala-bag p{display:none}
-    .hero-in{padding:34px 20px 30px;gap:22px}
+    .hero-in{padding:36px 20px 54px;gap:22px}
     .hero p.lead{font-size:16px;margin-bottom:18px}
+    .hero-kredit{left:16px;right:auto;max-width:calc(100% - 32px);bottom:12px}
     .akses{padding:16px 18px}
     .akses li a{padding:7px 2px}
     .akses li a small{display:none}
+    .lencana{flex-wrap:wrap;column-gap:8px;row-gap:0}
+    .lencana b{flex-basis:100%}
+    /* Tentang ringkas di ponsel: foto pendek tanpa keterangan, sambutan 6 baris, visi di halaman Profil */
+    .tentang{gap:26px}
+    .tentang-foto{margin:0 10px 10px 0}
+    .tentang-foto::before{inset:12px -10px -10px 12px}
+    .tentang-foto img{aspect-ratio:16/9}
+    .tentang-foto figcaption,.visi{display:none}
+    .tentang-lead{font-size:15.5px;margin:14px 0;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+    .fakta{grid-template-columns:1fr 1fr;gap:8px;margin-bottom:18px}
+    .fakta li{padding:7px 10px}
+    .fakta li:last-child:nth-child(odd){grid-column:1/-1}
+    .fakta b{font-size:15px}
+    .kabar-utama .isi{padding:40px 16px 14px}
+    .kabar-utama p{display:none}
+    .baris{grid-template-columns:84px 1fr;gap:12px;padding:8px}
+    .jempol{width:84px;font-size:24px}
+    .baris .siapa{display:none}
     .geser{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:82%;gap:12px;overflow-x:auto;
       scroll-snap-type:x mandatory;margin:0 -20px;padding:2px 20px 8px;scroll-padding-left:20px;overscroll-behavior-x:contain}
     .geser>*{scroll-snap-align:start}
     .geser.dosen{grid-auto-columns:44%}
     .dua .geser{grid-template-columns:none}
     .dua>section{min-width:0}   /* item grid: tanpa ini lajur geser melebarkan kolom */
-    .bidang{display:flex;flex-wrap:wrap;gap:8px}
+    .bidang{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
     .bidang .kartu{padding:7px 12px;border-top-width:1px;border-left:3px solid var(--aksen)}
     .bidang .kartu h3{font-size:14.5px;margin:0}
     .bidang .kartu p{display:none}
+    .bidang .kartu.b2{flex-direction:row;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:99px;border-left-width:1px}
+    .tema.utama .kartu.b2 h3{font-size:14.5px}
+    .tema{margin-top:22px}
+    .b2 .ik-b{width:28px;height:28px;border-radius:99px;margin:0}
+    .b2 .ik-b svg{width:16px;height:16px}
+    .b2 .kait,.b2 .arah{display:none}
+    .tema-kepala{justify-content:center;text-align:center}
+    .tema-kepala h3{font-size:16px}
     #lab{display:flex;flex-wrap:wrap;gap:6px}
     #lab li{padding:4px 10px;border:1px solid var(--line);border-radius:2px}
     #lab li::before{display:none}
@@ -209,20 +319,33 @@
     .mhs .kartu h3{margin:0;font-size:16.5px}
     .mhs .kartu p,.mhs .panah{display:none}
     .grid.mhs{gap:10px}
-    .berita-band{padding:16px 18px}
+    .berita-band{padding:18px 20px;margin-top:28px}
   }
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="kerangka.js?v=8a0108c5">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="kunjungan-publik.js?v=40d00033">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="pita" id="pita" hidden></div>
 
 <main id="utama">
   <div class="hero">
+    <!-- Foto latar (pemilik 2026-12-04): config public_site.hero_photo, selain itu sampul kabar kegiatan terbaru.
+         alt kosong: foto hiasan; keterangannya tautan "Foto: ..." di pojok. -->
+    <img class="hero-foto" id="hFoto" alt="" hidden fetchpriority="high" decoding="async">
     <div class="hero-in">
       <div>
         <div class="lencana" id="hLencana" hidden></div>
-        <div class="eyebrow" id="hInst">Nama Institusi</div>
-        <h1><b id="hProdi" style="font-weight:700">Nama Prodi</b><span>Program Studi</span></h1>
+        <!-- data-nosnippet di h1 (pemilik 2026-11-29): judul besar sama dengan <title>; Google memakai tagline atau deskripsi
+             sebagai cuplikan, bukan "Teknik SipilProgram Studi". Spasi di h1 supaya teksnya tidak menempel. Label hInst dibiarkan
+             tanpa atribut: tools/make_package.py mengganti isinya dengan pola tetap.
+             2026-12-07 (pemilik, pencarian "teknik sipil universitas pertamina"): h1 = prodi + institusi, label kecil "Program Studi". -->
+        <div class="eyebrow">Program Studi</div>
+        <h1 data-nosnippet><b id="hProdi" style="font-weight:700">Nama Prodi</b> <span id="hInst">Nama Institusi</span></h1>
         <p class="lead" id="hLead">Pendidikan, penelitian, dan pengabdian kepada masyarakat.</p>
         <div class="tombol" id="hTombol">
           <!-- Tiga tombol bergaya sama (pemilik 2026-11-16); tidak mengulang isi Akses cepat. -->
@@ -246,30 +369,45 @@
         </ul>
       </aside>
     </div>
+    <a class="hero-kredit" id="hKredit" hidden></a>
   </div>
   <nav class="angka" aria-label="Angka program studi"><div class="angka-in" id="angka"></div></nav>
 
-  <!-- Prestasi mahasiswa terverifikasi, dari isian dosen (pemilik 2026-11-16). -->
-  <div class="kotak">
-    <section aria-labelledby="jPres" id="bPres" hidden>
-      <div class="kepala-bag"><div><div class="eyebrow">Prestasi mahasiswa</div><h2 id="jPres">Prestasi terbaru</h2></div>
-        <a class="lagi" href="prestasi.html">Semua prestasi &rarr;</a></div>
-      <div class="grid pres geser" id="pres" tabindex="0" aria-label="Prestasi terbaru, geser ke samping"></div>
-    </section>
+  <!-- Tentang program studi (pemilik 2026-12-04): sambutan Kaprodi, visi prodi, akreditasi, gelar; foto dari
+       config public_site.about_photo atau sampul kabar kedua. -->
+  <div class="bag" id="bTentang" hidden>
+    <div class="kotak tentang" id="tentang">
+      <figure class="tentang-foto" id="tFotoBox" hidden><img id="tFoto" alt="" loading="lazy" decoding="async"><figcaption id="tKet" hidden></figcaption></figure>
+      <section aria-labelledby="jTentang">
+        <div class="eyebrow">Tentang kami</div>
+        <h2 id="jTentang">Program Studi</h2>
+        <p class="tentang-lead" id="tTeks" hidden></p>
+        <blockquote class="visi" id="tVisi" hidden></blockquote>
+        <ul class="fakta" id="tFakta" hidden></ul>
+        <div class="tombol"><a class="btn biru" href="profil-prodi.html">Profil program studi</a>
+          <a class="btn garis-biru" href="kurikulum.html">Kurikulum</a></div>
+      </section>
+    </div>
   </div>
 
-  <!-- Kegiatan prodi terbaru dengan foto (pemilik 2026-11-17): kabar kegiatan terbit (kuliah tamu, kuliah lapangan,
-       seminar, penelitian, pengabdian, ...). Penelitian/PkM dosen tetap di bagian "Riset dan pengabdian" di bawah. -->
-  <div class="kotak">
-    <section aria-labelledby="jKabar" id="bKabar" hidden>
-      <div class="kepala-bag"><div><div class="eyebrow">Kegiatan program studi</div><h2 id="jKabar">Kegiatan prodi terbaru</h2></div>
-        <a class="lagi" href="kabar.html">Semua kegiatan &rarr;</a></div>
-      <div class="grid g3 kabar geser" id="kabar" tabindex="0" aria-label="Kegiatan terbaru, geser ke samping"></div>
-    </section>
+  <!-- Kegiatan prodi (kabar kegiatan terbit, pemilik 2026-11-17) dan prestasi mahasiswa terverifikasi (pemilik 2026-11-16),
+       berdampingan (pemilik 2026-12-04). Penelitian/PkM dosen tetap di bagian "Riset dan pengabdian" di bawah. -->
+  <div class="bag" id="bKP" hidden>
+    <div class="kotak berdampingan">
+      <section aria-labelledby="jKabar" id="bKabar" hidden>
+        <div class="kepala-bag"><div><div class="eyebrow">Kegiatan program studi</div><h2 id="jKabar">Kegiatan terbaru</h2></div>
+          <a class="lagi" href="kabar.html">Semua kegiatan &rarr;</a></div>
+        <div class="daftar-baris" id="kabar"></div>
+      </section>
+      <section aria-labelledby="jPres" id="bPres" hidden>
+        <div class="kepala-bag"><div><div class="eyebrow">Prestasi mahasiswa</div><h2 id="jPres">Prestasi terbaru</h2></div>
+          <a class="lagi" href="prestasi.html">Semua prestasi &rarr;</a></div>
+        <div class="daftar-baris" id="pres"></div>
+      </section>
+    </div>
   </div>
 
-  <!-- Kegiatan dan kinerja program studi langsung di bawah angka (pemilik 2026-11-16). -->
-  <div class="latar" id="bRiset" hidden>
+  <div class="bag" id="bRiset" hidden>
     <div class="kotak dua">
       <section aria-labelledby="jRiset">
         <div class="kepala-bag"><div><div class="eyebrow">Riset dan pengabdian</div><h2 id="jRiset">Penelitian dan pengabdian terbaru</h2></div>
@@ -284,42 +422,55 @@
     </div>
   </div>
 
-  <div class="kotak">
-    <section aria-labelledby="jBidang" id="bBidang" hidden>
-      <div class="kepala-bag"><div><div class="eyebrow">Bidang keahlian</div><h2 id="jBidang">Bidang yang kami tekuni</h2>
-        <p>Bidang keahlian dosen program studi.</p></div>
-        <a class="lagi" href="keahlian.html" id="lKepakaran">Kepakaran dosen &rarr;</a></div>
-      <div class="grid g4 bidang" id="bidang"></div>
-    </section>
+  <div class="bag" id="bBidang" hidden>
+    <div class="kotak">
+      <section aria-labelledby="jBidang">
+        <div class="kepala-bag tengah"><div class="eyebrow">Bidang keahlian</div><h2 id="jBidang">Bidang yang kami tekuni</h2>
+          <p id="pBidang">Bidang keahlian dosen program studi.</p>
+          <a class="lagi" href="keahlian.html" id="lKepakaran">Kepakaran dosen &rarr;</a></div>
+        <div class="grid g4 bidang" id="bidang"></div>
+      </section>
+    </div>
+  </div>
 
-    <section aria-labelledby="jDosen" id="bDosen" hidden>
-      <div class="kepala-bag"><div><div class="eyebrow">Dosen</div><h2 id="jDosen">Pengajar dan peneliti</h2></div>
-        <a class="lagi" href="daftar.html?jenis=dosen">Semua dosen &rarr;</a></div>
-      <div class="grid dosen geser" id="dosen" tabindex="0" aria-label="Dosen, geser ke samping"></div>
-    </section>
+  <div class="bag" id="bDosen" hidden>
+    <div class="kotak">
+      <section aria-labelledby="jDosen">
+        <div class="kepala-bag tengah"><div class="eyebrow">Dosen</div><h2 id="jDosen">Pengajar dan peneliti</h2>
+          <a class="lagi" href="daftar.html?jenis=dosen">Semua dosen &rarr;</a></div>
+        <div class="grid dosen geser" id="dosen" tabindex="0" aria-label="Dosen, geser ke samping"></div>
+      </section>
+    </div>
+  </div>
 
-    <section aria-labelledby="jKarier" id="bKarier" hidden>
-      <div class="kepala-bag"><div><div class="eyebrow">Prospek dan fasilitas</div><h2 id="jKarier">Setelah lulus, dan selama belajar</h2></div></div>
-      <div class="dua-kolom">
-        <div class="kartu" id="kKarier" hidden><h3>Prospek karier lulusan</h3><ul class="daftar-cek" id="karier"></ul></div>
-        <div class="kartu" id="kLab" hidden><h3>Laboratorium</h3><ul class="daftar-cek" id="lab"></ul></div>
-      </div>
-    </section>
+  <div class="bag" id="bKarier" hidden>
+    <div class="kotak">
+      <section aria-labelledby="jKarier">
+        <div class="kepala-bag tengah"><div class="eyebrow">Prospek dan fasilitas</div><h2 id="jKarier">Setelah lulus, dan selama belajar</h2></div>
+        <div class="dua-kolom">
+          <div class="kartu" id="kKarier" hidden><h3>Prospek karier lulusan</h3><ul class="daftar-cek" id="karier"></ul></div>
+          <div class="kartu" id="kLab" hidden><h3>Laboratorium</h3><ul class="daftar-cek" id="lab"></ul></div>
+        </div>
+      </section>
+    </div>
+  </div>
 
-    <section aria-labelledby="jMhs">
-      <div class="kepala-bag"><div><div class="eyebrow">Mahasiswa</div><h2 id="jMhs">Untuk mahasiswa dan calon mahasiswa</h2></div></div>
-      <div class="grid g4 mhs" id="mhs"></div>
-    </section>
-    <section id="bBerita" hidden>
-      <div class="berita-band"><div><h3>Berita program studi</h3>
-        <p>Berita resmi program studi di laman berita universitas. Kegiatan prodi ada di bagian Kegiatan prodi terbaru.</p></div>
+  <div class="bag" id="bMhs">
+    <div class="kotak">
+      <section aria-labelledby="jMhs">
+        <div class="kepala-bag tengah"><div class="eyebrow">Mahasiswa</div><h2 id="jMhs">Untuk mahasiswa dan calon mahasiswa</h2></div>
+        <div class="grid g4 mhs" id="mhs"></div>
+      </section>
+      <div class="berita-band" id="bBerita" hidden><div><h3>Berita program studi</h3>
+        <p>Berita resmi program studi di laman berita universitas. Kegiatan prodi ada di bagian Kegiatan terbaru.</p></div>
         <a class="btn utama" id="lBerita" href="#" rel="noopener">Baca berita &#8599;</a></div>
-    </section>
+    </div>
   </div>
 
 </main>
 
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -334,17 +485,18 @@ addEventListener('error', function (e) {
 });
 </script>
 <script type="module">
-// Beranda program studi (pemilik 2026-11-16). Data dari data.json (bangun.py); pita dari RPC publik.
-// Isi yang belum ada (config.yaml public_site: tagline, kontak, media sosial, PMB) tidak ditampilkan.
-// Dasbor kinerja yang dulu di sini pindah ke kinerja.html.
-import { pasangKerangka, isiKerangka } from './kerangka.js?v=2026-11-25-65047c';
-import { halamanAktif } from './fitur.js?v=2026-11-25-65047c';
+// Beranda program studi (pemilik 2026-11-16; gaya UGM dengan identitas UPer 2026-12-04). Data dari data.json (bangun.py);
+// pita dari RPC publik. Isi yang belum ada (config.yaml public_site) tidak ditampilkan. Dasbor kinerja ada di kinerja.html.
+import { pasangKerangka, isiKerangka } from './kerangka.js?v=8a0108c5';
+import { halamanAktif } from './fitur.js?v=bd768121';
 pasangKerangka({ aktif: '' });
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
 const rapi = s => String(s || '').replace(/_/g, ' ');
 const inisial = n => String(n).replace(/,.*$/, '').split(/\s+/).filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join('') || String(n).slice(0, 1);
+const tanggal = s => { const t = new Date(String(s || '') + 'T00:00');
+  return isNaN(t) ? '' : t.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }); };
 const IKON = {
   mhs: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/></svg>',
   kur: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h11a3 3 0 0 1 3 3v12H7a3 3 0 0 1-3-3z"/><path d="M8 9h6M8 13h6"/></svg>',
@@ -370,54 +522,150 @@ function muatPita(){
   });
 }
 
+// Latar bagian berselang-seling putih/abu, dihitung dari bagian yang tampil saja (bagian kosong disembunyikan).
+function selang(){
+  [...document.querySelectorAll('main > .bag')].filter(b => !b.hidden).forEach((b, i) => b.classList.toggle('abu', i % 2 === 1));
+}
+
+// Foto beranda (pemilik 2026-12-04). Asal foto: config public_site.hero_photo / about_photo; tanpa itu sampul kabar kegiatan
+// terbaru (hero) dan kedua (Tentang). Keterangan menautkan ke kabar atau prestasi asal foto. Foto gagal dimuat = disembunyikan.
+function asalFoto(d, src){
+  const k = (d.kabar || []).find(x => (x.foto || []).includes(src));
+  if (k) return { teks: k.judul, href: k.berkas || `kabar.html#kabar-${k.id}` };
+  const p = (d.prestasi || []).find(x => (x.foto || []).includes(src));
+  return p ? { teks: [p.capaian, p.kegiatan].filter(Boolean).join(' — '), href: 'prestasi.html' } : null;
+}
+function pasangFoto(img, src, siap){
+  if (!src) return;
+  img.addEventListener('load', () => { img.classList.add('siap'); siap?.(); }, { once: true });
+  img.addEventListener('error', () => { img.hidden = true; }, { once: true });
+  img.src = src;
+  img.hidden = false;
+}
+
 function gambar(d){
   isiKerangka(d);
+  // Singkatan institusi (config public_site institution_short, pemilik 2026-11-30): "Universitas Pertamina (UPer)".
+  const skInst = d.situs?.singkatan && !d.institusi?.toLowerCase().includes(String(d.situs.singkatan).toLowerCase()) ? d.situs.singkatan : '';
+  const inst = d.institusi ? d.institusi + (skInst ? ` (${skInst})` : '') : '';
+  if (inst) $('hInst').textContent = inst;
+  // Judul sama dengan yang ditulis bangun.py --beranda (2026-12-07): "Teknik Sipil Universitas Pertamina (UPer) — Program Studi".
   if (d.prodi) {
     $('hProdi').textContent = d.prodi;
-    document.title = ['Program Studi ' + d.prodi, d.institusi].filter(Boolean).join(' ');
+    document.title = [d.prodi, inst].filter(Boolean).join(' ') + ' — Program Studi';
   }
-  if (d.institusi) $('hInst').textContent = d.institusi;
   const situs = d.situs || {};
   if (situs.tagline) $('hLead').textContent = situs.tagline;
   if (!halamanAktif('keahlian.html')) $('lKepakaran').remove();
 
+  // Kabar kegiatan terbit, terbaru dulu (pemilik 2026-11-17); sampulnya juga sumber foto beranda bila config kosong.
+  const kabarUrut = [...(d.kabar || [])].sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')));
+  const sampul = kabarUrut.map(x => (x.foto || [])[0]).filter(Boolean);
+  const fotoHero = situs.foto_hero || sampul[0] || '';
+  const fotoTentang = situs.foto_tentang || sampul.find(s => s !== fotoHero) || '';
+  if (fotoHero) {
+    const asal = asalFoto(d, fotoHero);
+    pasangFoto($('hFoto'), fotoHero, () => {
+      if (!asal) return;
+      $('hKredit').href = asal.href; $('hKredit').textContent = 'Foto: ' + asal.teks; $('hKredit').title = asal.teks;
+      $('hKredit').hidden = false;
+    });
+  }
+
+  // Angka menghitung naik saat strip terlihat (sekali). Tanpa animasi bila pengguna memilih kurangi gerakan; cadangan: angka akhir
+  // dipasang lagi setelah 2,5 detik (tab di latar menahan requestAnimationFrame).
+  function hitungNaik(akar){
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
+    const bs = [...akar.querySelectorAll('b[data-n]')].filter(b => /^\d+$/.test(b.dataset.n));
+    const akhir = () => bs.forEach(b => { b.textContent = b.dataset.n; });
+    const io = new IntersectionObserver(es => {
+      if (!es.some(e => e.isIntersecting)) return;
+      io.disconnect();
+      const t0 = performance.now(), lama = 1100;
+      const langkah = t => { const p = Math.min(1, (t - t0) / lama), e = 1 - Math.pow(1 - p, 3);
+        bs.forEach(b => { b.textContent = String(Math.round(+b.dataset.n * e)); });
+        if (p < 1) requestAnimationFrame(langkah); };
+      requestAnimationFrame(langkah); setTimeout(akhir, 2500);
+    }, { threshold: 0.4 });
+    io.observe(akar);
+  }
+
   const ta = (d.akreditasi?.ta || [])[0];
   const mitra = new Set([...(d.publikasi || []), ...(d.kegiatan || [])]
     .flatMap(x => (x.mitra || []).map(m => String(m?.nama || '').trim().toLowerCase())).filter(Boolean));
+  // Strip angka (pemilik 2026-11-29: "biar menarik"): 6 kotak, keterangan kecil di bawah angka; kotak bernilai kosong/0 tidak tampil.
+  const jml = xs => (xs || []).reduce((n, x) => n + (+x.jumlah || 0), 0);
+  const nPrestasi = jml(d.prestasi_agregat), nPrestasiInt = jml((d.prestasi_agregat || []).filter(x => x.tingkat === 'internasional'));
+  const nRekInt = (d.rekognisi || []).filter(r => r.tingkat === 'internasional').length;
+  const nKeg = (d.kegiatan || []).length;
   const angka = [
     // Termasuk dosen tetap yang sedang tugas belajar (pemilik 2026-11-22); dtps.jumlah = DTPS untuk akreditasi.
-    [d.dtps?.dosen_tetap ?? d.dtps?.jumlah ?? (d.dosen || []).length, 'Dosen tetap', 'daftar.html?jenis=dosen'],
-    [d.dtps?.doktor, 'Bergelar doktor', 'daftar.html?jenis=dosen'],
-    [ta?.mahasiswa_aktif || null, `Mahasiswa aktif ${ta?.ta || ''}`, 'kinerja.html'],
-    [(d.publikasi || []).length, 'Publikasi', 'daftar.html?jenis=publikasi'],
-    [(d.kegiatan || []).length, 'Penelitian dan PkM', 'daftar.html?jenis=penelitian'],
-    [mitra.size, 'Institusi mitra', 'kerja-sama.html'],
+    [d.dtps?.dosen_tetap ?? d.dtps?.jumlah ?? (d.dosen || []).length, 'Dosen tetap', 'daftar.html?jenis=dosen',
+      d.dtps?.doktor ? `${d.dtps.doktor} bergelar doktor` : ''],
+    [ta?.mahasiswa_aktif || null, 'Mahasiswa aktif', 'kinerja.html', ta?.ta ? `tahun akademik ${ta.ta}` : ''],
+    [nPrestasi || null, 'Prestasi mahasiswa', 'prestasi.html', nPrestasiInt ? `${nPrestasiInt} internasional` : ''],
+    [(d.publikasi || []).length || null, 'Publikasi', 'daftar.html?jenis=publikasi', nKeg ? `${nKeg} penelitian dan PkM` : ''],
+    // Rekognisi dosen terverifikasi (pemilik 2026-11-29).
+    [(d.rekognisi || []).length || null, 'Rekognisi dosen', 'kinerja.html', nRekInt ? `${nRekInt} internasional` : ''],
+    [mitra.size || null, 'Institusi mitra', 'kerja-sama.html', ''],
   ].filter(([v]) => v != null);
-  $('angka').innerHTML = angka.map(([v, l, h]) => `<a href="${h}"><b>${esc(v)}</b><span>${esc(l)}</span></a>`).join('');
+  $('angka').style.setProperty('--n', angka.length);
+  $('angka').innerHTML = angka.map(([v, l, h, k]) => `<a href="${h}"><b data-n="${esc(v)}">${esc(v)}</b><span>${esc(l)}</span>${
+    k ? `<small>${esc(k)}</small>` : ''}</a>`).join('');
+  hitungNaik($('angka'));
 
-  // Pendaftaran (PMB), karier, laboratorium, berita, dan ajakan penutup (pemilik 2026-11-16).
-  // Bagian kosong tidak tampil. "Mengapa memilih kami" dan peminatan dihapus pemilik 2026-11-16:
-  // beranda menyampaikan kegiatan dan kinerja program studi.
   // Status akreditasi (Data prodi > Prodi di UPPS, baris "prodi ini"): hanya bila masih berlaku.
   const ak = d.akreditasi_prodi || {};
+  const sampai = ak.berlaku_sampai ? tanggal(ak.berlaku_sampai) : '';
   if (ak.peringkat) {
-    const sampai = ak.berlaku_sampai ? new Date(ak.berlaku_sampai + 'T00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
     $('hLencana').innerHTML = `<b>Terakreditasi ${esc(ak.peringkat)}</b>${ak.lembaga ? `<span>${esc(ak.lembaga)}</span>` : ''}${sampai ? `<span>berlaku s.d. ${esc(sampai)}</span>` : ''}`;
     $('hLencana').hidden = false;
   }
 
-  // Kegiatan prodi terbaru dengan foto (pemilik 2026-11-17): kabar kegiatan terbit, terbaru dulu;
-  // 3 kartu sejak beranda ringkas (pemilik 2026-11-19), sisanya di kabar.html.
+  // Tentang program studi (pemilik 2026-12-04): paragraf isi sambutan Kaprodi (paragraf salam "Selamat datang ..." dilewati),
+  // visi program studi, dan fakta singkat. Tanpa sambutan dan visi bagian ini tidak tampil.
+  const paragraf = String(d.profil?.sambutan || '').split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
+  const isiSambutan = paragraf.find(s => !/^selamat datang/i.test(s)) || '';
+  const visi = d.vmts?.ps?.visi || '';
+  if (isiSambutan || visi) {
+    if (d.prodi) $('jTentang').textContent = 'Program Studi ' + d.prodi;
+    if (isiSambutan) { $('tTeks').textContent = isiSambutan; $('tTeks').hidden = false; }
+    if (visi) { $('tVisi').innerHTML = `<b>Visi program studi</b>${esc(visi)}`; $('tVisi').hidden = false; }
+    const ketua = (d.profil?.pengelola || []).find(p => /^ketua/i.test(p.jabatan || '')) || d.profil?.penyambut;
+    const fakta = [
+      ak.peringkat && ['Akreditasi', esc(ak.peringkat) + (ak.lembaga ? ` <span style="font-weight:400;font-size:13px;color:var(--muted)">${esc(ak.lembaga)}</span>` : '')],
+      situs.gelar && ['Gelar lulusan', esc(situs.gelar)],
+      ketua?.nama && ['Ketua program studi', ketua.slug ? `<a href="dosen/${encodeURIComponent(ketua.slug)}.html">${esc(ketua.nama)}</a>` : esc(ketua.nama)],
+    ].filter(Boolean);
+    if (fakta.length) { $('tFakta').innerHTML = fakta.map(([l, v]) => `<li><small>${l}</small><b>${v}</b></li>`).join(''); $('tFakta').hidden = false; }
+    if (fotoTentang) {
+      const asal = asalFoto(d, fotoTentang);
+      $('tFoto').alt = asal ? 'Dokumentasi: ' + asal.teks : 'Dokumentasi kegiatan program studi';
+      if (asal) { $('tKet').innerHTML = `<a href="${esc(asal.href)}">${esc(asal.teks)}</a>`; $('tKet').hidden = false; }
+      $('tFotoBox').hidden = false;
+      $('tFoto').addEventListener('error', () => { $('tFotoBox').hidden = true; $('tentang').classList.add('tanpa-foto'); }, { once: true });
+      $('tFoto').src = fotoTentang;
+    } else $('tentang').classList.add('tanpa-foto');
+    $('bTentang').hidden = false;
+  }
+
+  // Kegiatan prodi terbaru (pemilik 2026-11-17): 1 kabar utama berfoto besar + 2 baris ringkas; sisanya di kabar.html.
   const JENIS_KABAR = { kuliah_tamu: 'Kuliah tamu', kunjungan_lapangan: 'Kuliah/kunjungan lapangan', seminar: 'Seminar',
     penelitian: 'Penelitian', pengabdian: 'Pengabdian', kerja_praktik: 'Kerja praktik', kompetisi: 'Kompetisi', kerja_sama: 'Kerja sama',
     lainnya: 'Kegiatan' };
-  const kabar = [...(d.kabar || [])].sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || ''))).slice(0, 3);
+  const kabar = kabarUrut.slice(0, 3);
   if (kabar.length) {
-    $('kabar').innerHTML = kabar.map(x => `<a class="kartu" href="kabar.html#kabar-${esc(x.id)}">
-      ${x.foto?.length ? `<img src="${esc(x.foto[0])}" alt="${esc(x.judul)}" loading="lazy">`
-        : `<div class="tanpa-foto"><span aria-hidden="true">&#128247;</span>${esc(JENIS_KABAR[x.jenis] || 'Kegiatan')}</div>`}
-      <div class="isi"><div class="meta"><span class="tag${x.jenis === 'pengabdian' ? ' pkm' : ''}">${esc(JENIS_KABAR[x.jenis] || 'Kegiatan')}</span>${esc(String(x.tanggal || '').split('-').reverse().join('/'))}</div>
-      <h3>${esc(x.judul)}</h3><p>${esc(x.ringkasan)}</p></div></a>`).join('');
+    const href = x => esc(x.berkas || `kabar.html#kabar-${x.id}`);
+    const meta = x => `<div class="meta"><span class="tag${x.jenis === 'pengabdian' ? ' pkm' : ''}">${esc(JENIS_KABAR[x.jenis] || 'Kegiatan')}</span>${esc(tanggal(x.tanggal))}</div>`;
+    const [u, ...lain] = kabar;
+    // Foto yang sudah jadi latar hero tidak diulang: kabar utama memakai foto berikutnya bila ada.
+    const fotoU = (u.foto || []).find(f => f !== fotoHero) || (u.foto || [])[0];
+    $('kabar').innerHTML = `<a class="kabar-utama${fotoU ? '' : ' polos'}" href="${href(u)}">
+        ${fotoU ? `<img src="${esc(fotoU)}" alt="${esc(u.judul)}" loading="lazy" decoding="async">` : ''}
+        <div class="isi">${meta(u)}<h3>${esc(u.judul)}</h3>${u.ringkasan ? `<p>${esc(u.ringkasan)}</p>` : ''}</div></a>`
+      + lain.map(x => `<a class="baris" href="${href(x)}"><div class="jempol">${x.foto?.length
+          ? `<img src="${esc(x.foto[0])}" alt="" loading="lazy" decoding="async">` : '<span aria-hidden="true">&#128247;</span>'}</div>
+        <div>${meta(x)}<h3>${esc(x.judul)}</h3></div></a>`).join('');
     $('bKabar').hidden = false;
   }
 
@@ -425,27 +673,35 @@ function gambar(d){
   // 3 atau lebih "nama pertama dkk."; tanpa persetujuan tampil nama: "Tim mahasiswa".
   const namaTim = xs => { xs = (xs || []).filter(Boolean);
     return !xs.length ? 'Tim mahasiswa' : xs.length === 1 ? xs[0] : xs.length === 2 ? `${xs[0]} dan ${xs[1]}` : `${xs[0]} dkk.`; };
-  // Prestasi mahasiswa terbaru (data.json prestasi): 3 terakhir menurut tahun dan bulan (pemilik 2026-11-16).
+  // Prestasi mahasiswa terbaru (data.json prestasi): 3 terakhir menurut tahun dan bulan (pemilik 2026-11-16), sebagai baris.
   const TINGKAT = { internasional: 'Internasional', nasional: 'Nasional', wilayah_lokal: 'Wilayah/lokal' };
   const pres = [...(d.prestasi || [])].sort((a, b) => (b.tahun || 0) - (a.tahun || 0)
     || (b.bulan || 0) - (a.bulan || 0)).slice(0, 3);
   if (pres.length) {
-    $('pres').innerHTML = pres.map(x => `<a class="kartu" href="prestasi.html">
-      ${x.foto?.length ? `<img src="${esc(x.foto[0])}" alt="Dokumentasi ${esc(x.kegiatan)}" loading="lazy">` : `<div class="tanpa-foto"><span aria-hidden="true">&#127942;</span>${esc(TINGKAT[x.tingkat] || 'Prestasi')}</div>`}
-      <div class="isi"><div class="meta">${x.foto?.length ? `<span class="tag${x.tingkat === 'internasional' ? ' int' : ''}">${esc(TINGKAT[x.tingkat] || x.tingkat || '')}</span>` : ''}${esc(x.tahun || '')}</div>
+    $('pres').innerHTML = pres.map(x => `<a class="baris" href="prestasi.html"><div class="jempol">${x.foto?.length
+        ? `<img src="${esc(x.foto[0])}" alt="" loading="lazy" decoding="async">` : '<span aria-hidden="true">&#127942;</span>'}</div>
+      <div><div class="meta"><span class="tag${x.tingkat === 'internasional' ? ' int' : ''}">${esc(TINGKAT[x.tingkat] || rapi(x.tingkat) || 'Prestasi')}</span>${esc(x.tahun || '')}</div>
       <h3>${esc(x.capaian || 'Prestasi')}</h3><div class="lomba">${esc(x.kegiatan)}</div>
       <div class="siapa">${esc(namaTim(x.mahasiswa))}</div></div></a>`).join('');
     $('bPres').hidden = false;
   }
+  $('bKP').hidden = !(kabar.length || pres.length);
 
   if (situs.karier?.length) { $('karier').innerHTML = situs.karier.map(x => `<li>${esc(x)}</li>`).join(''); $('kKarier').hidden = false; }
   // Laboratorium: profil dari tabel laboratorium (patch 82) bila ada, selain itu nama dari config.yaml.
-  const labs = (d.laboratorium || []).length ? d.laboratorium.map(x => `<li><a href="laboratorium.html#lab-${esc(x.id)}">${esc(x.nama)}</a></li>`)
+  const labs = (d.laboratorium || []).length ? d.laboratorium.map(x => `<li><a href="${esc(x.berkas || 'laboratorium.html#lab-' + x.id)}">${esc(x.nama)}</a></li>`)
     : (situs.laboratorium || []).map(x => `<li><a href="laboratorium.html">${esc(x)}</a></li>`);
   if (labs.length) { $('lab').innerHTML = labs.join(''); $('kLab').hidden = false; }
   $('bKarier').hidden = !(situs.karier?.length || labs.length);
   if (situs.berita) { $('lBerita').href = situs.berita; $('bBerita').hidden = false; }
 
+  // Ikon garis per kode bidang keahlian baku (pemilik 2026-12-07); kode lain = lingkaran.
+  const IKON_BIDANG = { ENR: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', LNG: '<path d="M5 20c0-9 6-15 15-15 0 9-6 15-15 15zM5 20l8-8"/>',
+    STR: '<path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-5h6v5M9 11h.01M15 11h.01"/>', MAT: '<path d="M12 3 3 8v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8"/>',
+    GEO: '<path d="M2 20 8 9l4 6 3-4 7 9zM2 20h20"/>', AIR: '<path d="M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11z"/>',
+    TRN: '<path d="M8 3 4 21M16 3l4 18M12 5v3M12 11v3M12 17v3"/>', MRK: '<path d="M4 15a8 8 0 0 1 16 0zM2 15h20M12 7V4M10 4h4"/>',
+    GMD: '<path d="M4 20h16M4 4v16M7 15l4-5 3 3 5-7"/>', BCN: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM12 8v5M12 16v.5"/>' };
+  const ikonBidang = k => `<svg viewBox="0 0 24 24">${IKON_BIDANG[k] || '<circle cx="12" cy="12" r="8"/>'}</svg>`;
   // Bidang keahlian dari topik baku yang dipilih dosen (kode topik -> bidang); tanpa jumlah dosen
   // karena belum semua dosen memilih topik (2026-11-16).
   const kb = d.keahlian_baku;
@@ -453,14 +709,39 @@ function gambar(d){
   const namaBidang = kb ? Object.fromEntries(kb.bidang.map(b => [b.kode, b])) : {};
   const bidangDosen = x => x.bidang_keahlian || [...new Set((x.topik_keahlian || []).map(k => bidangTopik[k]).filter(Boolean))]
     .map(k => namaBidang[k]?.nama).filter(Boolean).slice(0, 2).join(' · ');
+  // Pemilik 2026-12-07: tiap kartu menampilkan dosen yang MENCENTANG topik di bidang itu (bukan kelompok admin atau
+  // cocokan karya); semua bidang yang dicentang tampil (tanpa batas 8); klik membuka Peta topik tersaring ke bidang itu.
   if (kb) {
     const dipakai = {};
-    for (const x of d.dosen || []) for (const b of new Set((x.topik_keahlian || []).map(k => bidangTopik[k]).filter(Boolean))) dipakai[b] = (dipakai[b] || 0) + 1;
+    for (const x of d.dosen || []) for (const b of new Set((x.topik_keahlian || []).map(k => bidangTopik[k]).filter(Boolean)))
+      (dipakai[b] ||= []).push(x.nama);
     const bersih = s => String(s || '').replace(/\s*\([^)]*ditambahkan[^)]*\)/gi, '');
-    const xs = kb.bidang.filter(b => dipakai[b.kode]).sort((a, b) => dipakai[b.kode] - dipakai[a.kode]).slice(0, 8);
-    if (xs.length) {
-      $('bidang').innerHTML = xs.map(b => `<a class="kartu" href="${halamanAktif('keahlian.html') ? 'keahlian.html' : 'daftar.html?jenis=dosen'}">
-        <h3>${esc(b.nama)}</h3><p>${esc(bersih(b.cakupan))}</p></a>`).join('');
+    const xs = kb.bidang.filter(b => dipakai[b.kode]).sort((a, b) => dipakai[b.kode].length - dipakai[a.kode].length);
+    const tuju = b => halamanAktif('keahlian.html') ? `keahlian.html?tab=peta&bidang=${encodeURIComponent(b.kode)}` : 'daftar.html?jenis=dosen';
+    const tema = (situs.tema_bidang || []).map(t => ({ ...t, bidang: t.bidang.filter(x => namaBidang[x.kode]) })).filter(t => t.bidang.length);
+    if (tema.length) {
+      // Pemilik 2026-12-07: bidang disusun menurut visi-misi (config public_site.field_themes). Bidang tema tanpa dosen
+      // tetap tampil sebagai "Arah pengembangan"; bidang berdosen di luar tema masuk "Bidang lain".
+      const diTema = new Set(tema.flatMap(t => t.bidang.map(x => x.kode)));
+      const lain = xs.filter(b => !diTema.has(b.kode)).map(b => ({ kode: b.kode }));
+      if (lain.length) tema.push({ judul: 'Bidang lain', bidang: lain });
+      const kartu = x => { const b = namaBidang[x.kode], ds = (dipakai[x.kode] || []).sort((p, q) => p.localeCompare(q));
+        return `<a class="kartu b2" href="${tuju(b)}">${ds.length ? '' : '<span class="arah">Arah pengembangan</span>'}
+          <span class="ik-b" aria-hidden="true">${ikonBidang(x.kode)}</span>
+          <h3>${esc(b.nama)}</h3><p>${esc(bersih(b.cakupan))}</p>
+          ${x.kaitan ? `<div class="kait"><b>Penerapan di sektor energi:</b> ${esc(x.kaitan)}</div>` : ''}
+          ${ds.length ? `<p class="dsn">${esc(ds.join(', '))}</p>` : ''}</a>`; };
+      $('bidang').classList.remove('grid', 'g4', 'bidang');
+      $('bidang').innerHTML = tema.map((t, i) => `<div class="tema${i === 0 ? ' utama' : ''}">
+        <div class="tema-kepala"><h3>${esc(t.judul)}</h3>${t.visi ? `<p>${esc(t.visi)}</p>` : ''}</div>
+        <div class="grid ${t.bidang.length % 3 === 0 ? 'g3' : t.bidang.length <= 2 ? 'g2' : 'g4'} bidang">${t.bidang.map(kartu).join('')}</div></div>`).join('');
+      const visi = d.vmts?.ps?.visi;
+      if (visi) $('pBidang').textContent = 'Disusun mengikuti visi program studi: ' + visi;
+      $('bBidang').hidden = false;
+    } else if (xs.length) {
+      $('bidang').innerHTML = xs.map(b => `<a class="kartu" href="${tuju(b)}">
+        <h3>${esc(b.nama)}</h3><p>${esc(bersih(b.cakupan))}</p>
+        <p class="dsn">${esc(dipakai[b.kode].sort((p, q) => p.localeCompare(q)).join(', '))}</p></a>`).join('');
       $('bBidang').hidden = false;
     }
   }
@@ -500,10 +781,11 @@ function gambar(d){
       <p>${k ? `${k.cpl.length} capaian pembelajaran lulusan dan ${wajib.length} mata kuliah wajib (${sks} sks), ditambah mata kuliah pilihan.` : 'Kurikulum dan capaian pembelajaran lulusan.'}</p><span class="panah">Lihat kurikulum &rarr;</span></a>
     <a class="kartu" href="prestasi.html"><div class="ikon">${IKON.pres}</div><h3>Prestasi mahasiswa</h3>
       <p>${prestasi ? `${prestasi} prestasi mahasiswa yang telah diverifikasi program studi.` : 'Prestasi mahasiswa yang telah diverifikasi program studi.'}</p><span class="panah">Lihat prestasi &rarr;</span></a>`;
+  selang();
 }
 
 function pasangCari(D){
-  import('./cari.js?v=2026-11-25-65047c').then(m => {
+  import('./cari.js?v=a160da86').then(m => {
     const idx = m.indeksPublik(D, k => !(window.FITUR_MATI || []).includes(k));
     const kotak = $('cariUmum'), panel = $('hasilUmum');
     let aktif = -1;
@@ -530,6 +812,7 @@ function pasangCari(D){
   }).catch(() => { document.querySelector('.cari-umum')?.remove(); });
 }
 
+selang();
 muatPita();
 fetch('data.json', {cache: 'no-cache'})
   .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })

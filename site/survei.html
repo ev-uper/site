@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
 <style>
   /* Formulir survei bertahap (pemilik 2026-11-13: lebih rapi dan menarik, dwibahasa). Warna dari tema.css. */
   *{box-sizing:border-box}
@@ -80,6 +80,11 @@
   .msg.buruk{color:var(--merah)}
   .selesai{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--hijau);border-radius:10px;padding:18px;margin-top:24px}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="survei-kepuasan.js?v=15504a96">
+<link rel="modulepreload" href="butir-manual.js?v=9c507c4b">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/butir-manual.js?v=445a619d">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -89,7 +94,8 @@
   </div>
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip ditampilkan sebagai pesan, bukan halaman kosong.
 addEventListener('error', function (e) {
@@ -103,7 +109,7 @@ addEventListener('error', function (e) {
   document.body.insertBefore(d, document.body.firstChild);
 });
 </script>
-<script type="module" src="kotak-teks.js?v=2026-11-25-65047c"></script>
+<script type="module" src="kotak-teks.js?v=3f5e0029"></script>
 <script type="module">
 // Formulir survei untuk responden tanpa masuk akun (pemilik 2026-11-11; instal-lengkap.sql).
 // 2026-11-13 (pemilik): bertahap per bagian dengan progres, pilihan berbentuk tombol, dan dwibahasa
@@ -112,7 +118,7 @@ addEventListener('error', function (e) {
 // draf jawaban disimpan di perangkat ini sampai terkirim.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
 import { SKALA, SKALA_EN, labelKelompok, aktifQ, wajibQ, cekJawaban, teksQ, ketQ, opsiQ, ujungQ, labelBagian }
-  from './survei-kepuasan.js?v=2026-11-25-65047c';
+  from './survei-kepuasan.js?v=15504a96';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);

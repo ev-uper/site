@@ -1,7 +1,7 @@
 // Koordinator dan tim MK (158, pemilik 2026-11-23).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dosenPilihan, petaStatus, statusMK, peranDi, bebanDosen, usulanPadanan, mkSaya, luarProdi, ringkasKoordinasi } from '../../site/koordinator-mk.js';
+import { dosenPilihan, dosenKoordinator, petaStatus, statusMK, peranDi, bebanDosen, usulanPadanan, mkSaya, luarProdi, ringkasKoordinasi } from '../../site/koordinator-mk.js';
 
 const MK = [
   { kurikulum: 'K21', kode: '411', nama: 'Hidrologi', semester: 4, pengampu: ['A', 'B'], koordinator_nidn: 'A', aktif: true },
@@ -65,4 +65,12 @@ test('university/faculty courses: PIC role only, own counts, no equivalence sugg
   const padanan = [{ kurikulum_lama: 'K21', kode_lama: '411', kurikulum_baru: 'K26', kode_baru: '01102' }];
   assert.deepEqual(usulanPadanan([...MK, ...MKU], padanan, 'K26'), []);
   assert.deepEqual(mkSaya([...MK, ...MKU], 'B').map(m => [m.kode, m.peran]), [['CV202', 'tim'], ['411', 'tim'], ['F101', 'pic']]);
+});
+
+test('koordinator MK dan koordinator prodi MKU: hanya DTPS aktif (pemilik 2026-11-26)', () => {
+  const d = [{ nidn: '1', nama: 'Zed', kategori: 'tetap', dtps: true, aktif: true }, { nidn: '2', nama: 'Ana', kategori: 'tidak_tetap', aktif: true },
+    { nidn: '5', nama: 'Dita', kategori: 'tetap', dtps: false, aktif: true }, { nidn: '6', nama: 'Ind', kategori: 'industri', aktif: true },
+    { nidn: '7', nama: 'Bea', dtps: true, aktif: true }, { nidn: '4', nama: 'Off', kategori: 'tetap', dtps: true, aktif: false }];
+  assert.deepEqual(dosenKoordinator(d).map(x => x.nama), ['Bea', 'Zed']);
+  assert.deepEqual(dosenPilihan(d).map(x => x.nama), ['Ana', 'Bea', 'Dita', 'Ind', 'Zed']);   // tim: semua dosen aktif
 });

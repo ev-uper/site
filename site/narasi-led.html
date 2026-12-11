@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.6}
@@ -75,7 +75,49 @@
   .masuk input{width:100%;max-width:340px;padding:8px;margin:6px 0}
   .masuk button{padding:8px 14px}
 </style>
-<link rel="stylesheet" href="kepala.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="kepala.css?v=d6728011">
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="koordinator.js?v=297d7de1">
+<link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
+<link rel="modulepreload" href="data-lkps.js?v=0dfc0ced">
+<link rel="modulepreload" href="kelengkapan.js?v=1ac1fb6b">
+<link rel="modulepreload" href="led-isi.js?v=4b25cf94">
+<link rel="modulepreload" href="led-saran.js?v=eac1f8f6">
+<link rel="modulepreload" href="led-narasi.js?v=8532eeb0">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="bobot.js?v=5a460c17">
+<link rel="modulepreload" href="aksesibilitas.js?v=9e064f86">
+<link rel="modulepreload" href="pemicu-bangun.js?v=0a8cce59">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<link rel="modulepreload" href="beranda-kerja.js?v=fde2e4e7">
+<link rel="modulepreload" href="rps-integrasi.js?v=274ac3f9">
+<link rel="modulepreload" href="dosen-hitung.js?v=e9557bcc">
+<link rel="modulepreload" href="butir-manual.js?v=9c507c4b">
+<link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
+<link rel="modulepreload" href="butir-data.js?v=1200f2d8">
+<link rel="modulepreload" href="rencana-bukti.js?v=77125d79">
+<link rel="modulepreload" href="capaian-iku.js?v=ecc1dad4">
+<link rel="modulepreload" href="dokumen-instrumen.js?v=b440b487">
+<link rel="modulepreload" href="pustaka-dokumen.js?v=e123ad65">
+<link rel="modulepreload" href="profil-dosen.js?v=6f0ff5d0">
+<link rel="modulepreload" href="sitasi.js?v=71eefb0e">
+<link rel="modulepreload" href="led-modul.js?v=2c2dd604">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
+<link rel="modulepreload" href="rps.js?v=02f2b859">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/butir-manual.js?v=445a619d">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/unsur-butir.js?v=1c3e9bd4">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
+<link rel="modulepreload" href="iku-otomatis.js?v=8e668ac6">
+<link rel="modulepreload" href="instrumen/lam-teknik-s1/dokumen.js?v=29bfb75b">
+<link rel="modulepreload" href="tautan-privat.js?v=33709f7b">
+<link rel="modulepreload" href="sidik-berkas.js?v=d46cd1c6">
+<link rel="modulepreload" href="ujian.js?v=88f60e83">
+<link rel="modulepreload" href="sdm.js?v=f26b70d9">
+<link rel="modulepreload" href="lab.js?v=5c609717">
+<link rel="modulepreload" href="pemangku.js?v=5c2b222e">
+<link rel="modulepreload" href="tracer-skor.js?v=deb722cf">
+<!-- /muat-awal -->
 </head>
 <body>
 <div class="hero" role="region" aria-label="Pembuka halaman"><div class="hero-in">
@@ -85,7 +127,8 @@
 </div></div>
 <main class="wrap" id="isi"><p class="kosong">Memuat…</p></main>
 <div id="simpan" role="status"></div>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip (mis. modul lama dari cache bercampur dengan
 // halaman baru) ditampilkan sebagai pesan, bukan halaman kosong.
@@ -102,14 +145,14 @@ addEventListener('error', function (e) {
 </script>
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
-import { pasangMenu, bolehBuka } from './menu.js?v=2026-11-25-65047c';
-import { jabatanSaya } from './koordinator.js?v=2026-11-25-65047c';
-import { dosenLogin } from './dosen-login.js?v=2026-11-25-65047c';
-import { ambilDaftarLKPS } from './data-lkps.js?v=2026-11-25-65047c';
-import { konteksNarasi } from './kelengkapan.js?v=2026-11-25-65047c';
-import { namaTim, anggotaTim } from './led-isi.js?v=2026-11-25-65047c';
-import { saranIsian, masihKerangka } from './led-saran.js?v=2026-11-25-65047c';
-import { bagianNarasi, pisahKalimat, ambilNarasi, kunciTambahan, judulCocok, bagianSaya, pilihanAwal, bentrok, ambilPenugasan, penulisNarasi, calonTim, AWAL_ANGGOTA_TIM, geserTim } from './led-narasi.js?v=2026-11-25-65047c';
+import { pasangMenu, bolehBuka } from './menu.js?v=58d7d84a';
+import { jabatanSaya } from './koordinator.js?v=297d7de1';
+import { dosenLogin } from './dosen-login.js?v=bc5c6f3d';
+import { ambilDaftarLKPS } from './data-lkps.js?v=0dfc0ced';
+import { konteksNarasi } from './kelengkapan.js?v=1ac1fb6b';
+import { namaTim, anggotaTim } from './led-isi.js?v=4b25cf94';
+import { saranIsian, masihKerangka } from './led-saran.js?v=eac1f8f6';
+import { bagianNarasi, pisahKalimat, ambilNarasi, kunciTambahan, judulCocok, bagianSaya, pilihanAwal, bentrok, ambilPenugasan, penulisNarasi, calonTim, AWAL_ANGGOTA_TIM, geserTim } from './led-narasi.js?v=8532eeb0';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -395,7 +438,7 @@ async function mulai(){
     <p class="kosong">Fakta dan tautan dokumen terisi otomatis dari sistem. Tulis di kotak; isian tersimpan sendiri saat kursor
       pindah dan masuk draf LED saat diunduh dari halaman Skor. Klik <b>Saran kalimat</b> untuk memakai contoh, lalu ganti bagian [..]
       dengan fakta prodi: kotak kuning belum selesai dan [..] tampil merah di draf. Isian tetap ada untuk TS berikutnya.</p>
-    <div id="daftar">${kelompok.map((g, i) => `<details class="kel" data-kel="${g.id}"${i ? '' : ' open'}><summary><span>${esc(g.kelompok)}<span class="pj"></span></span> <small></small></summary>
+    <div id="daftar">${kelompok.map((g, i) => `<details class="kel" data-kel="${g.id}"${i ? '' : ' open'}><summary><h2 style="display:inline;font:inherit;color:inherit;margin:0"><span>${esc(g.kelompok)}<span class="pj"></span></span></h2> <small></small></summary>
       ${g.bagian.map(b => htmlBagian(b, n++)).join('')}</details>`).join('')}</div>`;
   document.querySelectorAll('textarea[data-kunci]').forEach(el => {
     el.value = ISI[el.dataset.kunci] || '';

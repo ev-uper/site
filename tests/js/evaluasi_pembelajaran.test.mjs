@@ -129,3 +129,16 @@ test('O1: tindak lanjut yang perlu tetapi belum ada masuk Tugas saya; GKM mendap
   assert.equal(gkm[0].judul, 'Pantau evaluasi pembelajaran');
   assert.match(gkm[0].rinci, /2 mata kuliah × dosen perlu tindak lanjut.*1 mata kuliah dengan CPL belum tercapai.*SI102/);
 });
+
+test('barisEvaluasiDariKelas: semua dosen kelas (team teaching, dosen luar), satu baris per MK dan dosen', async () => {
+  const { barisEvaluasiDariKelas } = await import('../../site/evaluasi-pembelajaran.js');
+  const mk = [{ kurikulum: 'K26', kode: '41302', nama: 'Fisika Dasar 1' }, { kurikulum: 'K26', kode: '01207', nama: 'Bahasa Inggris 1' }];
+  const kelas = [{ id: 1, kurikulum: 'K26', kode_mk: '41302', kelas: 'A' }, { id: 2, kurikulum: 'K26', kode_mk: '41302', kelas: 'B' },
+    { id: 3, kurikulum: 'K26', kode_mk: '01207', kelas: 'A' }, { id: 4, kurikulum: 'K26', kode_mk: 'si301', kelas: 'A' }];
+  const kd = [{ kelas_id: 1, dosen_id: 'a' }, { kelas_id: 1, dosen_id: 'luar' }, { kelas_id: 2, dosen_id: 'a' }, { kelas_id: 3, dosen_id: 'b' }];
+  const r = barisEvaluasiDariKelas({ ta: '2026/2027', sm: 'Ganjil', kelas, kd, mk, ada: new Set(['01207|b']) });
+  assert.deepEqual(r.baru, [
+    { tahun_akademik: '2026/2027', semester: 'Ganjil', kode_mk: '41302', nama_mk: 'Fisika Dasar 1', dosen_id: 'a' },
+    { tahun_akademik: '2026/2027', semester: 'Ganjil', kode_mk: '41302', nama_mk: 'Fisika Dasar 1', dosen_id: 'luar' }]);
+  assert.deepEqual([r.kelas, r.tanpaDosen], [4, ['si301 A']]);
+});

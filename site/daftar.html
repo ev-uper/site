@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tema.css?v=2026-11-25-65047c">
+<link rel="stylesheet" href="tema.css?v=9b11214c">
 <style>
   /* Daftar dosen, publikasi, penelitian, pengabdian (pemilik 2026-11-16): kerangka publik bersama, kartu
      dosen, lencana mutu publikasi (warna sama dengan kinerja.html), dikelompokkan per tahun. */
@@ -72,6 +72,13 @@
   .catatan{margin-top:26px;color:var(--muted);font-size:13px}
   @media(max-width:600px){.karya .e{flex-direction:column;gap:6px}.jml{margin-left:0;width:100%}}
 </style>
+<!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
+<link rel="modulepreload" href="kerangka.js?v=8a0108c5">
+<link rel="modulepreload" href="tautan-publikasi.js?v=f518b06a">
+<link rel="modulepreload" href="fitur.js?v=bd768121">
+<link rel="modulepreload" href="kunjungan-publik.js?v=40d00033">
+<link rel="modulepreload" href="kotak-teks.js?v=3f5e0029">
+<!-- /muat-awal -->
 </head>
 <body>
 <main id="utama">
@@ -83,7 +90,8 @@
   </div></div>
   <div class="isi" id="isi"></div>
 </main>
-<script src="config.js?v=2026-11-25-65047c"></script>
+<script src="config.js?v=8230285e"></script>
+<script src="galat.js?v=7ba07867"></script>
 <script>
 // Galat saat memuat skrip (mis. modul lama dari cache bercampur dengan
 // halaman baru) ditampilkan sebagai pesan, bukan halaman kosong.
@@ -99,8 +107,8 @@ addEventListener('error', function (e) {
 });
 </script>
 <script type="module">
-import { pasangKerangka, isiKerangka } from './kerangka.js?v=2026-11-25-65047c';
-import { urlPublikasi, aTautan, htmlDoi } from './tautan-publikasi.js?v=2026-11-25-65047c';   // judul dan DOI bisa diklik (pemilik 2026-11-24)
+import { pasangKerangka, isiKerangka } from './kerangka.js?v=8a0108c5';
+import { urlPublikasi, aTautan, htmlDoi } from './tautan-publikasi.js?v=f518b06a';   // judul dan DOI bisa diklik (pemilik 2026-11-24)
 
 const SINTA = window.PROFIL_SINTA || 'https://sinta.kemdiktisaintek.go.id/authors/profile/';
 const SCOPUS = window.PROFIL_SCOPUS || 'https://www.scopus.com/pages/authors/';
