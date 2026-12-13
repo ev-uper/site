@@ -2,11 +2,11 @@
 #  Pemeliharaan untuk repo publik (pemilik 2026-11-05). Tiga tugas:
 #   1. jaga-hidup: memanggil database tiap 3 hari agar proyek Supabase
 #                  gratis tidak ter-pause karena tidak ada aktivitas.
-#   2. cadangkan:  tiap hari (sejak 2026-11-23; panel Kesehatan sistem menunggu
-#                  cadangan tiap 26 jam), seluruh tabel di config.yaml menjadi
-#                  satu zip di folder cadangan Google Drive prodi. Juga tiap push
-#                  yang mengubah config.yaml atau berkas ini. Apps Script memindah
-#                  cadangan > 35 hari ke Sampah Drive, kecuali cadangan tanggal 01.
+#   2. cadangkan:  HANYA lewat Run workflow > cadangkan (pemilik 2026-12-13: cadangan
+#                  harian dan saat push dihentikan untuk prodi ini). Seluruh tabel di
+#                  config.yaml menjadi satu zip di folder cadangan Google Drive prodi.
+#                  Panel Kesehatan sistem akan menandai cadangan terlambat; itu akibat
+#                  keputusan ini, bukan galat.
 #   3. arsip:      tiap 1 September, arsip tahunan ke tempat yang sama. TIDAK
 #                  menghapus apa pun.
 #
@@ -15,9 +15,9 @@
 #  keduanya bisa dibuka siapa saja.
 #
 #  Tanda aktif: GitHub mematikan jadwal repo publik setelah 60 hari tanpa
-#  aktivitas. Karena situs terbit tanpa commit, cadangkan menulis satu baris
+#  aktivitas. Karena situs terbit tanpa commit, jaga-hidup menulis satu baris
 #  tanggal ke .github/aktivitas.txt tanggal 1 tiap bulan dan bila gagal (bukan
-#  tiap hari, supaya repo tidak penuh commit).
+#  tiap kali, supaya repo tidak penuh commit).
 #  Berkas itu hanya memuat tanggal dan status.
 # =====================================================================
 
@@ -25,14 +25,10 @@ name: Pemeliharaan basis data
 
 on:
   schedule:
-    - cron: '17 2 */3 * *'   # jaga-hidup: tiap 3 hari, 02:17 UTC
-    - cron: '40 18 * * *'    # cadangkan: tiap hari 18:40 UTC (01:40 WIB)
+    - cron: '17 2 */3 * *'   # jaga-hidup: tiap 3 hari, 02:17 UTC (tanggal 1, 4, ..., 31)
+    # Cadangan harian dan cadangan saat push dihentikan (pemilik 2026-12-13); cadangan hanya
+    # lewat Run workflow > cadangkan.
     - cron: '0 19 31 8 *'    # arsip: 31 Agustus 19:00 UTC = 1 September 02:00 WIB
-  push:                      # cadangkan: daftar tabel bisa berubah
-    branches: [main]
-    paths:
-      - 'config.yaml'
-      - '.github/workflows/pemeliharaan.yml'
   workflow_dispatch:
     inputs:
       tugas:
@@ -46,7 +42,10 @@ jobs:
   jaga-hidup:
     if: vars.NAMA_PRODI != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v5
       - name: Panggil database
         run: |
           kode=$(curl -s -o /dev/null -w "%{http_code}" \
@@ -58,6 +57,21 @@ jobs:
             echo "::error::Database tidak merespons dengan benar (HTTP $kode)."
             exit 1
           fi
+      - name: Tulis tanda aktif
+        # Dipindah dari cadangkan (pemilik 2026-12-13, cadangan harian dihentikan). Tanggal 1 tiap bulan,
+        # atau bila gagal: cukup untuk batas 60 hari GitHub yang mematikan jadwal repo publik.
+        if: always()
+        run: |
+          if [ "$(date -u +%d)" != "01" ] && [ "${{ job.status }}" = "success" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "Bukan tanggal 1: tanda aktif tidak ditulis."; exit 0
+          fi
+          echo "$(date -u +%Y-%m-%d) jaga-hidup: ${{ job.status }}" > .github/aktivitas.txt
+          git config user.name  "github-actions"
+          git config user.email "actions@github.com"
+          git add .github/aktivitas.txt
+          git diff --staged --quiet || git commit -m "Tanda aktif $(date -u +%Y-%m-%d)"
+          git pull --rebase
+          git push
       - name: Lapor kesehatan sistem
         # instal-lengkap.sql: panel Kesehatan sistem di Dasbor. Tidak pernah menggagalkan pekerjaan.
         if: always()
@@ -72,10 +86,11 @@ jobs:
             -d "{\"kunci\":\"jaga_hidup\",\"waktu\":\"$(date -u +%FT%TZ)\",\"ok\":${{ job.status == 'success' }},\"isi\":{}}"
 
   cadangkan:
-    if: vars.NAMA_PRODI != '' && (github.event.schedule == '40 18 * * *' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tugas == 'cadangkan'))
+    # Hanya dijalankan tangan (pemilik 2026-12-13): Actions > Pemeliharaan basis data > Run workflow > cadangkan.
+    if: vars.NAMA_PRODI != '' && github.event_name == 'workflow_dispatch' && inputs.tugas == 'cadangkan'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -104,21 +119,6 @@ jobs:
         env:
           CADANGAN_TOKEN: ${{ secrets.CADANGAN_TOKEN }}
         run: python supabase_archive.py send cadangan
-      - name: Tulis tanda aktif
-        # Tanggal 1 tiap bulan, atau bila gagal: cukup untuk batas 60 hari GitHub.
-        if: always()
-        run: |
-          rm -rf cadangan
-          if [ "$(date -u +%d)" != "01" ] && [ "${{ job.status }}" = "success" ] && [ "${{ github.event_name }}" = "schedule" ]; then
-            echo "Bukan tanggal 1: tanda aktif tidak ditulis."; exit 0
-          fi
-          echo "$(date -u +%Y-%m-%d) cadangan: ${{ job.status }}" > .github/aktivitas.txt
-          git config user.name  "github-actions"
-          git config user.email "actions@github.com"
-          git add .github/aktivitas.txt
-          git diff --staged --quiet || git commit -m "Tanda aktif $(date -u +%Y-%m-%d)"
-          git pull --rebase
-          git push
       - name: Lapor kesehatan sistem
         # instal-lengkap.sql: panel Kesehatan sistem di Dasbor. Tidak pernah menggagalkan pekerjaan.
         if: always()
