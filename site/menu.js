@@ -584,16 +584,18 @@ export async function pasangMenu(sb){
     if (e.key === '/' && !e.target.closest?.('input,textarea,select,[contenteditable]')) { e.preventDefault(); kotak.focus(); }
   });
   // Keluar otomatis khusus admin (pemilik 2026-11-20): komputer yang ditinggal atau tercuri sesinya tidak terbuka terus.
-  if (u.saya.peran === 'admin') pasangKeluarOtomatis(sb);
+  // Hanya bila config.js menyetelnya (Sipil); prodi lain tetap masuk sampai menekan Keluar (pemilik 2026-12-15).
+  if (u.saya.peran === 'admin' && KELUAR_OTOMATIS_JAM > 0) pasangKeluarOtomatis(sb);
   return u.saya;
 }
 
 // ---------- Keluar otomatis admin (pemilik 2026-11-20) ----------
 // Aktivitas (klik, ketik, gulir, sentuh) di tab ruang kerja mana pun dicatat di penyimpanan peramban; lewat
 // KELUAR_OTOMATIS_JAM tanpa aktivitas = keluar di perangkat ini saja, lalu ke ruang-kerja.html?habis=1.
-export const KELUAR_OTOMATIS_JAM = 2;   // default Claude 2026-11-20
+// Batasnya window.KELUAR_OTOMATIS_JAM di config.js; 0 atau tidak ada = tidak pernah keluar sendiri.
+export const KELUAR_OTOMATIS_JAM = Number(globalThis.KELUAR_OTOMATIS_JAM) || 0;
 export const perluKeluarOtomatis = (terakhir, kini = Date.now(), jam = KELUAR_OTOMATIS_JAM) =>
-  !!terakhir && kini - terakhir > jam * 3600e3;
+  jam > 0 && !!terakhir && kini - terakhir > jam * 3600e3;
 let keluarOtomatisTerpasang = false;
 function pasangKeluarOtomatis(sb){
   if (keluarOtomatisTerpasang) return;

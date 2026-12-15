@@ -60,6 +60,7 @@
   button.btn{font:inherit;font-size:13px;padding:7px 14px;border:1px solid var(--biru);
     background:var(--biru);color:#fff;cursor:pointer;border-radius:2px}
   button.btn.ghost{background:#fff;color:var(--biru)}
+  button.btn.bahaya{background:#fff;border-color:var(--merah);color:var(--merah);margin-left:auto}
   button.btn.kecil{font-size:12px;padding:3px 9px}
   button:disabled{opacity:.5;cursor:default}
   .msg{font-size:13px}
@@ -189,6 +190,7 @@ const KOLOM = 'id,nidn,nama,email,peran,pendidikan,jabatan,sinta_id,scopus_id,or
 
 // ADA_LKPS: kolom profil LKPS 4.a ada (supabase/instal-lengkap.sql).
 let AMPU = new Map(), SUMBER = new Map(), ADA_AMPU = false;   // 154: mengampu per tahun akademik
+let ADA_HAPUS = false; // 284: hapus dosen yang belum dipakai
 let ADA_PG = false;    // 275: pangkat/golongan (+ foto_url untuk CV)
 let ADA_155 = false;   // 155: kolom boleh_masuk + email boleh kosong
 let ADA_156 = false;   // 156: periode tugas belajar
@@ -261,10 +263,11 @@ async function mulai(){
 async function muat(){
   // Kecepatan (2026-12-03, tahap 2): daftar, kolom-kolom opsional, daftar KK, dan mengampu dibaca bersamaan (dulu berurutan).
   const kol = k => sb.from('dosen').select('id,' + k);
-  const [utama, alt, kq, tq, nq, uq, gq, tp, bm, pg] = await Promise.all([
+  const [utama, alt, kq, tq, nq, uq, gq, tp, bm, pg, hp] = await Promise.all([
     sb.from('dosen').select(KOLOM + ',' + KOLOM_PROFIL).order('nama'),
     kol('email_alternatif'), kol('kelompok_keahlian'), kol('tugas_belajar'), kol('nip'), kol('nuptk'), kol('nama_gelar'),
     kol('tugas_belajar_mulai,tugas_belajar_selesai'), kol('boleh_masuk'), kol('pangkat_golongan,foto_url'),
+    sb.rpc('dosen_terpakai', { p_dosen: SAYA.id }),
     KK === null && fetch('data.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : {}).then(d => d.situs?.kelompok_keahlian || []).catch(() => [])
       .then(x => { KK = x; }),
     muatAmpu()]);
@@ -307,6 +310,7 @@ async function muat(){
   ADA_155 = !bm.error;
   if (ADA_155) { const m = new Map((bm.data || []).map(x => [x.id, x.boleh_masuk])); DOSEN.forEach(d => { d.boleh_masuk = m.get(d.id) ?? true; }); }
   // Pangkat/golongan (275) dan foto profil (85) untuk CV: kolom opsional.
+  ADA_HAPUS = !hp.error && Array.isArray(hp.data);   // 284: tombol Hapus (situs latihan menjawab null)
   ADA_PG = !pg.error;
   if (ADA_PG) { const m = new Map((pg.data || []).map(x => [x.id, x])); DOSEN.forEach(d => { const x = m.get(d.id); d.pangkat_golongan = x?.pangkat_golongan ?? null; d.foto_url = x?.foto_url ?? null; }); }
   gambarDaftar();
@@ -478,7 +482,8 @@ function isiForm(d){
       </div>
       ${formLKPS(r)}</details>` : ''}
     <div class="aksi"><button class="btn" id="simpan">${d ? 'Simpan perubahan' : 'Tambah'}</button>
-      ${d ? '<button class="btn ghost" id="batal">Batal</button>' : ''}<span class="msg" id="pesan"></span></div>`;
+      ${d ? '<button class="btn ghost" id="batal">Batal</button>' : ''}<span class="msg" id="pesan"></span>
+      ${d && !diriSendiri && ADA_HAPUS ? '<button type="button" class="btn bahaya" id="hapus" title="Untuk salah input; ditolak bila datanya sudah dipakai">Hapus</button>' : ''}</div><div id="hapusKet"></div>`;
   // Kelompok saling meniadakan (pemilik 2026-11-10): satu dicentang, sisanya terkunci.
   const sinkronDtps = () => {
     const asesor = PERAN_BUKAN_DTPS.includes($('f_peran').value);
@@ -507,6 +512,42 @@ function isiForm(d){
   if (ADA_LKPS) pasangEditor($('form'));
   $('simpan').onclick = simpan;
   if (d) $('batal').onclick = tutupPanel;
+  if ($('hapus')) $('hapus').onclick = () => hapus(d);
+}
+
+// Hapus dosen (patch 284, pemilik 2026-12-15): hanya yang belum dipakai data mana pun; databasenya yang memutuskan.
+// Yang sudah dipakai: tampilkan di mana, dan arahkan ke nonaktif. Tombolnya muncul hanya bila patch 284 sudah dijalankan
+// di Supabase prodi itu (pemilik 2026-12-15: Sipil tetap seperti biasa).
+const NAMA_TABEL = { karya: 'karya', karya_penulis: 'penulis karya', karya_bukti: 'bukti karya', kelas_dosen: 'kelas yang diampu',
+  kelas_pertemuan: 'jurnal kelas', dosen_ampu_ts: 'centang mengampu', hibah_ajuan: 'hibah', hibah_tim: 'tim hibah',
+  ref_mata_kuliah: 'koordinator MK', mk_koordinator_semester: 'koordinator MK per semester', koordinator: 'jabatan koordinator',
+  mk_rps: 'pengesahan RPS', mk_rps_pengesahan: 'riwayat pengesahan RPS', mk_rps_review: 'review RPS', led_tim: 'tim LED',
+  led_penugasan: 'penugasan narasi LED', lkps_bkd: 'BKD', lkps_bimbingan_utama: 'bimbingan utama', ajuan_ubah: 'ajuan profil',
+  ajuan_hapus: 'ajuan hapus', ajuan_bkd: 'ajuan BKD', ajuan_prestasi: 'ajuan prestasi', target_dosen: 'target dosen',
+  rapat: 'rapat', rapat_peserta: 'peserta rapat', rapat_tindak: 'tindak lanjut rapat', pengajuan_mahasiswa: 'pengajuan mahasiswa',
+  cpl_kelas: 'kelas CPL', ttd_spesimen: 'spesimen tanda tangan', pengelola_prodi: 'pengelola prodi', laboratorium: 'kepala laboratorium' };
+async function hapus(d){
+  const b = $('hapus'), ket = $('hapusKet');
+  b.disabled = true; ket.innerHTML = ''; tulis('', 'Memeriksa data…');
+  const pakai = await sb.rpc('dosen_terpakai', { p_dosen: d.id });
+  if (pakai.error) {
+    b.disabled = false;
+    return tulis('buruk', 'Gagal memeriksa: ' + pakai.error.message);
+  }
+  if (pakai.data.length) {
+    const per = new Map();
+    pakai.data.forEach(x => { const n = NAMA_TABEL[x.tabel] || x.tabel; per.set(n, (per.get(n) || 0) + Number(x.jumlah)); });
+    tulis('buruk', 'Tidak bisa dihapus: datanya sudah dipakai.');
+    ket.innerHTML = `<p class="ket peringatan">${esc(d.nama)} tercatat di: ${[...per].map(([n, j]) => `${esc(n)} (${j})`).join(', ')}.
+      Lepas centang <b>Aktif</b> lalu simpan: ia tidak bisa masuk dan tidak dihitung, datanya tetap utuh.</p>`;
+    return;
+  }
+  if (!confirm(`Hapus ${d.nama} (${d.nidn}) dari daftar? Tidak bisa dibatalkan.`)) { b.disabled = false; return tulis('', ''); }
+  const { data, error } = await sb.rpc('hapus_dosen', { p_dosen: d.id });
+  if (error) { b.disabled = false; return tulis('buruk', 'Gagal menghapus: ' + error.message); }
+  tutupPanel();
+  await muat();
+  tulis('ok', `${data} dihapus.`);
 }
 
 async function simpan(){
