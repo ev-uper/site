@@ -52,6 +52,7 @@
 <!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
 <link rel="modulepreload" href="koordinator.js?v=297d7de1">
 <link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="dosen-hitung.js?v=c9911183">
 <link rel="modulepreload" href="evaluasi-pembelajaran.js?v=31901a2f">
 <link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
 <link rel="modulepreload" href="fitur.js?v=bd768121">
@@ -92,6 +93,7 @@ addEventListener('error', function (e) {
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
 import { bolehMutu } from './koordinator.js?v=297d7de1';
 import { gerbang } from './menu.js?v=58d7d84a';
+import { pilihanDosen } from './dosen-hitung.js?v=c9911183';
 import { SEMESTER, AMBANG_BAWAAN, RPS, STATUS_TINDAK, angka, semesterKini, urutSemester, bacaTempelEDOM, cplPerMK, statusEvaluasi, rekapSemester,
   barisEvaluasiDariKelas }
   from './evaluasi-pembelajaran.js?v=31901a2f';
@@ -184,7 +186,7 @@ function htmlBuka(e, st, tindak){
         <label>Masalah<textarea id="tMasalah">${esc(st.alasan.join('; '))}</textarea></label>
         <label>Penyebab (akar masalah)<textarea id="tPenyebab"></textarea></label>
         <label>Rencana perbaikan<textarea id="tRencana"></textarea></label>
-        <label>Penanggung jawab<select id="tPj">${D.dosen.filter(d => d.aktif !== false && d.peran !== 'asesor').map(d => `<option value="${d.id}"${d.id === e.dosen_id ? ' selected' : ''}>${esc(d.nama)}</option>`).join('')}</select></label>
+        <label>Penanggung jawab<select id="tPj">${pilihanDosen(D.dosen, [e.dosen_id]).map(d => `<option value="${d.id}"${d.id === e.dosen_id ? ' selected' : ''}>${esc(d.nama)}</option>`).join('')}</select></label>
         <label>Tenggat<input type="date" id="tTenggat"></label>
         <label>Standar SPMI terkait (pilihan)<select id="tStandar"><option value="">—</option>${D.standar.map(s => `<option value="${s.id}">${esc(s.kode)} · ${esc(String(s.pernyataan).slice(0, 60))}</option>`).join('')}</select></label>
       </div><p><button class="b utama" id="tSimpan">Simpan tindak lanjut</button><span class="msg" id="tMsg"></span></p></details>` : ''}
@@ -404,7 +406,7 @@ function unduhCSV(){
 async function muat(){
   const baca = q => q.then(r => ({ data: r.error ? [] : (r.data || []), error: r.error }), e => ({ data: [], error: e }));
   const [ds, ev, td, rk, am, rp, st] = await Promise.all([
-    baca(sb.from('dosen').select('id,nama,email,nidn,peran,aktif').order('nama')),
+    baca(sb.from('dosen').select('id,nama,email,nidn,peran,aktif,dtps').order('nama')),
     baca(sb.from('evaluasi_mk').select('*')),
     baca(sb.from('evaluasi_tindak').select('*,evaluasi_mk(kode_mk,nama_mk,tahun_akademik,semester)').order('id')),
     baca(sb.from('cpl_ringkasan').select('data').order('diunggah', { ascending: false }).limit(1)),

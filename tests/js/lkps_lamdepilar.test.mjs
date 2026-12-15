@@ -193,7 +193,8 @@ test('P.1.3-P.1.7 from site data; overflow never overwrites the next table', () 
   const buktiKarya = [{ karya_id: 7, jenis: 'sk', url: 'https://contoh.uji/st' }, { karya_id: 7, jenis: 'foto', url: 'https://contoh.uji/f' }];
   const tendik = [{ nama: 'Laboran A', pendidikan: 'd3', jabatan: 'laboran', unit_kerja: 'prodi', sertifikat: 'K3' },
     { nama: 'Lama', aktif: false }];
-  const C4 = { ...C, daftar: { ...C.daftar, dosen, mk, bkd, karya, buktiKarya, tendik } };
+  const C4 = { ...C, daftar: { ...C.daftar, dosen, mk, bkd, karya, buktiKarya, tendik,
+    ampu: { kelas: [], kd: [], manual: dosen.map(d => ({ dosen_id: d.id, tahun_akademik: '2025/2026' })) } } };   // non-DTPS dicentang (2026-12-16)
   const peta = petaLKPSLamdepilar(C4);
   const semua = Object.fromEntries(Object.values(lembar).map(p => [p, zip[p]()]));
   const h = isiLembar(semua, lembar, contoh, peta);
@@ -439,8 +440,9 @@ test('tanpaCalcChain removes only the calcChain relationship and content type', 
 
 test('P.1.5 practitioners are listed for non-Magister programmes (Diploma/Sarjana Terapan)', () => {
   const dosen = [{ id: 'c', nidn: '0003', nama: 'Praktisi', kategori: 'industri', peran: 'dosen', aktif: true, pendidikan: 'S2', perusahaan: 'PT Air' }];
-  const peta = petaLKPSLamdepilar({ ...C, jenjang: 'Sarjana Terapan', daftar: { ...C.daftar, dosen, mk: [] } });
+  const ampu = { kelas: [], kd: [], manual: [{ dosen_id: 'c', tahun_akademik: '2025/2026' }] };
+  const peta = petaLKPSLamdepilar({ ...C, jenjang: 'Sarjana Terapan', daftar: { ...C.daftar, dosen, ampu, mk: [] } });
   assert.equal(peta['P.1'].C66, 'Praktisi');
   assert.equal(peta['P.1'].E66, 'PT Air');
-  assert.equal(petaLKPSLamdepilar({ ...C, daftar: { ...C.daftar, dosen, mk: [] } })['P.1'].C66, undefined, 'Magister: empty');
+  assert.equal(petaLKPSLamdepilar({ ...C, daftar: { ...C.daftar, dosen, ampu, mk: [] } })['P.1'].C66, undefined, 'Magister: empty');
 });

@@ -112,7 +112,8 @@ export function loadFormulas() {
   // MK_DATA, DANA_PRODI, MHS_TA: Data prodi for butir 9, 18, 19; null = not loaded.
   const ctx = vm.createContext({ KARTU: null, HARI: null, D: null, TS: null, PENG: {}, DANA: [], P_DATA: null, KARYA_SITASI: null,
     MK_DATA: null, DANA_PRODI: null, MHS_TA: null, DOSEN_KAT: null, PETA_JALAN: null, UNSUR_BUKTI: null, TINJAU: null,
-    AMPU: new Map(), hitungTS, ampuPerTA,   // 154: mengampu per TA (kosong = syarat mengampu tidak diterapkan)
+    AMPU: Object.assign(new Map(), { manual: { get: () => ({ has: () => true }) } }), hitungTS, ampuPerTA,   // semua non-DTPS dianggap sudah dicentang (2026-12-16)
+      // 154: mengampu per TA (kosong = syarat mengampu tidak diterapkan)
     tkKepuasan, cekPitaWT, adaTingkat, sesuaiTracer, karya4i, tautanPengutip, UNSUR, hitungUnsur, skorKunci, KUNCI_UNSUR, UNSUR_BUTIR, unsurAda, BUTIR_MANUAL, bobotButir });
   vm.runInContext(code, ctx, { filename: 'skor.html (extracted)' });
   // Same wiring as skor.html: page state read at each call, helpers looked up in
@@ -131,7 +132,7 @@ export function loadFormulas() {
   // fn(...args) (args as in render() of skor.html, e.g. butirDana(9, ...)).
   ctx.run = (name, state, ...args) => {
     Object.assign(ctx, { KARTU: null, HARI: null, PENG: {}, DANA: [], KARYA_SITASI: null, MK_DATA: null, DANA_PRODI: null, MHS_TA: null,
-      DOSEN_KAT: null, PETA_JALAN: null, UNSUR_BUKTI: null, TINJAU: null, AMPU: new Map(), ...state });
+      DOSEN_KAT: null, PETA_JALAN: null, UNSUR_BUKTI: null, TINJAU: null, AMPU: Object.assign(new Map(), { manual: { get: () => ({ has: () => true }) } }), ...state });
     return ctx[name](...args);
   };
   return ctx;

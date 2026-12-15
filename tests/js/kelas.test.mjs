@@ -153,7 +153,10 @@ test('rekap DTPS/DT/DTT per semester: golongan, sks porsi, dihitung sama dengan 
     { id: 'c', nama: 'Rudi Hartono', nidn: 'LUAR-1A2B3C4D', kategori: 'tidak_tetap', peran: 'dosen' },
     { id: 't', nama: 'Tono', nidn: '004', dtps: true, kategori: 'tetap', peran: 'dosen', tugas_belajar: 'S3', tugas_belajar_mulai: '2026-01-01' },
     { id: 'x', nama: 'Tidak Mengajar', nidn: '005', dtps: true, kategori: 'tetap', peran: 'dosen' }];
-  const r = rekapGolonganTA({ ta: '2026/2027', kelas, kd, mk, dosen });
+  // Tanpa centang manual non-DTPS tidak dihitung (pemilik 2026-12-16); dengan centang: DT dan DTT.
+  assert.deepEqual(rekapGolonganTA({ ta: '2026/2027', kelas, kd, mk, dosen }).baris.map(b => b.dihitung), ['DTPS', '', '', '']);
+  const manual = ['b', 'c'].map(dosen_id => ({ dosen_id, tahun_akademik: '2026/2027' }));
+  const r = rekapGolonganTA({ ta: '2026/2027', kelas, kd, mk, dosen, manual });
   assert.deepEqual(r.baris.map(b => [b.nama, b.kelompok, b.dihitung]), [['Zainal', 'dtps', 'DTPS'], ['Budi Santoso', 'dt', 'DT'], ['Tono', 'tb', ''], ['Rudi Hartono', 'dtt', 'DTT']]);
   const z = r.baris[0];
   assert.deepEqual([z.Ganjil, z.Genap], [{ kelas: 1, sks: 2 }, { kelas: 1, sks: 1.5 }]);

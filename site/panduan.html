@@ -435,7 +435,7 @@
       <li><b>Draf SK pengajaran</b> menyusun SK semester itu dari daftar kelas (semua kurikulum, termasuk dosen luar DTPS) beserta lampiran tabel
         dosen, mata kuliah, kelas, dan sks; lanjutkan di Surat dan SK.</li>
       <li><b>Rekap DTPS, DT, dan DTT</b> (bagian bawah): jumlah dosen, kelas, dan sks per golongan untuk Ganjil dan Genap, rincian per dosen, dan
-        NDTPS/NDT/NDTT dengan aturan yang sama dengan Kelola dosen dan Skor. <b>Unduh CSV rekap</b> untuk LKPS.</li>
+        NDTPS/NDT/NDTT dengan aturan yang sama dengan Kelola dosen dan Skor (non-DTPS dihitung bila dicentang di Kelola dosen). <b>Unduh CSV rekap</b> untuk LKPS.</li>
       <li><b>Beban per dosen</b> (bagian bawah halaman yang sama): sks mengajar = sks MK × bagian dosen di kelas itu (menurut jumlah pertemuan bila
         semua dosen kelas itu mengisinya, selain itu dibagi rata), ditambah bimbingan KP, TA, menguji, dan lomba per tahun akademik.
         <b>Unduh CSV beban</b> untuk rapat. Belum ada batas sks atau konversi bimbingan ke sks.</li>
@@ -696,6 +696,11 @@
       <li>Peran: <span class="tbl">dosen</span> mengisi karya; <span class="tbl">admin</span> semua halaman;
         <span class="tbl">pimpinan</span> melihat skor dan rincian per dosen; <span class="tbl">asesor</span> hanya melihat.</li>
       <li><b>Aktif</b> = boleh masuk situs. <b>DTPS</b> = dihitung sebagai dosen tetap prodi (pembagi NDTPS). Dosen yang pindah dinonaktifkan. Tombol <b>Hapus</b> (bila tersedia) hanya untuk salah input: situs menolak bila datanya sudah dipakai.</li>
+      <li><b>Dosen non-DTPS diinput manual</b>: DTPS yang mengampu masuk LKPS, LED, dan Skor otomatis. Dosen non-DTPS (DT prodi lain, DTT, industri)
+        masuk hanya bila Anda mencentang <b>masuk LKPS</b> di kolom Mengampu untuk TS itu, walaupun sudah punya kelas. Halaman ini menyebut nama yang
+        punya kelas tetapi belum dicentang; periksa sebelum LKPS dibuat.</li>
+      <li><b>Pilihan nama di formulir</b> (surat, rapat, hibah, penguji, dan lainnya) hanya memuat DTPS. Nama lain diketik di isian nama
+        lain; untuk SK, dosen non-DTPS dan staf ada di lipatan <b>Di luar DTPS</b>.</li>
       <li><b>Ajuan perubahan profil</b> dari dosen diputuskan di halaman <b>Verifikasi</b>, tab Profil dosen.</li>
       <li><b>Profil untuk LKPS (Tabel 4.a)</b> pada formulir ubah: <b>kategori dosen</b> (Dosen Tetap, Dosen Tidak Tetap,
         Dosen Industri; kosong untuk staf dan asesor) dan dua penilaian prodi: sesuai kompetensi inti PS, dan

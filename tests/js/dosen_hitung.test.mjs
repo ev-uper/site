@@ -1,7 +1,7 @@
 // Pengelompokan dosen dan hitungan akreditasi per TS (patch 154, pemilik 2026-11-22).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kelompokDosen, ampuPerTA, statusTS, hitungTS, sedangTB, batasTA, tbLewat, calonTA } from '../../site/dosen-hitung.js';
+import { kelompokDosen, ampuPerTA, statusTS, hitungTS, sedangTB, batasTA, tbLewat, calonTA, pilihanDosen, dosenTS } from '../../site/dosen-hitung.js';
 
 const DOSEN = [
   { id: 'a', nama: 'DTPS Mengajar', kategori: 'tetap', dtps: true, peran: 'dosen', aktif: true },
@@ -19,7 +19,8 @@ const DOSEN = [
 const AMPU = ampuPerTA({
   kelas: [{ id: 1, tahun_akademik: '2026/2027' }, { id: 2, tahun_akademik: '2026/2027' }, { id: 3, tahun_akademik: '2025/2026' }],
   kd: [{ kelas_id: 1, dosen_id: 'a' }, { kelas_id: 2, dosen_id: 'c' }, { kelas_id: 2, dosen_id: 'f' }, { kelas_id: 3, dosen_id: 'b' }],
-  manual: [{ dosen_id: 'j', tahun_akademik: '2026/2027' }, { dosen_id: 'k', tahun_akademik: '2026/2027' }],
+  manual: [{ dosen_id: 'j', tahun_akademik: '2026/2027' }, { dosen_id: 'k', tahun_akademik: '2026/2027' },
+    { dosen_id: 'c', tahun_akademik: '2026/2027' }, { dosen_id: 'f', tahun_akademik: '2026/2027' }],   // non-DTPS: wajib centang (2026-12-16)
 });
 
 test('groups: DTPS, DT, study leave, DTT, industry, staff, leader, assessor, old DTPS without category', () => {
@@ -42,13 +43,13 @@ test('counted on TS only when teaching; reasons for the others', () => {
   assert.equal(st('k').alasan, 'tidak aktif');
   const h = hitungTS(DOSEN, '2026/2027', AMPU);
   assert.deepEqual([h.ndtps, h.ndt, h.ndtt, h.industri, h.diterapkan], [2, 3, 1, 1, true]);   // a, j | a, c, j | f
-  assert.deepEqual(h.tidakMengampu, ['DTPS Tidak Mengajar', 'DTT']);
+  assert.deepEqual(h.tidakMengampu, ['DTPS Tidak Mengajar']);
 });
 
 test('safeguard: a TS without any teaching data does not apply the teaching rule', () => {
   const h = hitungTS(DOSEN, '2027/2028', AMPU);
   assert.equal(h.diterapkan, false);
-  assert.deepEqual([h.ndtps, h.ndt, h.ndtt], [3, 4, 2]);   // a, b, j | + c | e, f
+  assert.deepEqual([h.ndtps, h.ndt, h.ndtt], [3, 3, 0]);   // a, b, j; non-DTPS tetap harus dicentang (2026-12-16)
   assert.equal(statusTS(DOSEN[1], '2027/2028', AMPU).alasan, '');
 });
 
@@ -89,8 +90,8 @@ test('dosenTS: DT not teaching on TS and study leave are out of 4.a; staff never
   const ampu = { kelas: [{ id: 1, tahun_akademik: '2025/2026' }], kd: [{ kelas_id: 1, dosen_id: 'a' }], manual: [] };
   const h = dosenTS(ds, '2025/2026', ampuPerTA(ampu));
   assert.deepEqual([h.dtps.map(d => d.id), h.hitung.map(d => d.id)], [['a'], ['a']]);
-  // TS lain tanpa data mengampu: pengaman, Ari dihitung DT; Tina tetap tugas belajar
-  assert.deepEqual(dosenTS(ds, '2024/2025', ampuPerTA(ampu)).hitung.map(d => d.id), ['a', 'r']);
+  // TS lain tanpa data mengampu: pengaman hanya untuk DTPS; Ari (non-DTPS) harus dicentang (2026-12-16)
+  assert.deepEqual(dosenTS(ds, '2024/2025', ampuPerTA(ampu)).hitung.map(d => d.id), ['a']);
   const L = petaDaftar({ ts: 2026, prodi: 'Uji', D: { akreditasi: {} }, daftar: { dosen: ds, ampu } });
   assert.deepEqual([L['4a'].B14, L['4a'].B15], ['Adi', undefined]);
 });
@@ -106,4 +107,39 @@ test('calonTA: DTPS atau berperan dosen, tanpa pimpinan non-DTPS dan tanpa yang 
   assert.equal(calonTA(tb, h), false);
   assert.equal(calonTA({ ...tb, tugas_belajar_selesai: '2026-10-01' }, h), true);       // sudah kembali
   assert.equal(calonTA({ ...tb, tugas_belajar_mulai: '2027-01-01' }, h), true);         // belum berangkat
+});
+
+// Pemilik 2026-12-16: "telusuri seluruh DTPS, non dtps diinput manual ya".
+test('non-DTPS yang punya kelas masuk LKPS hanya bila dicentang manual; DTPS otomatis', async () => {
+  const { petaDaftar } = await import('../../site/lkps.js');
+  const ds = [{ id: 'a', nama: 'Adi', nidn: '1', kategori: 'tetap', dtps: true, aktif: true, peran: 'dosen' },
+    { id: 'l', nama: 'Luar', nidn: 'LUAR-1', kategori: 'tetap', dtps: false, aktif: true, peran: 'dosen' },
+    { id: 't', nama: 'Tamu', nidn: 'LUAR-2', kategori: 'tidak_tetap', dtps: false, aktif: true, peran: 'dosen' }];
+  const ta = '2026/2027', kelas = [{ id: 1, tahun_akademik: ta }], kd = ['a', 'l', 't'].map(dosen_id => ({ kelas_id: 1, dosen_id }));
+  const nama4a = ampu => { const L = petaDaftar({ ts: 2027, prodi: 'Uji', D: { akreditasi: {} }, daftar: { dosen: ds, ampu } }); return [L['4a'].B14, L['4a'].B15, L['4a'].B16]; };
+  const h = hitungTS(ds, ta, ampuPerTA({ kelas, kd }));
+  assert.deepEqual([h.ndtps, h.ndt, h.ndtt, h.belumDicentang], [1, 1, 0, ['Luar', 'Tamu']]);
+  assert.deepEqual(nama4a({ kelas, kd, manual: [] }), ['Adi', undefined, undefined]);
+  assert.deepEqual(nama4a({ kelas, kd, manual: [{ dosen_id: 'l', tahun_akademik: ta }] }), ['Adi', 'Luar', undefined]);
+  // Centang TS lain tidak berlaku.
+  assert.equal(dosenTS(ds, ta, ampuPerTA({ kelas, kd, manual: [{ dosen_id: 'l', tahun_akademik: '2025/2026' }] })).hitung.length, 1);
+});
+
+test('pilihanDosen: DTPS aktif saja; yang sudah tercatat tetap tampil; calonTA tanpa non-DTPS', () => {
+  assert.deepEqual(pilihanDosen(DOSEN).map(d => d.id), ['a', 'b', 'j']);
+  assert.deepEqual(pilihanDosen(DOSEN, ['g', null]).map(d => d.id), ['a', 'b', 'g', 'j']);
+  assert.equal(calonTA({ nidn: 'LUAR-1', peran: 'dosen', dtps: false }), false);
+});
+
+// Daftar centang/pilihan nama tidak boleh kembali memuat semua akun.
+test('formulir memakai pilihanDosen, dan kolom dtps ikut dibaca', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const f of ['surat', 'rapat', 'ujian', 'forum-pemangku', 'kelola-karier', 'evaluasi-pembelajaran', 'rencana-pengembangan', 'hibah', 'rps',
+    'jadwal-berhalangan', 'data-prodi']) {
+    const h = readFileSync(new URL(`../../site/${f}.html`, import.meta.url), 'utf8');
+    assert.match(h, /import \{[^}]*pilihanDosen[^}]*\} from '\.\/dosen-hitung\.js/, f);
+    assert.ok((h.match(/pilihanDosen\(/g) || []).length >= 1, f);
+    assert.doesNotMatch(h, /\$\{DOSEN\.map\(d => `<(label|option)/, f);
+    assert.match(h, /from\('dosen'\)\.select\((kolomDosen|'[^']*\bdtps\b[^']*')\)/, f);
+  }
 });

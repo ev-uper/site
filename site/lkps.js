@@ -185,7 +185,7 @@ export function petaDaftar(C){
   const urut = (a, b) => (a.tahun - b.tahun) || String(a.judul).localeCompare(String(b.judul));
 
   // 4.a profil dosen: yang DIHITUNG pada TS laporan (pemilik 2026-11-22, dosen-hitung.js = Kelola dosen dan Skor):
-  // DTPS, DT, dan DTT/industri yang aktif dan mengampu MK prodi pada TS; tugas belajar yang beririsan dengan TS, staf,
+  // DTPS yang aktif dan mengampu MK prodi pada TS; non-DTPS hanya yang dicentang manual di Kelola dosen (2026-12-16); tugas belajar yang beririsan dengan TS, staf,
   // pimpinan bukan dosen, dan asesor tidak. Nama di sini = daftar ValidDosen di lembar lain (4.h, 4.i memakai DTPS
   // ini). Kolom E-P, R, S dari profil-dosen.js (supabase/instal-lengkap.sql); "V" hanya bila admin menilai.
   const diTS = dosenTS(X.dosen || [], `${ts - 1}/${ts}`, ampuPerTA(X.ampu || {}));
@@ -517,7 +517,7 @@ export function petaDaftar(C){
   // relevan dengan bidang prodi (tidak ditandai di luar visi), dengan sitasi yang
   // DITERIMA dalam 3 tahun terakhir > 0; tahun terbit bebas (pemilik 2026-11-04).
   // Nama DTPS = penulis prodi utama, harus ada di 4.a.
-  const namaDTPS = new Set(profil.map(d => d.nama));
+  const namaDTPS = new Set(dtps.map(d => d.nama));
   const penulisDTPS = k => {
     const p = (k.karya_penulis || []).filter(x => x.dosen && namaDTPS.has(x.dosen.nama));
     const u = p.find(x => x.peran === 'penulis_pertama' || x.peran === 'ketua') || p.find(x => x.korespondensi) || p[0];

@@ -48,6 +48,7 @@
 </style>
 <!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
 <link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="dosen-hitung.js?v=c9911183">
 <link rel="modulepreload" href="keahlian.js?v=68d12504">
 <link rel="modulepreload" href="masa-berlaku.js?v=427e7f42">
 <link rel="modulepreload" href="hibah.js?v=dc98cec3">
@@ -97,6 +98,7 @@ addEventListener('error', function (e) {
 // karya berstatus draf dengan tim sebagai penulis (instal-lengkap.sql).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
 import { gerbang } from './menu.js?v=58d7d84a';
+import { pilihanDosen } from './dosen-hitung.js?v=c9911183';
 import { profilKeahlian, cariPakar, normal, daftarBaku } from './keahlian.js?v=68d12504';
 import { selisihHari } from './masa-berlaku.js?v=427e7f42';
 import { STATUS, KATEGORI, juta, tglID, teksHari, tenggatBerikut, timUrut, panggilanTerbuka, karyaDariHibah, judulNorm, HARI_PENGINGAT } from './hibah.js?v=dc98cec3';
@@ -253,14 +255,14 @@ function htmlForm(a){
     </div>
     <h3>Tim</h3>
     <div class="grid"><label>Ketua *<select id="f_ketua"><option value="">—</option>
-      ${DOSEN.map(d => `<option value="${d.id}" ${d.id === ketua ? 'selected' : ''}>${esc(d.nama)}</option>`).join('')}</select></label></div>
+      ${pilihanDosen(DOSEN, [ketua]).map(d => `<option value="${d.id}" ${d.id === ketua ? 'selected' : ''}>${esc(d.nama)}</option>`).join('')}</select></label></div>
     <p style="margin:10px 0 4px"><button type="button" class="b" id="f_usul">Usulkan anggota dari keahlian</button>
       <span class="ket">berdasarkan judul proposal dan <a href="keahlian.html" target="_blank">Kepakaran dosen</a></span></p>
     <div id="f_usulan"></div>
     <p class="ket" style="margin:8px 0 4px">Anggota dari prodi</p>
-    <div class="tim">${DOSEN.map(d => `<label><input type="checkbox" data-anggota="${d.id}" ${ang.has(d.id) ? 'checked' : ''}> ${esc(d.nama)}</label>`).join('')}</div>
+    <div class="tim">${pilihanDosen(DOSEN, ang.keys()).map(d => `<label><input type="checkbox" data-anggota="${d.id}" ${ang.has(d.id) ? 'checked' : ''}> ${esc(d.nama)}</label>`).join('')}</div>
     <div class="grid" style="margin-top:10px">
-      <label class="lebar">Anggota lain (mahasiswa, mitra; teks bebas)<input type="text" id="f_luar" value="${v('anggota_luar')}"></label>
+      <label class="lebar">Anggota lain (dosen di luar prodi, mahasiswa, mitra; teks bebas)<input type="text" id="f_luar" value="${v('anggota_luar')}"></label>
       <label class="lebar">Catatan<textarea id="f_catatan">${v('catatan')}</textarea></label>
     </div>
     <p><button type="button" class="b utama" id="f_simpan">Simpan proposal</button>

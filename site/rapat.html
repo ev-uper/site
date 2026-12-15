@@ -54,6 +54,7 @@
 </style>
 <!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
 <link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="dosen-hitung.js?v=c9911183">
 <link rel="modulepreload" href="rapat.js?v=553c35ce">
 <link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
 <link rel="modulepreload" href="pustaka-dokumen.js?v=e123ad65">
@@ -106,6 +107,7 @@ addEventListener('error', function (e) {
 // bertanda tangan ke pustaka dan menautkannya sebagai bukti butir/unsur.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
 import { gerbang } from './menu.js?v=58d7d84a';
+import { pilihanDosen } from './dosen-hitung.js?v=c9911183';
 import { JENIS_RAPAT, jenisRapat, STATUS_TINDAK, tanggalPanjang, waktuRapat, tokenBaru, tindakTerbuka, saranBukti, buatNotulen,
   namaBerkasNotulen, tglID } from './rapat.js?v=553c35ce';
 import { UNSUR_BUTIR } from './unsur-butir.js?v=caeae63e';
@@ -245,9 +247,9 @@ function htmlForm(){
       <label class="cek"><input type="checkbox" id="f_terbatas"${r.terbatas ? ' checked' : ''}> Terbatas (hanya peserta, admin, pimpinan)</label>
     </div>
     <h3>Peserta dosen</h3>
-    <div class="dosen">${DOSEN.map(d => `<label><input type="checkbox" data-pd="${d.id}"${pesertaDosen.has(d.id) ? ' checked' : ''}${daring.has(d.id) ? ' disabled title="hadir lewat daftar hadir daring"' : ''}> ${esc(d.nama)}</label>`).join('')}</div>
+    <div class="dosen">${pilihanDosen(DOSEN, [...pesertaDosen, ...daring]).map(d => `<label><input type="checkbox" data-pd="${d.id}"${pesertaDosen.has(d.id) ? ' checked' : ''}${daring.has(d.id) ? ' disabled title="hadir lewat daftar hadir daring"' : ''}> ${esc(d.nama)}</label>`).join('')}</div>
     ${htmlCariWaktu()}
-    <h3>Peserta lain (tamu, mahasiswa, mitra)</h3>
+    <h3>Peserta lain (dosen di luar prodi, tendik, tamu, mahasiswa, mitra)</h3>
     <div id="f_tamu"></div><button type="button" class="b" id="f_tamu_tambah">+ Tambah peserta lain</button>
     ${tamuDaring.length ? `<p class="ket">Hadir lewat daftar hadir daring: ${esc(tamuDaring.map(p => p.nama + (p.instansi ? ` (${p.instansi})` : '')).join(', '))}</p>` : ''}
     <div class="grid" style="margin-top:12px">
@@ -278,7 +280,7 @@ function gambarTamu(){
 function gambarKep(){
   $('f_kep').innerHTML = KEP.length ? `<table class="ds"><thead><tr><th>Keputusan / tindak lanjut</th><th>PJ</th><th>Tenggat</th><th>Status</th><th></th></tr></thead><tbody>
     ${KEP.map((k, i) => `<tr><td><input type="text" data-kk="${i}" value="${esc(k.keputusan)}" style="width:100%"></td>
-      <td><select data-kp="${i}"><option value="">— nama lain —</option>${DOSEN.map(d => `<option value="${d.id}"${d.id === k.pj_dosen_id ? ' selected' : ''}>${esc(d.nama)}</option>`).join('')}</select>
+      <td><select data-kp="${i}"><option value="">— nama lain —</option>${pilihanDosen(DOSEN, [k.pj_dosen_id]).map(d => `<option value="${d.id}"${d.id === k.pj_dosen_id ? ' selected' : ''}>${esc(d.nama)}</option>`).join('')}</select>
         <input type="text" data-kn="${i}" value="${esc(k.pj_nama)}" placeholder="atau nama/unit" ${k.pj_dosen_id ? 'hidden' : ''}></td>
       <td><input type="date" data-kt="${i}" value="${esc(k.tenggat)}"></td>
       <td><select data-ks="${i}">${Object.entries(STATUS_TINDAK).map(([s, l]) => `<option value="${s}"${s === k.status ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
@@ -522,7 +524,7 @@ async function mulai(){
   ADMIN = SAYA.peran === 'admin';
   $('hSub').textContent = `Masuk sebagai ${SAYA.nama}`;
   const [ds, dj] = await Promise.all([
-    sb.from('dosen').select('id,nama,peran,aktif').order('nama'),
+    sb.from('dosen').select('id,nama,peran,aktif,dtps').order('nama'),
     fetch('data.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : {}).catch(() => ({}))]);
   DOSEN = (ds.data || []).filter(d => d.aktif !== false && d.peran !== 'asesor');
   PRODI = { prodi: dj.prodi || '', institusi: dj.institusi || '' };

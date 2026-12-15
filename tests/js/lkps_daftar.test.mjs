@@ -7,9 +7,11 @@ import { petaDaftar, serialTanggal, serialISO } from '../../site/lkps.js';
 const TS = 2026;                                  // 3-TS window 2024..2026
 const pen = (nama, peran = 'ketua') => ({ peran, dosen: { nama } });
 const DAFTAR = {
+  // Semua dicentang mengampu pada TS 2025/2026; non-DTPS wajib dicentang (pemilik 2026-12-16).
+  ampu: { kelas: [], kd: [], manual: [1, 2, 3, 4].map(n => ({ dosen_id: `ds${n}`, tahun_akademik: '2025/2026' })) },
   dosen: [
-    { nama: 'Zahra Uji', nidn: '002', pendidikan: 'S2', jabatan: 'asisten_ahli', dtps: true, peran: 'dosen' },
-    { nama: 'Adi Uji', nidn: '001', pendidikan: 'S3', jabatan: 'lektor_kepala', dtps: true, peran: 'admin',
+    { id: 'ds1', nama: 'Zahra Uji', nidn: '002', pendidikan: 'S2', jabatan: 'asisten_ahli', dtps: true, peran: 'dosen' },
+    { id: 'ds2', nama: 'Adi Uji', nidn: '001', pendidikan: 'S3', jabatan: 'lektor_kepala', dtps: true, peran: 'admin',
       kategori: 'tetap', bidang_keahlian: 'Hidrologi', sesuai_kompetensi_inti: true, sesuai_keahlian_mk: true,
       nomor_serdos: 'SD-9', skip: 'IPM', stri: 'ST-1', mk_ps_lain: 'Hidrolika (T. Lingkungan)',
       riwayat_pendidikan: [
@@ -17,8 +19,8 @@ const DAFTAR = {
         { jenjang: 'magister', program_studi: 'Teknik Contoh', perguruan_tinggi: 'Univ B' },
         { jenjang: 'doktor_terapan', program_studi: 'Rekayasa Air', perguruan_tinggi: 'Univ C', bidang_ilmu: 'Hidrologi' }],
       sertifikat: [{ jenis: 'kompetensi', bidang: 'Ahli SDA', lembaga: 'LPJK' }, { jenis: 'profesi', bidang: 'Insinyur', lembaga: 'PII' }] },
-    { nama: 'Budi Industri', nidn: 'NUPTK-7', dtps: false, peran: 'dosen', kategori: 'industri', perusahaan: 'PT Beton' },
-    { nama: 'Staf Admin', nidn: 'STAF-1', pendidikan: null, jabatan: null, dtps: false, peran: 'admin' },
+    { id: 'ds3', nama: 'Budi Industri', nidn: 'NUPTK-7', dtps: false, peran: 'dosen', kategori: 'industri', perusahaan: 'PT Beton' },
+    { id: 'ds4', nama: 'Staf Admin', nidn: 'STAF-1', pendidikan: null, jabatan: null, dtps: false, peran: 'admin' },
   ],
   karya: [
     { id: 'k1', status: 'terverifikasi', kategori: 'penelitian', judul: 'Banjir', tahun: 2025, bulan: 3, kerjasama_id: 5,

@@ -51,6 +51,7 @@
 </style>
 <!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
 <link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="dosen-hitung.js?v=c9911183">
 <link rel="modulepreload" href="koordinator.js?v=297d7de1">
 <link rel="modulepreload" href="karier.js?v=06b6183d">
 <link rel="modulepreload" href="dosen-login.js?v=bc5c6f3d">
@@ -91,6 +92,7 @@ addEventListener('error', function (e) {
 // rekrutmennya; SK asisten dibuat di Surat dan SK (admin/Kaprodi). Logika: karier.js.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
 import { gerbang } from './menu.js?v=58d7d84a';
+import { pilihanDosen } from './dosen-hitung.js?v=c9911183';
 import { punya } from './koordinator.js?v=297d7de1';
 import { JENIS_LOWONGAN, SUMBER_LOWONGAN, STATUS_LOWONGAN, JENIS_ASISTEN, STATUS_REKRUTMEN, STATUS_LAMARAN, tempatRekrutmen, rekapAsisten, rekapLowongan, kiniWIB }
   from './karier.js?v=06b6183d';
@@ -203,7 +205,7 @@ function formRek(){
       <label>IPK minimal (opsional) <input type="number" id="rIpk" min="0" max="4" step="0.01" value="${esc(x.ipk_min ?? '')}"></label>
       <label>Buka <input type="date" id="rBuka" value="${esc(x.buka || kiniWIB())}"></label>
       <label>Tutup <input type="date" id="rTutup" value="${esc(x.tutup || '')}"></label>
-      <label>Penanggung jawab (opsional) <select id="rPj"><option value="">—</option>${DOSEN.map(d => `<option value="${d.id}"${d.id === x.pj_dosen_id ? ' selected' : ''}>${esc(d.nama)}</option>`).join('')}</select></label>
+      <label>Penanggung jawab (opsional) <select id="rPj"><option value="">—</option>${pilihanDosen(DOSEN, [x.pj_dosen_id]).map(d => `<option value="${d.id}"${d.id === x.pj_dosen_id ? ' selected' : ''}>${esc(d.nama)}</option>`).join('')}</select></label>
       <label>Status <select id="rStatus">${opsi(STATUS_REKRUTMEN, x.status)}</select></label>
       <label class="lebar">Syarat dan tugas (tampil publik) <textarea id="rSyarat" rows="4" maxlength="3000">${esc(x.syarat || '')}</textarea></label></div>
     <div class="alat"><button type="button" class="b utama" id="bSimpanR">${UBAH_R ? 'Simpan perubahan' : 'Simpan rekrutmen'}</button>
@@ -330,7 +332,7 @@ async function mulai(){
   const [lab, kl, ds, mt, pm] = await Promise.all([
     sb.from('laboratorium').select('id,nama').order('nama'),
     sb.from('koordinator').select('laboratorium_id,mulai,selesai').eq('dosen_id', SAYA.id).eq('jabatan', 'kepala_lab'),
-    sb.from('dosen').select('id,nama,aktif,peran').order('nama'),
+    sb.from('dosen').select('id,nama,aktif,peran,dtps').order('nama'),
     sb.from('lkps_kerjasama').select('id,mitra').order('mitra'),
     sb.from('pemangku').select('id,nama,organisasi').order('nama'),
   ]);

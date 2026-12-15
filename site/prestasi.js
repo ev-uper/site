@@ -199,7 +199,7 @@ export async function pasangPrestasi(wadah, { sb, saya, dosen }){
         <span>Mahasiswa setuju namanya ditampilkan di situs publik. Tanpa centang: tampil sebagai "Tim mahasiswa". NIM tidak pernah ditampilkan.</span></label></div>
       <div class="fld full"><label>Dosen pembimbing <span class="req">*</span></label>
         <div id="pr_pembimbing" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 12px">
-          ${dosen.map(d => `<label style="display:flex;gap:6px;align-items:center;font-weight:400">
+          ${dosen.filter(d => d.dtps !== false).map(d => `<label style="display:flex;gap:6px;align-items:center;font-weight:400">
             <input type="checkbox" value="${esc(d.nidn)}" style="width:auto">${esc(d.nama)}</label>`).join('')}</div></div>
       <div class="fld full" id="pr_blok_bukti"><label>Bukti (opsional)</label>
         <span class="sub">Sertifikat atau piagam boleh menyusul (tidak wajib); surat tugas dan foto boleh ditambahkan. Bukti berjenis

@@ -199,7 +199,7 @@ async function mulai(){
   if (SAYA.peran !== 'admin') { $('isi').innerHTML = '<p class="kosong">Halaman ini khusus admin program studi.</p>'; return; }
   // Sama dengan Data prodi: tanpa admin/asesor yang bukan DTPS (staf/tendik bukan dosen).
   const { data: ds } = await sb.from('dosen').select('nidn,nama,peran,dtps').order('nama');
-  DOSEN = (ds || []).filter(x => x.nidn && (x.dtps || ['dosen', 'pimpinan'].includes(x.peran)));
+  DOSEN = (ds || []).filter(x => x.nidn && (x.dtps || x.peran === 'pimpinan'));   // non-DTPS tidak (pemilik 2026-12-16)
   kerangka();
   await muatProfil();
   await muatPengelola();

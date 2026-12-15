@@ -125,6 +125,8 @@ test('penulis narasi tanpa kolom tim (patch 36 belum jalan): hanya admin', () =>
 
 test('calon tim: semua yang aktif kecuali asesor, admin bisa dicentang', () => {
   assert.equal(nama(calonTim(ORANG)), 'ABCF');
+  // Pemilik 2026-12-16: non-DTPS tidak ditawarkan, kecuali yang sudah dicentang (supaya bisa dilepas).
+  assert.equal(nama(calonTim([{ nama: 'S', peran: 'admin', dtps: false }, { nama: 'T', peran: 'dosen', dtps: false, tim_penyusun: true }, { nama: 'U', peran: 'dosen', dtps: true }])), 'TU');
 });
 
 test('nama tim masuk kalimat tersendiri; kunci isian tim yang tersimpan tetap', () => {

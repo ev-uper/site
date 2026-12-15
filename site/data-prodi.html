@@ -185,7 +185,7 @@ import { pasangMenu } from './menu.js?v=58d7d84a';
 import { LKPS } from './dokumen-instrumen.js?v=b440b487';
 import { POS_A5, labelPos } from './keuangan-a5.js?v=ee26f90b';
 import { dosenLogin } from './dosen-login.js?v=bc5c6f3d';
-import { calonTA } from './dosen-hitung.js?v=e9557bcc';
+import { calonTA, pilihanDosen } from './dosen-hitung.js?v=e9557bcc';
 import { aktifPada, tabBoleh, labelJabatan, labelPeran } from './koordinator.js?v=297d7de1';
 import { unggahKePustaka, opsiPustaka, opsiJenis, labelDokumen, cariDokumen } from './pustaka-dokumen.js?v=e123ad65';
 import { pasangRapikan } from './rapikan-berkas.js?v=8c02ed97';
@@ -1248,7 +1248,7 @@ async function mulai(){
   const ada = q => q.then(r => !r.error, () => false);
   const [rKoor, { data: ds }, a29, a30, a43, a45, a46, a70, a145, a164, rLab, a149, a187, a48, rBidang] = await Promise.all([
     saya.peran !== 'admin' ? sb.from('koordinator').select('jabatan,mulai,selesai').eq('dosen_id', saya.id) : null,
-    sb.from('dosen').select('nidn,nama,peran,dtps,tugas_belajar,tugas_belajar_mulai,tugas_belajar_selesai').order('nama'),
+    sb.from('dosen').select('id,nidn,nama,peran,dtps,tugas_belajar,tugas_belajar_mulai,tugas_belajar_selesai').order('nama'),
     ada(sb.from('lkps_bukti').select('dokumen_id').limit(1)),
     ada(sb.from('dokumen').select('nomor,tanggal').limit(1)),   // instal-lengkap.sql
     ada(sb.from('lkps_bukti').select('unsur').limit(1)),
@@ -1280,7 +1280,9 @@ async function mulai(){
   // Pilihan dosen (BKD, pembimbing): tanpa admin/asesor yang bukan DTPS
   // (admin staf/tendik bukan dosen).
   DOSEN_SEMUA = (ds || []).filter(d => d.nidn);   // nama untuk nilai lama yang tidak lagi ada di pilihan
-  DOSEN = DOSEN_SEMUA.filter(d => d.dtps || d.peran === 'dosen');   // pimpinan non-DTPS tidak (pemilik 2026-11-26)
+  // Pemilik 2026-12-16: DTPS (termasuk yang tugas belajar) dan non-DTPS yang dicentang "masuk LKPS" di Kelola dosen (BKD-nya diisi admin).
+  const dicentang = new Set(((await sb.from('dosen_ampu_ts').select('dosen_id')).data || []).map(r => r.dosen_id));
+  DOSEN = DOSEN_SEMUA.filter(d => d.dtps || d.tugas_belajar || dicentang.has(d.id));
   [ADA29, ADA30, ADA43, ADA45, ADA46, ADA70, ADA145, ADA164] = [a29, a30, a43, a45, a46, a70, a145, a164];
   LAB_OPSI = (rLab.data || []).map(l => [String(l.id), l.nama]);
   [ADA149, ADA187, ADA48] = [a149, a187, a48];
@@ -2383,7 +2385,7 @@ async function muatBaris(){
     : c.t === 'paragraf' ? esc(String(v).length > 90 ? String(v).slice(0, 88) + '…' : v)
     : c.t === 'url' ? `<a href="${esc(v)}" target="_blank" rel="noopener nofollow">buka</a>`
     : c.t === 'bulan' ? esc(BULAN[v - 1] || v)
-    : c.t === 'nidn' ? esc((DOSEN.find(d => d.nidn === v) || {}).nama || v)
+    : c.t === 'nidn' ? esc((DOSEN_SEMUA.find(d => d.nidn === v) || {}).nama || v)
     : c.t === 'pilihan' ? esc((opsi(c).find(o => o[0] === String(v)) || [v, v])[1]) : esc(v);
   const semua = kolomForm(T), cols = kolomTampil(T), sisa = semua.length - cols.length;
   const st = SARING[T.id] ||= { q: '', k: {} };
@@ -2498,7 +2500,7 @@ async function simpan(){
   const lkd = AKTIF.privat ? $('lkd_berkas')?.files[0] : null;
   if (lkd) {
     tulis('', 'Mengunggah LKD…');
-    try { isi.bukti_url = await unggahLKD(sb, lkd, nilai.tahun_akademik, nilai.semester, (DOSEN.find(d => d.nidn === nilai.nidn) || {}).nama); }
+    try { isi.bukti_url = await unggahLKD(sb, lkd, nilai.tahun_akademik, nilai.semester, (DOSEN_SEMUA.find(d => d.nidn === nilai.nidn) || {}).nama); }
     catch (err) { $('simpan').disabled = false; return tulis('buruk', err.message || String(err)); }
   }
   const q = SUNTING ? sb.from(AKTIF.tabel).update(isi).eq('id', SUNTING)
@@ -2937,17 +2939,21 @@ const htmlSkDosen = () => `<div class="fld lebar" id="pk_sk" hidden><div class="
 async function muatDosenSk(){
   if (!$('pk_dosen')) return;
   if (!DOSEN_SK) {
-    const r = await sb.from('dosen').select('id,nama,nama_gelar,aktif,peran').order('nama');   // sama dengan surat.html
+    const r = await sb.from('dosen').select('id,nama,nama_gelar,aktif,peran,dtps').order('nama');   // sama dengan surat.html
     if (r.error) { $('pk_dosen').textContent = 'Daftar dosen gagal dimuat: ' + r.error.message; return; }
     DOSEN_SK = (r.data || []).filter(d => d.aktif !== false && d.peran !== 'asesor');
   }
   if ($('pk_dosen').dataset.isi) return;
   $('pk_dosen').dataset.isi = '1';
-  $('pk_dosen').innerHTML = DOSEN_SK.map(d => `<label style="display:block" data-nama="${esc((d.nama_gelar || d.nama).toLowerCase())}">
-    <input type="checkbox" value="${esc(d.id)}"> ${esc(d.nama_gelar || d.nama)}</label>`).join('');
+  const cek = d => `<label style="display:block" data-nama="${esc((d.nama_gelar || d.nama).toLowerCase())}">
+    <input type="checkbox" value="${esc(d.id)}"> ${esc(d.nama_gelar || d.nama)}</label>`;
+  const utama = new Set(pilihanDosen(DOSEN_SK).map(d => d.id)), lain = DOSEN_SK.filter(d => !utama.has(d.id));   // pemilik 2026-12-16
+  $('pk_dosen').innerHTML = DOSEN_SK.filter(d => utama.has(d.id)).map(cek).join('')
+    + (lain.length ? `<details class="lain"><summary>Di luar DTPS (${lain.length})</summary>${lain.map(cek).join('')}</details>` : '');
   $('pk_cari_dosen').oninput = () => {
     const q = $('pk_cari_dosen').value.trim().toLowerCase();
     document.querySelectorAll('#pk_dosen label').forEach(l => { l.hidden = !!q && !l.dataset.nama.includes(q); });
+    const l = document.querySelector('#pk_dosen details'); if (l && q) l.open = !!l.querySelector('label:not([hidden])');
   };
 }
 async function simpanSkDosen(tombol){

@@ -26,6 +26,7 @@ test('status per dosen: lengkap, diisi (mingguan/tanggal/rentang semester itu), 
   assert.deepEqual(k.ringkas, { lengkap: 1, diisi: 3, belum: 1, n: 5 });
   assert.equal(k.baris.find(x => x.dosen.id === 'a').dikonfirmasi_pada, 't');
   assert.equal(wajibIsi({ aktif: true, peran: 'admin' }), true);
+  assert.equal(wajibIsi({ aktif: true, peran: 'admin', dtps: false }), false);   // staf (pemilik 2026-12-16)
   const p = penerimaBerhalangan(k, { ta: '2026/2027', sm: 'Genap' });
   assert.deepEqual(p.map(x => x.email), ['c@u', 'b@u', 'e@u']);                  // Dedi tanpa email, Ani sudah lengkap
   assert.equal(p[0].rinci, '- Semester Genap 2026/2027: belum ada isian dan belum ditandai lengkap');

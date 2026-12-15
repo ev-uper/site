@@ -41,8 +41,10 @@ test('ubahLangsung: only before verification', () => {
 
 test('4c: lecturers outside DTPS listed without V; SKS Lebih never counted', () => {
   const L = petaDaftar({ ts: 2026, prodi: 'Uji', D: { akreditasi: {} }, daftar: {
-    dosen: [{ nama: 'Adi', nidn: '1', dtps: true, aktif: true, peran: 'dosen' },
-            { nama: 'Tamu', nidn: '2', dtps: false, aktif: true, peran: 'dosen', kategori: 'tidak_tetap' },   // DTT (dosen-hitung.js)
+    // Non-DTPS masuk LKPS hanya bila dicentang manual (pemilik 2026-12-16).
+    ampu: { kelas: [], kd: [], manual: ['a', 'b'].map(dosen_id => ({ dosen_id, tahun_akademik: '2025/2026' })) },
+    dosen: [{ id: 'a', nama: 'Adi', nidn: '1', dtps: true, aktif: true, peran: 'dosen' },
+            { id: 'b', nama: 'Tamu', nidn: '2', dtps: false, aktif: true, peran: 'dosen', kategori: 'tidak_tetap' },   // DTT (dosen-hitung.js)
             { nama: 'Staf', nidn: '3', dtps: false, aktif: true, peran: 'admin' },
             { nama: 'Asesor', nidn: '4', dtps: false, aktif: true, peran: 'asesor' }],
     bkd: [{ nidn: '1', tahun_akademik: '2025/2026', sks_pendidikan: 7, sks_ps_lain_dalam: 2, sks_penelitian: 3, sks_lebih_pendidikan: 9 },

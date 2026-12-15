@@ -79,6 +79,7 @@
 </style>
 <!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
 <link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="dosen-hitung.js?v=c9911183">
 <link rel="modulepreload" href="koordinator.js?v=297d7de1">
 <link rel="modulepreload" href="evaluasi-pembelajaran.js?v=31901a2f">
 <link rel="modulepreload" href="jadwal-berhalangan.js?v=a9670082">
@@ -122,6 +123,7 @@ addEventListener('error', function (e) {
 // koordinator TA/KP) melihat semua dan mencari slot kosong; dosen lain hanya jumlah per slot. Logika: jadwal-berhalangan.js.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
 import { gerbang } from './menu.js?v=58d7d84a';
+import { pilihanDosen } from './dosen-hitung.js?v=c9911183';
 import { punya } from './koordinator.js?v=297d7de1';
 import { semesterKini } from './evaluasi-pembelajaran.js?v=31901a2f';
 import { HARI, namaHari, JENIS_HALANGAN, namaJenis, labelSlot, cekSlot, perSel, cariSlotKosong, hariISO,
@@ -378,7 +380,7 @@ function gambarRekap(){
   }
   const cari = PILIH_DOSEN.size ? cariSlotKosong({ slot: slotAktif(), hari: HARI_AKTIF, mingguan: SEMUA,
     tanggalan: [...SEMUA_TGL, ...(TGL_CARI ? rentangPadaTanggal(SEMUA_RENTANG, TGL_CARI) : [])], dosen: [...PILIH_DOSEN], tanggal: TGL_CARI || null }) : null;
-  const daftar = DOSEN.filter(d => !CARI || (d.nama_gelar || d.nama).toLowerCase().includes(CARI.toLowerCase()));
+  const daftar = pilihanDosen(DOSEN, PILIH_DOSEN).filter(d => !CARI || (d.nama_gelar || d.nama).toLowerCase().includes(CARI.toLowerCase()));
   const nTgl = SEMUA_TGL.length + SEMUA_RENTANG.length;
   const barisTgl = [...SEMUA_TGL.map(t => ({ urut: t.tanggal, dosen_id: t.dosen_id, jenis: t.jenis, alasan: t.alasan,
       label: labelRentang({ mulai: t.tanggal, selesai: t.tanggal, slot_ids: t.slot_id ? [t.slot_id] : null }, SLOT) })),
@@ -407,7 +409,7 @@ function gambarRekap(){
 // Semua dosen berhalangan (pengatur jadwal): per pekan bertanggal atau pola mingguan semester, saring dosen (pemilik 2026-12-02).
 function gambarSemua(barisTgl){
   const ids = TAMPIL.size ? DOSEN.filter(d => TAMPIL.has(d.id)).map(d => d.id) : DOSEN.map(d => d.id), pakai = new Set(ids);
-  const daftar = DOSEN.filter(d => !CARI_T || (d.nama_gelar || d.nama).toLowerCase().includes(CARI_T.toLowerCase()));
+  const daftar = pilihanDosen(DOSEN, [...TAMPIL, ...SEMUA.map(r => r.dosen_id)]).filter(d => !CARI_T || (d.nama_gelar || d.nama).toLowerCase().includes(CARI_T.toLowerCase()));
   const nama = (x, tanda) => `<span class="nama" title="${esc(x.ket)}">${esc(namaDosen(x.dosen_id))}${tanda ? ' <small>(tgl)</small>' : ''}</span>`;
   const saring = `<details class="saring-dosen"${SARING_BUKA || TAMPIL.size ? ' open' : ''}><summary><b>Saring dosen:</b> ${TAMPIL.size
       ? `${TAMPIL.size} dosen dipilih` : 'semua dosen'}</summary>
@@ -449,7 +451,7 @@ function gambarSemua(barisTgl){
           <td>${esc(namaJenis(t.jenis))}</td><td>${esc(t.alasan || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="kosong">Belum ada.</p>'}`;
   }
   return `<div class="kartu" id="semuaDosen"><h2>Semua dosen berhalangan</h2>
-    <p class="ket">${terisi} dari ${DOSEN.length} dosen sudah mengisi isian mingguan ${esc(PERIODE.sm)} ${esc(PERIODE.ta)}.</p>
+    <p class="ket">${terisi} dari ${pilihanDosen(DOSEN, SEMUA.map(r => r.dosen_id)).length} dosen sudah mengisi isian mingguan ${esc(PERIODE.sm)} ${esc(PERIODE.ta)}.</p>
     ${mode}${saring}${isi}</div>`;
 }
 

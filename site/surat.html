@@ -52,6 +52,7 @@
 </style>
 <!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
 <link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="dosen-hitung.js?v=e9557bcc">
 <link rel="modulepreload" href="pustaka-dokumen.js?v=e123ad65">
 <link rel="modulepreload" href="koordinator.js?v=297d7de1">
 <link rel="modulepreload" href="surat.js?v=93f3901e">
@@ -73,7 +74,6 @@
 <link rel="modulepreload" href="rps.js?v=02f2b859">
 <link rel="modulepreload" href="cpmk.js?v=46c553e5">
 <link rel="modulepreload" href="rps-docx.js?v=f45fba62">
-<link rel="modulepreload" href="dosen-hitung.js?v=e9557bcc">
 <link rel="modulepreload" href="instrumen/lam-teknik-s1/bobot.js?v=f17cbea7">
 <link rel="modulepreload" href="unsur-butir.js?v=caeae63e">
 <link rel="modulepreload" href="instrumen/lam-teknik-s1/rencana-bukti-isi.js?v=e8e472a1">
@@ -108,6 +108,7 @@ addEventListener('error', function (e) {
 // Dosen melihat surat yang menyebut dirinya. Logika murni: surat.js.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
 import { gerbang } from './menu.js?v=58d7d84a';
+import { pilihanDosen } from './dosen-hitung.js?v=e9557bcc';
 import { unggahKePustaka } from './pustaka-dokumen.js?v=e123ad65';
 import { punya } from './koordinator.js?v=297d7de1';
 import { STATUS_SURAT, PENANDATANGAN, PENANDA_POLA, galatPola, nomorBerikut, hariIniWIB, buatSurat, namaBerkasSurat, urlVerifikasi, rekapSurat, tglPanjang,
@@ -130,6 +131,13 @@ const TANDA = () => ({ kaprodi: punya(SAYA, 'kaprodi'), dekan: punya(SAYA, 'deka
 const BACA_SEMUA = () => KELOLA() || punya(SAYA, 'dekan') || SAYA?.peran === 'pimpinan';
 const jenisDari = k => JENIS.find(j => j.kode === k) || { kode: k, nama: k, penandatangan: 'kaprodi' };
 const namaDosen = id => { const d = DOSEN.find(x => x.id === id); return d ? (d.nama_gelar || d.nama) : '?'; };
+// Pilihan dosen (pemilik 2026-12-16): DTPS saja; non-DTPS dan staf di lipatan, terbuka bila ada yang dicentang (mis. dosen luar di SK pengajaran).
+function htmlPilihDosen(pilih){
+  const cek = d => `<label data-nama="${esc((d.nama_gelar || d.nama).toLowerCase())}"><input type="checkbox" value="${d.id}"${pilih.has(d.id) ? ' checked' : ''}> ${esc(d.nama_gelar || d.nama)}</label>`;
+  const utama = new Set(pilihanDosen(DOSEN).map(d => d.id)), lain = DOSEN.filter(d => !utama.has(d.id));
+  return DOSEN.filter(d => utama.has(d.id)).map(cek).join('') + (lain.length ? `<details class="lain" style="column-span:all;grid-column:1/-1"${lain.some(d => pilih.has(d.id)) ? ' open' : ''}><summary>Di luar DTPS (${lain.length})</summary>${lain.map(cek).join('')}</details>` : '');
+}
+const bukaLain = () => document.querySelectorAll('#fDosen details.lain').forEach(x => { if (x.querySelector('input:checked')) x.open = true; });
 function tulis(id, k, t){ const m = $(id); if (m) { m.className = 'pesan ' + k; m.textContent = t; } }
 // Unggah berkas SK (pemilik 2026-11-28): pustaka dokumen prodi lewat Apps Script; Apps Script menerima admin (dan koordinator
 // bidangnya), jadi tombol unggah hanya untuk admin. Konfigurasi sama dengan halaman lain (config.js UPLOAD_*).
@@ -229,8 +237,7 @@ function htmlForm(){
         <textarea id="fIsi" rows="9" maxlength="20000">${esc(x.isi || '')}</textarea></label>
       <div class="lebar"><div class="ket">Dosen yang disebut (SK, surat tugas): tampil di lampiran Word dan di halaman Surat dan SK dosen itu.</div>
         <input type="search" id="fCariDosen" placeholder="Saring nama dosen" style="margin:4px 0">
-        <div class="pilih-dosen" id="fDosen">${DOSEN.map(d => `<label data-nama="${esc((d.nama_gelar || d.nama).toLowerCase())}"><input type="checkbox" value="${d.id}"${
-          (x.dosen_ids || []).includes(d.id) ? ' checked' : ''}> ${esc(d.nama_gelar || d.nama)}</label>`).join('')}</div></div>
+        <div class="pilih-dosen" id="fDosen">${htmlPilihDosen(new Set(x.dosen_ids || []))}</div></div>
       <div class="lebar" id="fRincian">${htmlRincian()}</div>
       <label class="lebar">Lampiran atau konsep (tautan https, mis. Google Drive; opsional)
         <input type="url" id="fLampiran" value="${esc(x.lampiran_url || '')}"></label>
@@ -269,7 +276,7 @@ function pasangRincian(){
     const d = await ambilDrafKelas(ta, sm).catch(e => ({ galat: e.message }));
     if (d.galat) { $('bRincian').disabled = false; return tulis('mRincian', 'galat', d.galat); }
     RINCIAN = d.rincian;
-    document.querySelectorAll('#fDosen input').forEach(c => { c.checked = d.dosen_ids.includes(c.value); });
+    document.querySelectorAll('#fDosen input').forEach(c => { c.checked = d.dosen_ids.includes(c.value); }); bukaLain();
     $('fRincian').innerHTML = htmlRincian(); pasangRincian();
     tulis('mRincian', 'ok', `Lampiran diperbarui: ${d.nDosen} dosen, ${d.nKelas} kelas; daftar dosen disesuaikan. Klik Simpan.`
       + (d.tanpaDosen.length ? ` ${d.tanpaDosen.length} kelas belum punya dosen: ${d.tanpaDosen.join(', ')}.` : ''));
@@ -520,7 +527,8 @@ function pasang(){
     if ($('bSimpanAjukan')) $('bSimpanAjukan').onclick = () => simpan(true);
     if ($('bBatal')) $('bBatal').onclick = () => { UBAH = null; PENGAJUAN = null; history.replaceState(null, '', location.pathname); gambar(); };
     $('fArsip').onchange = e => { $('fArsipIsi').style.display = e.target.checked ? '' : 'none'; if ($('bSimpanAjukan')) $('bSimpanAjukan').style.display = e.target.checked ? 'none' : ''; };
-    $('fCariDosen').oninput = e => { const q = e.target.value.toLowerCase(); document.querySelectorAll('#fDosen label').forEach(l => { l.style.display = l.dataset.nama.includes(q) ? '' : 'none'; }); };
+    $('fCariDosen').oninput = e => { const q = e.target.value.toLowerCase(); document.querySelectorAll('#fDosen label').forEach(l => { l.style.display = l.dataset.nama.includes(q) ? '' : 'none'; });
+      const l = document.querySelector('#fDosen details.lain'); if (l && q) l.open = [...l.querySelectorAll('label')].some(x => x.style.display !== 'none'); };
   }
   if ($('sTahun')) {
     $('sTahun').onchange = e => { SARING.tahun = e.target.value; gambar(); };
@@ -669,7 +677,7 @@ async function mulai(){
   SAYA = await gerbang(sb);
   if (!SAYA) return;
   $('hSub').textContent = `Masuk sebagai ${SAYA.nama}`;
-  const [ds, dj] = await Promise.all([sb.from('dosen').select('id,nama,nama_gelar,nidn,aktif,peran').order('nama'),
+  const [ds, dj] = await Promise.all([sb.from('dosen').select('id,nama,nama_gelar,nidn,aktif,peran,dtps').order('nama'),
     fetch('data.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).catch(() => ({}))]);
   DOSEN = (ds.data || []).filter(d => d.aktif !== false && !['asesor'].includes(d.peran));
   PRODI = { prodi: dj.prodi || '', institusi: dj.institusi || '' };

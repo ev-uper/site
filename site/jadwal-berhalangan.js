@@ -287,8 +287,8 @@ export function semesterBerikut({ ta, sm }){
   const a = +String(ta).slice(0, 4);
   return sm === 'Ganjil' ? { ta, sm: 'Genap' } : { ta: `${a + 1}/${a + 2}`, sm: 'Ganjil' };
 }
-/** Dosen yang diminta mengisi: aktif, bukan asesor, bukan pimpinan di luar prodi. */
-export const wajibIsi = d => d && d.aktif !== false && !['asesor', 'pimpinan'].includes(d.peran);
+/** Dosen yang diminta mengisi: DTPS aktif (pemilik 2026-12-16: staf dan non-DTPS tidak), bukan asesor atau pimpinan di luar prodi. */
+export const wajibIsi = d => d && d.aktif !== false && d.dtps !== false && !['asesor', 'pimpinan'].includes(d.peran);
 export const LABEL_KELENGKAPAN = { lengkap: 'lengkap', diisi: 'diisi, belum ditandai lengkap', belum: 'belum ada isian' };
 
 /**

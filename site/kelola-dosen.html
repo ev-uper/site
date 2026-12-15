@@ -235,8 +235,9 @@ async function mulai(){
   $('isi').innerHTML = `
     <div class="info">Daftar orang di situs prodi, dikelompokkan. <b>Peran</b> = hak di situs (Admin, Dosen, Pimpinan, Asesor);
       <b>kelompok</b> = jenis untuk akreditasi: DTPS (dosen tetap, homebase prodi ini), DT bukan DTPS (homebase prodi lain),
-      tugas belajar, DTT, industri, dan <b>staf (bukan dosen)</b>. Untuk akreditasi, DTPS/DT/DTT dihitung <b>hanya bila
-      mengampu MK prodi pada TS</b> (kelas di Penyusunan kelas, atau centang <b>manual</b> di kolom Mengampu); tugas belajar,
+      tugas belajar, DTT, industri, dan <b>staf (bukan dosen)</b>. Untuk akreditasi, DTPS dihitung <b>bila
+      mengampu MK prodi pada TS</b> (kelas di Penyusunan kelas, atau centang <b>manual</b> di kolom Mengampu); DT, DTT, dan industri
+      hanya bila Anda centang <b>masuk LKPS</b>; tugas belajar,
       staf, dan asesor tidak pernah dihitung. Dosen yang pindah tidak dihapus, cukup dinonaktifkan. Skor berubah setelah situs
       dibangun ulang (otomatis tiap jam).</div>
     ${htmlSaran('dosen')}
@@ -351,7 +352,10 @@ function gambarDaftar(){
   const cocok = d => !CARI || `${d.nama} ${d.nidn} ${d.email || ''}`.toLowerCase().includes(CARI.toLowerCase());
   const baris = d => {
     const st = statusTS(d, ta, AMPU, SUMBER), dosenProdi = !['staf', 'pimpinan', 'asesor'].includes(st.kelompok);
-    const ampu = !dosenProdi ? '—' : SUMBER.get(ta)?.get(d.id) === 'kelas' ? 'ya (kelas)'
+    // Non-DTPS (pemilik 2026-12-16): masuk LKPS hanya bila dicentang, juga bila punya kelas.
+    const luar = ['dt', 'dtt', 'industri'].includes(st.kelompok), adaKelas = SUMBER.get(ta)?.get(d.id) === 'kelas';
+    const ampu = !dosenProdi ? '—' : luar && ADA_AMPU ? `${adaKelas ? 'ya (kelas)<br>' : ''}<label class="cek"><input type="checkbox" data-ampu="${esc(d.id)}" data-luar="1"${
+        AMPU.manual.get(ta)?.has(d.id) ? ' checked' : ''}> masuk LKPS</label>` : SUMBER.get(ta)?.get(d.id) === 'kelas' ? 'ya (kelas)'
       : ADA_AMPU ? `<label class="cek"><input type="checkbox" data-ampu="${esc(d.id)}"${SUMBER.get(ta)?.get(d.id) === 'manual' ? ' checked' : ''}> manual</label>` : '—';
     const hitung = st.dtps ? '<b>DTPS</b>' : st.dt ? '<b>DT</b>' : st.dtt ? '<b>DTT</b>' : `<span class="ket">tidak${st.alasan ? ': ' + esc(st.alasan) : ''}</span>`;
     const [ak, akTeks] = aksesMasuk(d);
@@ -367,11 +371,13 @@ function gambarDaftar(){
   const grup = URUT_KELOMPOK.map(k => [k, DOSEN.filter(d => kelompokDosen(d, ta) === k && cocok(d))]).filter(([, xs]) => xs.length);
   $('daftar').innerHTML = `<div class="b ringkas-ts"><label>TS <select id="ts_kd">${pilihTS}</select></label>
       <b>NDTPS ${h.ndtps}</b> · <b>NDT ${h.ndt}</b> · <b>NDTT ${h.ndtt}</b>${h.industri ? ` (${h.industri} industri)` : ''}
-      <div class="ket${h.diterapkan ? '' : ' peringatan'}">${h.diterapkan ? `Hanya dosen yang mengampu MK prodi pada ${ta} yang dihitung (kelas di
-        <a href="kelas.html">Penyusunan kelas</a> atau centang <b>manual</b> di kolom Mengampu)${h.tidakMengampu.length ? `; tidak mengampu: ${esc(h.tidakMengampu.join(', '))}` : ''}.`
+      <div class="ket${h.diterapkan ? '' : ' peringatan'}">${h.diterapkan ? `DTPS dihitung otomatis bila mengampu MK prodi pada ${ta} (kelas di
+        <a href="kelas.html">Penyusunan kelas</a> atau centang <b>manual</b>)${h.tidakMengampu.length ? `; tidak mengampu: ${esc(h.tidakMengampu.join(', '))}` : ''}.`
         : `<b>Perhatian:</b> belum ada data mengampu MK untuk ${ta} (kelas atau centang), jadi syarat mengampu <b>belum diterapkan</b>: semua dosen aktif
-        sesuai kelompoknya dihitung. Begitu satu kelas atau centang masuk, hanya yang tercatat mengampu yang dihitung. Centang <b>manual</b> dosen
+        sesuai kelompoknya (DTPS) dihitung. Begitu satu kelas atau centang masuk, hanya yang tercatat mengampu yang dihitung. Centang <b>manual</b> dosen
         yang mengampu, atau susun kelasnya di <a href="kelas.html">Penyusunan kelas</a>.`}
+        <b>Dosen non-DTPS diinput manual</b>: centang <b>masuk LKPS</b> untuk TS ini supaya masuk LKPS, NDT/NDTT, dan Skor.${h.belumDicentang.length
+          ? ` Punya kelas tetapi belum dicentang: ${esc(h.belumDicentang.join(', '))}.` : ''}
         ${ADA_AMPU ? '' : ' Centang manual tersedia setelah supabase/instal-lengkap.sql dijalankan.'}
         Tugas belajar (pada TS yang beririsan dengan masa tugas belajarnya), staf, pimpinan bukan dosen prodi, dan asesor tidak dihitung.
         Skor berubah setelah situs dibangun ulang.</div></div>
@@ -387,8 +393,17 @@ function gambarDaftar(){
   $('daftar').querySelectorAll('[data-ampu]').forEach(c => { c.onchange = async () => {
     c.disabled = true;
     const ta2 = `${TS_KD - 1}/${TS_KD}`;
+    // TS tanpa data mengampu: satu centang membuat syarat mengampu berlaku, jadi DTPS dicentang sekaligus supaya tidak turun ke nol.
+    let ids = [c.dataset.ampu];
+    if (c.checked && c.dataset.luar && !AMPU.get(ta2)?.size) {
+      const dtps = DOSEN.filter(d => statusTS(d, ta2, AMPU).dtps);
+      if (dtps.length && !confirm(`Belum ada data mengampu untuk ${ta2}. ${dtps.length} DTPS aktif ikut dicentang mengampu supaya tetap dihitung. Lanjutkan?`)) {
+        c.checked = false; c.disabled = false; return;
+      }
+      ids = [...new Set([...ids, ...dtps.map(d => d.id)])];
+    }
     const { error } = c.checked
-      ? await sb.from('dosen_ampu_ts').insert({ dosen_id: c.dataset.ampu, tahun_akademik: ta2, oleh: SAYA.email })
+      ? await sb.from('dosen_ampu_ts').insert(ids.map(id => ({ dosen_id: id, tahun_akademik: ta2, oleh: SAYA.email })))
       : await sb.from('dosen_ampu_ts').delete().eq('dosen_id', c.dataset.ampu).eq('tahun_akademik', ta2);
     if (error) { tulis('buruk', 'Centang mengampu gagal: ' + error.message); c.checked = !c.checked; c.disabled = false; return; }
     await muatAmpu(); gambarDaftar();

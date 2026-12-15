@@ -128,6 +128,7 @@
 </style>
 <!-- muat-awal: dibuat stamp_versions.py; jangan disunting tangan -->
 <link rel="modulepreload" href="menu.js?v=58d7d84a">
+<link rel="modulepreload" href="dosen-hitung.js?v=c9911183">
 <link rel="modulepreload" href="koordinator.js?v=297d7de1">
 <link rel="modulepreload" href="mk-saya.js?v=25a45cd8">
 <link rel="modulepreload" href="cpmk.js?v=46c553e5">
@@ -181,6 +182,7 @@ addEventListener('error', function (e) {
 // Pengesahan (112): dosen mengajukan -> Kaprodi aktif mengesahkan atau mengembalikan; daftar revisi (bagian F) otomatis.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/+esm';
 import { gerbang } from './menu.js?v=58d7d84a';
+import { pilihanDosen } from './dosen-hitung.js?v=c9911183';
 import { bolehMutu, aktifPada, punya } from './koordinator.js?v=297d7de1';
 import { bawaanHanyaSaya, ingatHanyaSaya, pesanKosongSaya } from './mk-saya.js?v=25a45cd8';
 import { cplMK } from './cpmk.js?v=46c553e5';
@@ -243,10 +245,10 @@ addEventListener('beforeunload', e => { if (KOTOR) { e.preventDefault(); e.retur
 async function muat(){
   // Percepat (pemilik 2026-12-03): semua bacaan dikirim BERSAMAAN (dulu 7 gelombang berurutan); cadangan kolom tetap berurutan
   // di dalam masing-masing pembacanya.
-  const kolomDosen = 'id,nama,nidn,email,peran,aktif,nip,nama_gelar';
+  const kolomDosen = 'id,nama,nidn,email,peran,aktif,nip,nama_gelar,dtps';
   const bacaDosen = async () => {
     const dq = await sb.from('dosen').select(kolomDosen).order('nama');
-    return dq.error ? sb.from('dosen').select('id,nama,nidn,email,peran,aktif,nip').order('nama') : dq;   // sebelum patch 111
+    return dq.error ? sb.from('dosen').select('id,nama,nidn,email,peran,aktif,nip,dtps').order('nama') : dq;   // sebelum patch 111
   };
   // Kolom pengesahan (112); sebelum patch itu dibaca tanpa kolom tersebut.
   const bacaRps = async () => {
@@ -1221,7 +1223,7 @@ $('isi').addEventListener('input', e => { const d = e.target.closest?.('details.
 function htmlReview(){
   if (!REVIEW) return '';
   const pengembang = RPS.get(PILIH)?.data?.pengembang || R?.pengembang, saya = REVIEW.find(v => v.saya);
-  const calon = DOSEN.filter(d => d.id !== pengembang && !REVIEW.some(v => v.reviewer_id === d.id));
+  const calon = pilihanDosen(DOSEN).filter(d => d.id !== pengembang && !REVIEW.some(v => v.reviewer_id === d.id));
   const baris = REVIEW.map(v => { const rr = rerataReview(v.skor);
     return `<tr><td>${esc(v.nama)}${v.saya ? ' <span class="ket">(Anda)</span>' : ''}</td>
       <td>${v.kirim_pada ? `terkirim ${esc(waktuLokal(v.kirim_pada))}${v.revisi > 1 ? ` <span class="ket">(RPS rev. ${v.revisi - 1})</span>` : ''}${

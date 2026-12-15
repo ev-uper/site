@@ -4,6 +4,8 @@
 //   * staf admin (bukan dosen) = tanpa kategori dosen: tidak pernah dihitung; asesor juga tidak;
 //   * DTPS = kategori tetap + centang homebase prodi (dtps) + tidak tugas belajar + aktif + mengampu MK pada TS;
 //   * DT = kategori tetap, aktif, mengampu pada TS (termasuk DTPS); DTT = tidak tetap atau industri, aktif, mengampu pada TS;
+//   * non-DTPS (DT, DTT, industri) diinput manual (pemilik 2026-12-16): dihitung dan masuk LKPS HANYA bila dicentang admin untuk
+//     TS itu di Kelola dosen (dosen_ampu_ts); punya kelas di Penyusunan kelas saja tidak cukup. DTPS tetap otomatis;
 //   * mengampu = punya kelas di Penyusunan kelas pada tahun akademik TS, atau dicentang manual admin (dosen_ampu_ts);
 //   * pengaman: bila untuk TS itu belum ada data mengampu sama sekali, syarat mengampu tidak diterapkan;
 //   * tugas belajar (87 + 156, pemilik 2026-11-22): keterangan terisi = dosen homebase yang tugas belajar; tidak dihitung
@@ -48,10 +50,19 @@ export function sedangTB(d, ta = null, hari = null){
 }
 
 /**
- * Calon pembimbing/penguji TA dan dosen wali (pemilik 2026-11-26): DTPS atau berperan dosen (staf admin dan pimpinan yang
- * bukan DTPS tidak), dan tidak sedang tugas belajar hari ini. Status aktif diperiksa halaman (Data prodi mencatat riwayat).
+ * Calon pembimbing/penguji TA dan dosen wali: DTPS saja (pemilik 2026-11-29 dan 2026-12-16; sebelumnya juga semua yang berperan
+ * dosen), dan tidak sedang tugas belajar hari ini. Nama dari luar diketik di isian pembimbing/penguji luar. Status aktif diperiksa halaman (Data prodi mencatat riwayat).
  */
-export const calonTA = (d, hari = null) => !!d?.nidn && (ya(d.dtps) || d.peran === 'dosen') && !sedangTB(d, null, hari);
+export const calonTA = (d, hari = null) => !!d?.nidn && (ya(d.dtps) || catatTB(d)) && !sedangTB(d, null, hari);
+
+/**
+ * Nama yang ditawarkan di formulir (pemilik 2026-12-16): DTPS aktif saja; staf, pimpinan, dan dosen non-DTPS tidak muncul dan
+ * diketik di isian nama lain. terpilih = id yang sudah tercatat: tetap tampil supaya tidak terhapus diam-diam saat disimpan.
+ */
+export function pilihanDosen(dosen = [], terpilih = []){
+  const s = new Set(terpilih);
+  return dosen.filter(d => s.has(d.id) || (d.aktif !== false && d.peran !== 'asesor' && (ya(d.dtps) || (catatTB(d) && !sedangTB(d)))));
+}
 
 /** Masa tugas belajar sudah lewat (selesai < hari ini) tetapi keterangan masih terisi: admin perlu mengosongkannya. */
 export const tbLewat = (d, hari = null) => catatTB(d) && !!d.tugas_belajar_selesai && String(d.tugas_belajar_selesai).slice(0, 10) < (hari || tglKini());
@@ -70,9 +81,15 @@ export function kelompokDosen(d, ta = null){
 /** Map tahun akademik -> Set id dosen yang mengampu: kelas (kelas_kuliah + kelas_dosen) dan centang manual (dosen_ampu_ts). */
 export function ampuPerTA({ kelas = [], kd = [], manual = [] } = {}){
   const taKelas = new Map(kelas.map(k => [k.id, k.tahun_akademik])), out = new Map();
+  out.manual = new Map();   // ta -> Set id yang dicentang manual (syarat non-DTPS, pemilik 2026-12-16)
   const tambah = (ta, id) => { if (!ta || !id) return; if (!out.has(ta)) out.set(ta, new Set()); out.get(ta).add(id); };
   for (const r of kd) tambah(taKelas.get(r.kelas_id), r.dosen_id);
-  for (const r of manual) tambah(r.tahun_akademik, r.dosen_id);
+  for (const r of manual) {
+    tambah(r.tahun_akademik, r.dosen_id);
+    if (!r.tahun_akademik || !r.dosen_id) continue;
+    if (!out.manual.has(r.tahun_akademik)) out.manual.set(r.tahun_akademik, new Set());
+    out.manual.get(r.tahun_akademik).add(r.dosen_id);
+  }
   return out;
 }
 
@@ -87,6 +104,9 @@ export function statusTS(d, ta, ampu, sumberAmpu = null){
   if (['staf', 'pimpinan', 'asesor'].includes(kelompok)) { out.alasan = 'bukan dosen prodi'; return out; }
   if (d.aktif === false) { out.alasan = 'tidak aktif'; return out; }
   if (kelompok === 'tb') { out.alasan = 'tugas belajar'; return out; }
+  if (['dt', 'dtt', 'industri'].includes(kelompok) && !ampu.manual?.get(ta)?.has(d.id)) {
+    out.alasan = `non-DTPS, belum dicentang untuk ${ta}`; return out;
+  }
   if (!mengampu) { out.alasan = `tidak mengampu MK pada ${ta}`; return out; }
   out.dt = ['dtps', 'dt'].includes(kelompok);
   out.dtps = kelompok === 'dtps';
@@ -94,13 +114,14 @@ export function statusTS(d, ta, ampu, sumberAmpu = null){
   return out;
 }
 
-/** Hitungan satu TS: { ndtps, ndt, ndtt, industri, diterapkan, tidakMengampu: [nama] }. */
+/** Hitungan satu TS: { ndtps, ndt, ndtt, industri, diterapkan, tidakMengampu: [nama], belumDicentang: [nama non-DTPS yang punya kelas] }. */
 export function hitungTS(dosen = [], ta, ampu){
   const s = dosen.map(d => ({ d, st: statusTS(d, ta, ampu) }));
   return {
     ndtps: s.filter(x => x.st.dtps).length, ndt: s.filter(x => x.st.dt).length, ndtt: s.filter(x => x.st.dtt).length,
     industri: s.filter(x => x.st.dtt && x.st.kelompok === 'industri').length,
     diterapkan: !!(ampu.get(ta) && ampu.get(ta).size),
+    belumDicentang: s.filter(x => /belum dicentang/.test(x.st.alasan) && ampu.get(ta)?.has(x.d.id)).map(x => x.d.nama),
     tidakMengampu: s.filter(x => /tidak mengampu/.test(x.st.alasan)).map(x => x.d.nama),
   };
 }
