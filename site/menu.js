@@ -18,8 +18,9 @@ const admin = s => s.peran === 'admin';
 // Admin bukan dosen (tendik), aturan sama dengan labelPeran (koordinator.js): peran admin tanpa dtps dan kategori dosen.
 // Diekspor untuk halaman yang membedakan admin dosen (kelola-laboratorium.html: layanan dan tarif lab, patch 243).
 export const adminNonDosen = s => admin(s) && !(s.dtps || s.kategori);
-// Halaman pekerjaan dosen sendiri yang tidak ditawarkan di menu admin non-dosen (pemilik 2026-12-02, b); tautan langsung tetap bisa.
-const HANYA_DOSEN = new Set(['mk-saya.html', 'bimbingan-saya.html', 'tinjauan-rps.html']);
+// Halaman berisi data pribadi dosen yang masuk, jadi kosong untuk admin non-dosen dan tidak ditawarkan di menunya (pemilik
+// 2026-12-02, b); tautan langsung tetap bisa. Tinjauan RPS tampil sejak 2026-12-16: hak admin non-dosen sama dengan admin dosen.
+const HANYA_DOSEN = new Set(['mk-saya.html', 'bimbingan-saya.html']);
 // Koordinator prodi (instal-lengkap.sql): Data prodi untuk tab bidangnya.
 const dataProdi = s => admin(s) || (s.koordinator || []).some(j => ['koordinator_ta', 'pembina_kemahasiswaan', 'gkm'].includes(j));
 // GKM (98): modul mutu dan akreditasi; kepala lab: halaman Laboratorium (lab miliknya).
@@ -347,7 +348,7 @@ export const PINTASAN = [
   // 2026-12-02 (b): admin juga membantu Koordinator TA menjadwalkan (Jadwal berhalangan, Jadwal kuliah) dan menetapkan koordinator.
   // 2026-12-07 (pemilik: "susunannya dibuat bagus"): urut alur kerja, sejenis berdampingan (warna ikon beranda-kerja.js):
   // layanan -> mahasiswa -> jadwal -> dosen -> pantauan. Isi tidak berubah.
-  { label: 'Admin prodi', cocok: admin, href: ['verifikasi.html', 'pengajuan-mahasiswa.html', 'tanda-tangan-dokumen.html', 'pengingat.html', 'data-prodi.html',
+  { label: 'Admin prodi', cocok: admin, href: ['verifikasi.html', 'karya.html', 'pengajuan-mahasiswa.html', 'tanda-tangan-dokumen.html', 'pengingat.html', 'data-prodi.html',
     'mahasiswa-ta.html', 'yudisium.html', 'jadwal-kuliah.html', 'jadwal-berhalangan.html', 'kalender.html', 'kelola-dosen.html', 'koordinator.html', 'dasbor.html'] },
   { label: 'Kaprodi', cocok: s => jab('kaprodi')(s) || s.peran === 'pimpinan', href: ['tanda-tangan-dokumen.html', 'pengajuan-mahasiswa.html', 'koordinator-mk.html', 'kelas.html', 'jadwal-kuliah.html',
     'rps-kurikulum.html', 'tinjauan-rps.html', 'silabus.html', 'ekuivalensi.html', 'ujian.html', 'pantauan-semester.html', 'monitoring.html', 'pjp.html', 'pemakaian.html', 'dasbor.html'] },

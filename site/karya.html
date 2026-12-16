@@ -257,7 +257,7 @@ import { tautanBerkas, temuanPakai } from './tautan-privat.js?v=33709f7b';
 import { buangBerkas, buangSemua, PESAN_SAMPAH } from './hapus-berkas.js?v=675a4c30';
 import { periksaBerkas, kolomSidik, teksTemuan } from './sidik-berkas.js?v=d46cd1c6';
 import { pasangContoh, durasiKS } from './manfaat-kerjasama.js?v=c35dc393';
-import { pasangMenu } from './menu.js?v=58d7d84a';
+import { pasangMenu, adminNonDosen } from './menu.js?v=58d7d84a';
 import { dosenLogin } from './dosen-login.js?v=bc5c6f3d';
 import { pasangPrestasi } from './prestasi.js?v=2f19ff29';
 import { htmlSaran } from './saran-bukti.js?v=a787b249';
@@ -306,6 +306,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>
 const rapi = s => s ? String(s).replace(/_/g,' ') : '';
 const norm = s => String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 let saya = null, dosenList = [], refKelompok = [], refSkema = [];
+// Admin bukan dosen (pemilik 2026-12-16): membantu mengisi karya dosen lain. Dosennya wajib dipilih di "Diisi atas nama";
+// admin sendiri tidak pernah tercatat sebagai penulis.
+const staf = () => adminNonDosen(saya);
 
 async function mulai(){
   const { data:{ session } } = await sb.auth.getSession();
@@ -380,9 +383,9 @@ function layarUtama(){
   const tabs = [['publikasi','Publikasi'],['kegiatan','Penelitian dan PkM'],
                 ['luaran','Luaran & HKI'],['rekognisi','Rekognisi'],
                 ['integrasi','Integrasi MK'],['prestasi','Prestasi mahasiswa'],
-                ['saya','Karya saya'],['semua','Karya prodi']];
+                ...(staf() ? [] : [['saya','Karya saya']]),['semua','Karya prodi']];
   // Dosen lain diisi admin di Data prodi (pemilik 2026-11-06).
-  if(saya.dtps) tabs.splice(tabs.findIndex(t => t[0] === 'saya'), 0, ['bkd','BKD saya']);
+  if(saya.dtps && !staf()) tabs.splice(tabs.findIndex(t => t[0] === 'saya'), 0, ['bkd','BKD saya']);
   // Verifikasi admin pindah ke halaman sendiri (pemilik 2026-11-08).
   const keVerif = saya.peran==='admin'
     ? `<a class="ke-verif" href="verifikasi.html">Verifikasi <span id="nVerif"></span>&#8599;</a>` : '';
@@ -661,7 +664,7 @@ function tampilForm(key, ubah = null){
       </div>
     </form>
   </div>
-  ${ubah ? '' : `<div class="panel"><h2>Isian terakhir saya</h2>
+  ${ubah ? '' : `<div class="panel"><h2 id="jDaftar">Isian terakhir saya</h2>
     <div id="daftar" class="kosong">Memuat…</div></div>`}`;
 
   if(key === 'kegiatan') pasangSkema();
@@ -878,12 +881,17 @@ async function isiInduk(){
   // Pada form integrasi kolom ini WAJIB, sehingga judul kegiatan diambil
   // dari entri aslinya dan tidak ada judul kembar akibat ketik ulang.
   const wajib = el.hasAttribute('required');
+  const aku = pelaku();   // kegiatan dosen yang dipilih admin, atau milik sendiri (pemilik 2026-12-16)
+  const sub = el.parentElement.querySelector('.sub');
+  if(sub && sub.dataset.awal === undefined) sub.dataset.awal = sub.innerHTML;
+  if(sub) sub.innerHTML = sub.dataset.awal;
+  if(!aku){ el.innerHTML = '<option value="">— pilih dulu dosennya di atas —</option>'; return; }
   const { data, error } = await sb.from('karya')
     .select('id, judul, tahun, kategori, karya_penulis!inner(dosen_id)')
     .in('kategori', ['penelitian','pkm'])
-    .eq('karya_penulis.dosen_id', saya.id)
+    .eq('karya_penulis.dosen_id', aku)
     .order('tahun', { ascending:false }).limit(200);
-  if(error || !data) return;
+  if(error || !data || aku !== pelaku()) return;   // dosen diganti selagi memuat: hasil lama dibuang
   isiDaftarKegiatan(data);
   JUDUL_INDUK = Object.fromEntries((data || []).map(k => [k.id, k.judul]));
   el.innerHTML = `<option value="">${wajib ? '— pilih kegiatan —'
@@ -892,11 +900,24 @@ async function isiInduk(){
       `${k.tahun} · ${k.kategori === 'pkm' ? 'PkM' : 'Penelitian'} · ` +
       (k.judul.length > 70 ? k.judul.slice(0,70)+'…' : k.judul))}</option>`).join('');
   if(!data.length){
-    const s = el.parentElement.querySelector('.sub');
-    if(s) s.innerHTML = 'Belum ada kegiatan penelitian/PkM atas nama Anda. '
+    if(sub) sub.innerHTML = `Belum ada kegiatan penelitian/PkM atas nama ${aku === saya.id ? 'Anda' : esc(namaDosen(aku))}. `
       + 'Input kegiatannya lebih dulu di tab <b>Penelitian dan PkM</b>'
       + (wajib ? '.' : ' bila karya ini memang berasal dari sana.');
   }
+}
+
+// Dosen "atas nama" diganti: muat kegiatannya. Form ubah mempertahankan pilihan yang sudah tersimpan.
+async function isiUlangInduk(ubah){
+  const el = document.getElementById('f_induk_id');
+  if(!el) return;
+  const v = el.value, teks = el.selectedOptions[0]?.textContent, judul = JUDUL_INDUK[v];
+  await isiInduk();
+  if(!v) return;
+  if(ubah && ![...el.options].some(o => o.value === v)){
+    el.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(teks || judul || 'kegiatan')}</option>`);
+    JUDUL_INDUK[v] = judul;
+  }
+  if([...el.options].some(o => o.value === v)) el.value = v;
 }
 
 // Judul kegiatan pada form integrasi: saran ketik dari kegiatan dosen
@@ -911,10 +932,11 @@ function isiDaftarKegiatan(data){
 // dimuat tersendiri.
 async function isiDaftarIntegrasi(){
   if(!document.getElementById('dl_kegiatan_saya')) return;
+  if(!pelaku()) return isiDaftarKegiatan([]);
   const { data } = await sb.from('karya')
     .select('judul, karya_penulis!inner(dosen_id)')
     .in('kategori', ['penelitian','pkm'])
-    .eq('karya_penulis.dosen_id', saya.id)
+    .eq('karya_penulis.dosen_id', pelaku())
     .order('tahun', { ascending:false }).limit(200);
   isiDaftarKegiatan(data);
 }
@@ -1041,20 +1063,29 @@ const labelPosisi = id => id === saya.id ? 'Posisi saya' : 'Posisi ' + namaDosen
 const labelKoresp = id => id === saya.id ? 'Saya penulis korespondensi'
   : namaDosen(id) + ' penulis korespondensi';
 // Dosen yang menjadi "saya" pada form: pilihan admin, atau pengisi sendiri.
-const pelaku = () => document.getElementById('f_atas_nama')?.value || saya.id;
+// '' = admin bukan dosen yang belum memilih dosen; ditolak saat disimpan (tanpaDosen).
+const pelaku = () => document.getElementById('f_atas_nama')?.value ?? saya.id;
+function tanpaDosen(){
+  if(pelaku()) return '';
+  document.getElementById('f_atas_nama')?.focus();
+  return 'Pilih dulu dosennya di "Diisi atas nama".';
+}
 
 function atasNamaAwal(ubah){
   if(saya.peran !== 'admin') return saya.id;
-  if(!ubah) return ATAS_NAMA || saya.id;
+  const bawaan = staf() ? '' : saya.id;
+  if(!ubah) return ATAS_NAMA || bawaan;
   const ps = ubah.k.karya_penulis || [];
-  if(ubah.mode !== 'admin' || ps.some(p => p.dosen_id === saya.id) || !ps.length) return saya.id;
+  if(ubah.mode !== 'admin' || !ps.length) return bawaan;
+  if(ps.some(p => p.dosen_id === saya.id)) return saya.id;
   return (ps.find(p => p.dosen_id === ubah.k.dilaporkan_oleh) || ps[0]).dosen_id;
 }
 
 function htmlAtasNama(rekanList, awal, ubah){
-  const opsi = [{ id: saya.id, nama: 'Saya sendiri (' + (saya.nama || 'admin') + ')' },
+  const opsi = [staf() && awal !== saya.id ? { id: '', nama: '— pilih dosen —' }
+                : { id: saya.id, nama: 'Saya sendiri (' + (saya.nama || 'admin') + ')' },
                 ...rekanList.filter(d => d.id !== saya.id)];
-  return `<div class="fld full"><label for="f_atas_nama">Diisi atas nama (admin)</label>
+  return `<div class="fld full"><label for="f_atas_nama">Diisi atas nama (admin)${staf() ? ' <span class="req">*</span>' : ''}</label>
     <select id="f_atas_nama">${opsi.map(d =>
       `<option value="${esc(d.id)}" ${d.id === awal ? 'selected' : ''}>${esc(d.nama)}</option>`).join('')}</select>
     <div class="sub">${ubah
@@ -1068,7 +1099,7 @@ function pasangAtasNama(ubah){
   const sel = document.getElementById('f_atas_nama');
   if(!sel) return;
   let lama = sel.value;
-  const item = id => document.querySelector(`.rekan .r-ikut[value="${CSS.escape(id)}"]`)?.closest('.rekan-item');
+  const item = id => id && document.querySelector(`.rekan .r-ikut[value="${CSS.escape(id)}"]`)?.closest('.rekan-item');
   sel.addEventListener('change', () => {
     const baru = sel.value, fp = document.getElementById('f_peran'),
           fk = document.getElementById('f_koresponden');
@@ -1096,8 +1127,10 @@ function pasangAtasNama(ubah){
     document.getElementById('lbl_posisi').textContent = labelPosisi(baru);
     const lk = document.getElementById('lbl_koresp');
     if(lk) lk.textContent = labelKoresp(baru);
-    if(!ubah) ATAS_NAMA = baru === saya.id ? null : baru;
+    if(!ubah) ATAS_NAMA = baru === saya.id ? null : baru || null;
     lama = baru;
+    isiUlangInduk(ubah); isiDaftarIntegrasi();
+    if(!ubah) muatKaryaSaya('daftar', 6);
   });
 }
 
@@ -1440,6 +1473,7 @@ function lanjutTanpaPayung(key, indukId){
 async function simpan(key){
   const frm = document.getElementById('frm'), fm = document.getElementById('fm'),
         sub = document.getElementById('sub');
+  if(tanpaDosen()){ fm.className = 'msg err'; fm.textContent = tanpaDosen(); return; }
   fm.className='msg';
 
   const isi = Object.fromEntries(new FormData(frm).entries());
@@ -1712,6 +1746,7 @@ async function simpanUbah(key, { k, mode, tetapDraf }){
   // Draf (instal-lengkap.sql): "Simpan draf" tetap draf; tombol utama menyimpan lalu mengajukan.
   const draf = k.status === 'draf', ajukan = draf && !tetapDraf;
   const gagal = t => { fm.className = 'msg err'; fm.textContent = t; };
+  if(tanpaDosen()) return gagal(tanpaDosen());
   fm.className = 'msg'; fm.textContent = '';
 
   const isi = Object.fromEntries(new FormData(frm).entries());
@@ -2043,8 +2078,28 @@ async function pasangBuktiUbah(k){
   pasangAksiBukti(box, [k], () => pasangBuktiUbah(k));
 }
 
+// Admin yang mengisi atas nama dosen: isian terakhir dosen itu di bawah form, dengan tombol Ubah (pemilik 2026-12-16).
+async function muatIsianDosen(box, aku, batas){
+  document.getElementById('jDaftar').textContent = aku ? 'Isian terakhir ' + namaDosen(aku) : 'Isian terakhir';
+  if(!aku){ box.className = 'kosong'; box.textContent = 'Pilih dosen di "Diisi atas nama" untuk melihat isiannya.'; return; }
+  const { data: milik } = await sb.from('karya_penulis').select('karya_id').eq('dosen_id', aku);
+  const ids = (milik || []).map(m => m.karya_id);
+  const { data, error } = ids.length ? await sb.from('karya').select('id, judul, tahun, kategori, status').in('id', ids)
+    .neq('status', 'draf').order('dibuat_pada', { ascending: false }).limit(batas || 6) : { data: [] };
+  if(aku !== pelaku() || !document.body.contains(box)) return;
+  if(error || !data.length){ box.className = 'kosong'; box.textContent = error?.message || 'Belum ada entri.'; return; }
+  box.className = '';
+  box.innerHTML = data.map(k => `<div class="karya"><b>${esc(k.judul)}</b>
+    <span>${esc(k.tahun)} · ${esc(rapi(k.kategori))} · ${esc(rapi(k.status))}</span>
+    ${KUNCI_FORM[k.kategori] ? `<div class="aksi"><button type="button" class="btn ghost sm" data-adm-ubah="${esc(k.id)}">Ubah</button></div>` : ''}</div>`).join('');
+  box.querySelectorAll('[data-adm-ubah]').forEach(b => { b.onclick = () => bukaUbah(b.dataset.admUbah, 'admin'); });
+}
+
 async function muatKaryaSaya(wadahId, batas){
   const box = document.getElementById(wadahId);
+  if(!box) return;
+  if(wadahId === 'daftar' && pelaku() !== saya.id) return muatIsianDosen(box, pelaku(), batas);
+  if(wadahId === 'daftar' && document.getElementById('jDaftar')) document.getElementById('jDaftar').textContent = 'Isian terakhir saya';
   const { data:milik } = await sb.from('karya_penulis')
     .select('karya_id').eq('dosen_id', saya.id);
   const ids = (milik||[]).map(m=>m.karya_id);
@@ -2555,7 +2610,7 @@ async function karyaProdi(){
       // Admin: ubah langsung karya dosen mana pun, tanpa ajuan (rpc ubah_karya; pemilik 2026-11-15).
       const ubahAdmin = admin && KUNCI_FORM[k.kategori]
         ? `<button class="btn ghost sm" data-adm-ubah="${k.id}">Ubah</button>` : '';
-      return barisKarya(k, ubahAdmin + (sudah ? '' :
+      return barisKarya(k, ubahAdmin + (sudah || staf() ? '' :
         `<button class="btn ghost sm" data-k="${k.id}" data-kat="${k.kategori}">Saya penulis</button>`),
         admin ? panelBuktiKarya(k) : '');
     }).join('');

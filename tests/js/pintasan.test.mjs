@@ -68,7 +68,10 @@ test('pintasan dosen biasa, koordinator KP, GKM, admin, asesor; tanpa pengulanga
   assert.deepEqual(adm.map(g => g[0]), ['Admin prodi']);
   assert.ok(adm[0][1].includes('jadwal-berhalangan.html') && adm[0][1].includes('koordinator.html'));
   const menuAdm = halamanBoleh({ peran: 'admin', aktif: true, koordinator: [] }).flatMap(m => m.halaman.map(h => h.href));
-  ['mk-saya.html', 'bimbingan-saya.html', 'tinjauan-rps.html'].forEach(h => assert.ok(!menuAdm.includes(h), h));
+  ['mk-saya.html', 'bimbingan-saya.html'].forEach(h => assert.ok(!menuAdm.includes(h), h));
+  // 2026-12-16 (pemilik): hak admin bukan dosen sama dengan admin dosen; ia membantu mengisi karya dosen lain.
+  ['karya.html', 'tinjauan-rps.html'].forEach(h => assert.ok(menuAdm.includes(h), h));
+  assert.ok(adm[0][1].includes('karya.html'));
   const admDosen = daftar({ peran: 'admin', aktif: true, dtps: true, koordinator: [] });
   assert.deepEqual(admDosen.map(g => g[0]), ['Admin prodi', 'Dosen']);
   // (a) Kaprodi: Dasbor, Pengajuan, Pemakaian; (c) Kalab: inventaris dan karier.
